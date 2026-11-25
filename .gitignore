@@ -16,3 +16,15 @@ __pycache__/
 .DS_Store
 .vscode/
 .idea/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Machine-specific agent settings (personal, never shared)
+.claude/settings.local.json
+.claude/*.local.*
+CLAUDE.local.md
