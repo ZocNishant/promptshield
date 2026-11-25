@@ -10,6 +10,16 @@ Rules for every AI agent (Claude, Gemini, Codex, Copilot, etc.) working in this 
 4. **Log choices in DECISIONS.md.** Any non-obvious choice (model, hyperparameter, library, threshold, data format, metric) gets a dated entry in [DECISIONS.md](DECISIONS.md) with what was chosen and why.
 5. **End every session by updating PROGRESS.md.** Before you stop, add a dated entry to [PROGRESS.md](PROGRESS.md): what you did, what's left, and anything blocking.
 
+## Definition of done for every PR
+
+A PR is done only when all of these are true:
+
+1. `uv run pytest` passes, run by the human in their own terminal.
+2. Codex has reviewed the PR and its comments are addressed.
+3. The human has read the diff.
+4. PROGRESS.md is updated.
+5. Only the human merges. Agents may open PRs but never merge.
+
 ## Project basics
 
 - Python 3.11, managed with [uv](https://docs.astral.sh/uv/). Install: `uv sync`. Run tests: `uv run pytest`.
