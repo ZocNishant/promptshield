@@ -27,3 +27,8 @@ Format:
 - **Done:** Committed the mattpocock/skills install (`.agents/skills/`, `.claude/skills/` symlinks, `skills-lock.json`) and `.claude/settings.json` (enables superpowers plugin). Added secrets and machine-specific agent settings (`.claude/settings.local.json` etc.) to `.gitignore`.
 - **Next:** Codex review, human runs `uv run pytest`, reads diff, merges.
 - **Blockers:** None.
+
+## 2026-11-25 — Claude Code — chore-skills
+- **Done:** Clarified AGENTS.md rules 5–6: only authoring sessions update PROGRESS.md; review-only sessions edit nothing.
+- **Next:** Codex review (comments only), human runs `uv run pytest`, reads diff, merges.
+- **Blockers:** None.
