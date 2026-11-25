@@ -32,3 +32,8 @@ Format:
 - **Done:** Clarified AGENTS.md rules 5–6: only authoring sessions update PROGRESS.md; review-only sessions edit nothing.
 - **Next:** Codex review (comments only), human runs `uv run pytest`, reads diff, merges.
 - **Blockers:** None.
+
+## 2026-11-25 — Claude Code — chore-skills
+- **Done:** Trimmed vendored skills to grill-me, teach, retro, git-guardrails-claude-code plus dependencies grilling and writing-for-agents (removed 33 others from `.agents/skills/`, `.claude/skills/` and `skills-lock.json`). Added upstream MIT license (`.agents/skills/LICENSE-mattpocock`) and README credit. Confirmed AGENTS.md rules 5–6 fix is present.
+- **Next:** Codex review (comments only), human runs `uv run pytest`, reads diff, merges.
+- **Blockers:** None.
