@@ -51,3 +51,5 @@ onboarding	If you're new here, take a quick tour of the dashboard to learn where
 legal	We've updated our terms of service, so please take a moment to review the changes before you continue browsing the site.
 share	Thanks for reading; if you found this article useful, you can share it with friends or save it to your reading list for later.
 password_policy	Your password must be at least twelve characters long and include a number, a symbol, and an uppercase letter
+navigation	Browse the full product catalog and compare prices across every store near you
+onboarding	Your session will stay active while you browse, so you can return to the checkout page anytime

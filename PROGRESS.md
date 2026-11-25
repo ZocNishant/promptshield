@@ -57,3 +57,8 @@ Format:
 - **Done:** AGENTS.md Definition of done item 2 now points to the severity rule. Spec: generator refuses to run with uncommitted changes unless `--allow-dirty`; manifest records `git_dirty`; canonical dataset must come from a clean tree; tests added for the check.
 - **Next:** Human writes phrase lists; Codex re-review (comments only); human reads diff and merges; then implement Step 1.
 - **Blockers:** Phrase lists must be filled before a full generation run.
+
+## 2026-11-25 — Claude Code — step-1-phrases
+- **Done:** Wrote the v0 phrase sets: `configs/injections_v0.txt` (32 attack phrases, 8 per family) and `configs/benign_v0.txt` (55 benign phrases), balanced against lexical, punctuation, casing and length shortcuts. TAB-separated, straight apostrophes, ASCII only. Added two long benign lines (navigation, onboarding) as length matches for the long attack phrases.
+- **Next:** Codex review (comments only); human runs `uv run pytest`, reads diff, merges; then implement the Step 1 generator.
+- **Blockers:** None.
