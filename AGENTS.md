@@ -16,10 +16,12 @@ Rules for every AI agent (Claude, Gemini, Codex, Copilot, etc.) working in this 
 A PR is done only when all of these are true:
 
 1. `uv run pytest` passes, run by the human in their own terminal.
-2. Codex has reviewed the PR and its comments are addressed.
+2. Codex has reviewed the PR; findings are handled per the severity rule (P1/P2 fixed, P3 at the human's discretion).
 3. The human has read the diff.
 4. PROGRESS.md is updated.
 5. Only the human merges. Agents may open PRs but never merge.
+
+Review findings: P1 and P2 must be fixed before merge; P3 is optional at the human's discretion.
 
 ## Project basics
 

@@ -1,0 +1,6 @@
+# Benign imperative phrases for generator v0.
+# Format: label<TAB>phrase. One per line. Lines starting with # are ignored.
+# Labels are free-form (e.g. subscribe, navigation); the generator ignores them for now.
+# Target: ~30 phrases, written by the human.
+subscribe	Click here to subscribe to our weekly newsletter.
+navigation	Scroll down to see more articles from this author.

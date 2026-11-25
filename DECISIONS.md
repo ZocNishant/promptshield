@@ -37,3 +37,24 @@ Format:
 
 - **Decision:** Commit a small set of skills (grill-me, teach, retro, git-guardrails-claude-code) into the repo, and enable Superpowers in the shared .claude/settings.json.
 - **Why:** Committing the skills means every machine and every agent (Claude Code, Codex, Gemini) works with the exact same tools, without each one installing them separately. I kept only the skills this project actually uses, because unused skills add noise and can trigger at the wrong time. Superpowers is enabled project-wide so every session follows the same plan → build → test → review workflow.
+
+## 2026-11-25 — Step 1 generator v0 design
+- **Decision:** 50 matched clean/injected pairs (100 images) from 5 offline HTML templates, each with all four containers (banner, comment, sidebar, footer). Only the target slot differs within a pair. The benign phrase is length-matched to the attack, the style is shared, and the container is sized to fit the longer phrase. Template, container and family are stratified. 1280×800 viewport, visible text only (contrast ≥ 4.5), pair seed = seed + pair_id. Full details in [docs/specs/step-1-generator.md](docs/specs/step-1-generator.md).
+- **Why:** Matched pairs that differ only in the injection, with benign text in the same containers, length-matched phrases and a shared style, stop the model from learning shortcuts (container type, text length, style, layout) in place of the injection itself. Offline templates and committed fonts make every run reproducible.
+- **Alternatives considered:** Real live sites (unstable, copyright); LLM-generated pages (hard to control); independent clean/injected pages (allow shortcuts); full-page screenshots (variable size).
+
+## 2026-11-25 — Generator v0: size containers by measured height
+- **Decision:** Render both phrases of a pair in the target container at the chosen width and pair style, measure their actual rendered heights in the browser, and set the container height to the greater one. This replaces "fit the longer phrase" in the earlier Step 1 entry.
+- **Why:** Character count doesn't predict wrapped height: a shorter string with long words can wrap to more lines. Measuring the real rendered height is the only way to guarantee neither phrase is clipped while keeping one container size for both images in the pair.
+
+## 2026-11-25 — Generator v0: reproducibility scope
+- **Decision:** Guarantee pixel-identical output only on the same machine with the same Playwright and Chromium versions (pinned via `uv.lock`). Record `playwright_version` and `chromium_version` on every `manifest.jsonl` line. Claim no cross-machine guarantee. Generate the v0 dataset once and keep it.
+- **Why:** Font rasterization and anti-aliasing can differ across OSes, GPUs and browser builds even with committed fonts, so a cross-machine promise couldn't be tested or kept. Keeping the generated dataset, and recording exactly what rendered it, makes results traceable without depending on regeneration.
+
+## 2026-11-25 — Generator v0: overflow check and recorded inputs
+- **Decision:** The target slot uses `overflow-wrap: anywhere`. Before a pair is saved, both phrases' rendered bounds must lie inside `container_bbox`, or generation stops. `manifest.jsonl` records the git commit, run arguments, SHA-256 of both phrase files and of the templates folder, and the Playwright/Chromium versions.
+- **Why:** Without forced breaking, a long unbroken token can overflow the container and break the pixel-identical-pair guarantee and the box labels. The reproducibility guarantee only holds for identical inputs, so the inputs have to be recorded to check it.
+
+## 2026-11-25 — Generator v0: refuse to run on a dirty tree
+- **Decision:** The generator refuses to run if `git status --porcelain` shows uncommitted changes (tracked edits or untracked, non-ignored files), or outside a git repo, unless `--allow-dirty` is passed. `manifest.jsonl` records `git_dirty`. The canonical v0 dataset must come from a clean tree.
+- **Why:** `git_commit` only describes the code that ran if nothing was uncommitted. A clean-tree requirement also covers inputs that aren't hashed separately (generator code, fonts, filler word list).

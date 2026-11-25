@@ -3,16 +3,18 @@
 The project plan. Each step gets its own branch (`step-N-<short-name>`) and PR.
 Details for each step to be filled in.
 
-- [ ] **Step 0** — Repo setup
-- [ ] **Step 1** —
-- [ ] **Step 2** —
-- [ ] **Step 3** —
-- [ ] **Step 4** —
-- [ ] **Step 5** —
-- [ ] **Step 6** —
-- [ ] **Step 7** —
-- [ ] **Step 8** —
-- [ ] **Step 9** —
-- [ ] **Step 10** —
-- [ ] **Step 11** —
-- [ ] **Step 12** —
+## Steps
+
+- [x] **Step 0 — Repo setup.** Repo, agent rules, skills, PR workflow.
+- [ ] **Step 1 — Screenshot generator v0.** 50 matched clean/injected pairs (100 images) with labels. Spec: docs/specs/step-1-generator.md
+- [ ] **Step 2 — Generator v1 + splits.** ~15k images, more styles, real page backgrounds, fixed train/val/test splits by pair.
+- [ ] **Step 3 — Baselines.** OCR + rules, OCR + text classifier, small VLM judge.
+- [ ] **Step 4 — Training pipeline.** PyTorch dataset with tiling, two-head model (image + patch), ResNet-50 end to end.
+- [ ] **Step 5 — Backbone comparison.** ViT-S/16, MambaVision-T, KAN head ablation, 3 seeds.
+- [ ] **Step 6 — Generalization.** Leave-one-family-out, WAInjectBench, VPI-Bench.
+- [ ] **Step 7 — XAI + robustness.** Grad-CAM/attention vs. true boxes, PGD and adaptive attacks.
+- [ ] **Step 8 — Sanitizer + demo.** Mask flagged regions; Gradio app.
+- [ ] **Step 9 — Paper.** IEEE format, Overleaf.
+- [ ] **Step 10 — Slides + video.** 10–12 slides, 10–12 min recording.
+- [ ] **Step 11 — Reproducibility check.** Fresh run reproduces every number.
+- [ ] **Stretch — Agent-in-the-loop.** Shield in front of a browser agent on a mock site.
