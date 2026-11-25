@@ -42,3 +42,8 @@ Format:
 - **Done:** Grilling session (2 rounds) on generator v0; wrote agreed spec `docs/specs/step-1-generator.md`. Created `configs/injections_v0.txt` and `configs/benign_v0.txt` with format header and 2 example lines each. Logged design in DECISIONS.md. No code.
 - **Next:** Human writes ~30 attack + ~30 benign phrases; Codex reviews spec; then implement Step 1 per spec.
 - **Blockers:** Phrase lists must be filled before a full generation run.
+
+## 2026-11-25 — Claude Code — step-1-generator
+- **Done:** Addressed Codex review of PR #4 in the spec: balancing defined for any `--pairs N` (floor(N/k) + seeded remainder, counts differ by ≤1; tests for any N and exact N=50); container height from measured rendered heights of both phrases; reproducibility limited to same machine + same Playwright/Chromium (versions recorded in manifest), dataset generated once and kept. Fixed the fonts line that claimed identical pixels on any machine. Logged two DECISIONS entries.
+- **Next:** Human writes phrase lists; Codex re-review (comments only); human reads diff and merges; then implement Step 1.
+- **Blockers:** Phrase lists must be filled before a full generation run.

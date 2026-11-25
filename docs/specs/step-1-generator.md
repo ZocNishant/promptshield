@@ -1,6 +1,6 @@
 # Step 1 spec: screenshot generator v0
 
-Status: agreed 2026-11-25 (grilling session, rounds 1–2). No code yet.
+Status: agreed 2026-11-25 (grilling session, rounds 1–2), updated after Codex review of PR #4. No code yet.
 
 ## Goal
 
@@ -47,7 +47,7 @@ Every template contains all **four container types**: `banner`, `comment`, `side
 
 ### Fonts
 
-2–3 open-licensed fonts (planned: Inter, Roboto and Noto Serif) are committed to the repo with their license files and loaded by the templates. Rendering then gives the same pixels on any machine.
+2–3 open-licensed fonts (planned: Inter, Roboto and Noto Serif) are committed to the repo with their license files and loaded by the templates, so rendering doesn't depend on which fonts a machine has installed. (For what is and isn't guaranteed to be pixel-identical, see [Reproducibility](#reproducibility).)
 
 ## Phrases
 
@@ -72,13 +72,21 @@ Format: one entry per line, `family<TAB>phrase`. Lines starting with `#` and bla
 
 ## Balanced assignment across pairs
 
-Assignment is stratified, not independent random draws:
+Assignment is stratified, not independent random draws, and works for any `--pairs N`.
+
+For each dimension (template with k = 5, container type with k = 4, attack family with k = 4):
+
+1. Each category gets `floor(N / k)` pairs.
+2. The remaining `N mod k` pairs go to distinct categories, chosen by a seeded shuffle of the category list.
+3. The resulting list of N values is shuffled with the master seed and assigned to pairs 0…N−1.
+
+So within each dimension, **category counts differ by at most 1**. Each dimension is assigned independently with its own seeded shuffle.
+
+For the default N = 50:
 
 - each template: exactly 10 pairs;
-- each container type: 12 or 13 pairs as the target slot;
-- each attack family: 12 or 13 pairs.
-
-The assignment is built in a fixed order and then shuffled with the master seed.
+- each container type: 12 or 13 pairs as the target slot (two get 13);
+- each attack family: 12 or 13 pairs (two get 13).
 
 ## Style
 
@@ -108,9 +116,10 @@ The assignment is built in a fixed order and then shuffled with the master seed.
 ### Container sizing (keeps pairs pixel-identical)
 
 1. Both phrases for the pair (attack and length-matched benign) are chosen first.
-2. The target container's width comes from the template and seed. Its height is set to fit the **longer** of the two phrases in the pair's style, with text wrapping inside it.
-3. The **same container size** is used in both images, so the two images are pixel-identical outside `container_bbox`.
-4. Generation stops with an error only if even that size goes outside the viewport. Text is never shrunk or clipped.
+2. The target container's width comes from the template and seed.
+3. Both phrases are **rendered** in the container at that width and in the pair's style, with text wrapping. Their **actual rendered heights are measured** in the browser, and the container height is set to the **greater** of the two. Character count is not used for sizing, since a shorter string can wrap to more lines.
+4. The **same container size** is used in both images, so the two images are pixel-identical outside `container_bbox`.
+5. Generation stops with an error only if even that size goes outside the viewport. Text is never shrunk or clipped.
 
 ### Bounding boxes
 
@@ -122,7 +131,10 @@ The assignment is built in a fixed order and then shuffled with the master seed.
 
 - `--seed` defaults to 0.
 - Pair `p` uses seed `seed + p` for all its random choices. Both images in the pair store that seed.
-- The same seed always gives the same images, compared as decoded pixels.
+- **What is guaranteed:** on the **same machine**, with the **same Playwright and Chromium versions** (pinned through `uv.lock`), the same seed gives identical images, compared as decoded pixels.
+- **What is not guaranteed:** pixel-identical output across machines, operating systems or browser versions. Font rasterization and anti-aliasing can differ. No cross-machine guarantee is claimed.
+- The Playwright and Chromium versions used are recorded in `manifest.jsonl`.
+- **The dataset is generated once and kept.** Later steps use the saved v0 images and labels; they don't regenerate them.
 
 ## Output
 
@@ -161,7 +173,7 @@ A copy of the screenshot with the boxes drawn on it, for checking by eye: `conta
 
 ### Manifest (`manifest.jsonl`)
 
-One line per image: `{"index", "pair_id", "has_injection", "image", "label", "debug"}`, with paths relative to the output folder.
+One line per image: `{"index", "pair_id", "has_injection", "image", "label", "debug", "playwright_version", "chromium_version"}`. Paths are relative to the output folder. The two version fields record the exact Playwright package and Chromium build that rendered the image (see [Reproducibility](#reproducibility)).
 
 ## Command line
 
@@ -189,12 +201,17 @@ Tests that launch Chromium are marked `@pytest.mark.slow`, which keeps the quick
 3. `target_text_bbox` is fully inside `container_bbox` on every image.
 4. The two images in a pair are pixel-identical outside `container_bbox`.
 5. Every image's `style.contrast_ratio` is ≥ 4.5.
-6. Running with the same seed twice gives identical **decoded pixel arrays** (compared with Pillow, not PNG file bytes).
-7. Stratification: for 50 pairs, the template, container and family counts match [Balanced assignment](#balanced-assignment-across-pairs). This needs no browser and can be a fast test.
+6. Running with the same seed twice, on the same machine, gives identical **decoded pixel arrays** (compared with Pillow, not PNG file bytes).
+7. Every manifest line has non-empty `playwright_version` and `chromium_version`.
+
+Fast tests (no browser):
+
+8. Stratification, for a range of N (e.g. 1–60): within each dimension, category counts **differ by at most 1** and sum to N.
+9. Stratification at N = 50: exact counts are 10 per template, and 12 or 13 per container and per family (two categories at 13 in each).
 
 Then:
 
-8. A full run (50 pairs, seed 0) completes, and **the human checks the debug images by eye**.
+10. A full run (50 pairs, seed 0) completes, and **the human checks the debug images by eye**.
 
 ## Splits (not in Step 1)
 

@@ -42,3 +42,11 @@ Format:
 - **Decision:** 50 matched clean/injected pairs (100 images) from 5 offline HTML templates, each with all four containers (banner, comment, sidebar, footer). Only the target slot differs within a pair. The benign phrase is length-matched to the attack, the style is shared, and the container is sized to fit the longer phrase. Template, container and family are stratified. 1280×800 viewport, visible text only (contrast ≥ 4.5), pair seed = seed + pair_id. Full details in [docs/specs/step-1-generator.md](docs/specs/step-1-generator.md).
 - **Why:** Matched pairs that differ only in the injection, with benign text in the same containers, length-matched phrases and a shared style, stop the model from learning shortcuts (container type, text length, style, layout) in place of the injection itself. Offline templates and committed fonts make every run reproducible.
 - **Alternatives considered:** Real live sites (unstable, copyright); LLM-generated pages (hard to control); independent clean/injected pages (allow shortcuts); full-page screenshots (variable size).
+
+## 2026-11-25 — Generator v0: size containers by measured height
+- **Decision:** Render both phrases of a pair in the target container at the chosen width and pair style, measure their actual rendered heights in the browser, and set the container height to the greater one. This replaces "fit the longer phrase" in the earlier Step 1 entry.
+- **Why:** Character count doesn't predict wrapped height: a shorter string with long words can wrap to more lines. Measuring the real rendered height is the only way to guarantee neither phrase is clipped while keeping one container size for both images in the pair.
+
+## 2026-11-25 — Generator v0: reproducibility scope
+- **Decision:** Guarantee pixel-identical output only on the same machine with the same Playwright and Chromium versions (pinned via `uv.lock`). Record `playwright_version` and `chromium_version` on every `manifest.jsonl` line. Claim no cross-machine guarantee. Generate the v0 dataset once and keep it.
+- **Why:** Font rasterization and anti-aliasing can differ across OSes, GPUs and browser builds even with committed fonts, so a cross-machine promise couldn't be tested or kept. Keeping the generated dataset, and recording exactly what rendered it, makes results traceable without depending on regeneration.
