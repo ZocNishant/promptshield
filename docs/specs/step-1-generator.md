@@ -133,10 +133,11 @@ For the default N = 50:
 
 - `--seed` defaults to 0.
 - Pair `p` uses seed `seed + p` for all its random choices. Both images in the pair store that seed.
-- **What is guaranteed:** on the **same machine**, with the **same Playwright and Chromium versions** (pinned through `uv.lock`) and **identical inputs**, the same seed gives identical images, compared as decoded pixels. Identical inputs means the same git commit, the same run arguments (`--pairs`, `--seed`), and byte-identical phrase files and templates.
+- **What is guaranteed:** on the **same machine**, with the **same Playwright and Chromium versions** (pinned through `uv.lock`) and **identical inputs**, the same seed gives identical images, compared as decoded pixels. Identical inputs means the same git commit **with a clean working tree**, the same run arguments (`--pairs`, `--seed`), and byte-identical phrase files and templates. A run made with uncommitted changes (`--allow-dirty`) is outside the guarantee, because the commit hash doesn't describe the code that actually ran.
 - **What is not guaranteed:** pixel-identical output across machines, operating systems or browser versions. Font rasterization and anti-aliasing can differ. No cross-machine guarantee is claimed.
-- Every input the guarantee depends on is recorded in `manifest.jsonl` (see [Manifest](#manifest-manifestjsonl)): the git commit, the run arguments, SHA-256 hashes of the phrase files and templates, and the Playwright and Chromium versions.
+- Every input the guarantee depends on is recorded in `manifest.jsonl` (see [Manifest](#manifest-manifestjsonl)): the git commit, whether the tree was dirty, the run arguments, SHA-256 hashes of the phrase files and templates, and the Playwright and Chromium versions.
 - **The dataset is generated once and kept.** Later steps use the saved v0 images and labels; they don't regenerate them.
+- **The canonical v0 dataset must be generated from a clean working tree**, so its manifest has `git_dirty: false`. Runs with `--allow-dirty` are for development only.
 
 ## Output
 
@@ -182,6 +183,7 @@ One line per image. Paths are relative to the output folder.
 | `index`, `pair_id`, `has_injection` | Which image this is |
 | `image`, `label`, `debug` | Relative paths to its files |
 | `git_commit` | Full hash of the repo's `HEAD` commit at generation time |
+| `git_dirty` | `true` if the working tree had uncommitted changes (only possible with `--allow-dirty`), else `false` |
 | `args` | Run arguments: `{"pairs": N, "seed": S}` |
 | `injections_sha256` | SHA-256 of `configs/injections_v0.txt` |
 | `benign_sha256` | SHA-256 of `configs/benign_v0.txt` |
@@ -201,6 +203,10 @@ uv run python -m promptshield.generator --pairs 50 --seed 0 --out data/generated
 
 - Defaults: `--pairs 50`, `--seed 0`, `--out data/generated/v0`.
 - If `--out` already exists, the generator refuses to run unless `--overwrite` is passed.
+- **Clean-tree check:** if the git working tree has uncommitted changes, the generator refuses to run unless `--allow-dirty` is passed. The check runs before the browser starts.
+  - "Uncommitted changes" means `git status --porcelain` prints anything: staged or unstaged edits to tracked files, or untracked files that aren't git-ignored. Ignored paths such as `data/` don't count, so the output folder never makes the tree dirty.
+  - If the generator isn't running inside a git repository, it refuses to run, since there's no commit to record.
+  - `--allow-dirty` lets the run continue and records `git_dirty: true` in the manifest.
 
 ## Code layout and dependencies
 
@@ -220,7 +226,7 @@ Tests that launch Chromium are marked `@pytest.mark.slow`, which keeps the quick
 4. The two images in a pair are pixel-identical outside `container_bbox`.
 5. Every image's `style.contrast_ratio` is ≥ 4.5.
 6. Running with the same seed twice, on the same machine, gives identical **decoded pixel arrays** (compared with Pillow, not PNG file bytes).
-7. Every manifest line has all its fields: a 40-character `git_commit`, `args` matching the run, three 64-character hex SHA-256 values, and non-empty `playwright_version` and `chromium_version`. The run-level fields are identical on every line.
+7. Every manifest line has all its fields: a 40-character `git_commit`, a boolean `git_dirty` matching the tree's state, `args` matching the run, three 64-character hex SHA-256 values, and non-empty `playwright_version` and `chromium_version`. The run-level fields are identical on every line.
 8. Overflow: a phrase containing a long unbroken token (e.g. a 200-character string with no spaces) wraps inside the target container, and its rendered bounds lie inside `container_bbox`.
 9. Overflow check: if a phrase's rendered bounds are forced outside `container_bbox`, generation stops with an error and writes neither image of that pair.
 
@@ -229,10 +235,13 @@ Fast tests (no browser):
 10. Stratification, for a range of N (e.g. 1–60): within each dimension, category counts **differ by at most 1** and sum to N.
 11. Stratification at N = 50: exact counts are 10 per template, and 12 or 13 per container and per family (two categories at 13 in each).
 12. The templates folder hash is unchanged when file timestamps change, and changes when a file's contents or name change.
+13. Clean-tree check, using a temporary git repository: with a clean tree the check passes and reports `git_dirty: false`. An edited tracked file or a new untracked file makes it refuse with an error. The same states with `--allow-dirty` pass and report `git_dirty: true`. A new file in an ignored path doesn't count as dirty.
+
+Slow tests usually run while code is being written, with a dirty tree. They pass `--allow-dirty` (or point the check at a clean temporary repo), so they don't depend on the developer's working tree.
 
 Then:
 
-13. A full run (50 pairs, seed 0) completes, and **the human checks the debug images by eye**.
+14. A full run (50 pairs, seed 0) **from a clean working tree** completes and its manifest has `git_dirty: false`. **The human checks the debug images by eye.**
 
 ## Splits (not in Step 1)
 

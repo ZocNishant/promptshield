@@ -52,3 +52,8 @@ Format:
 - **Done:** Addressed Codex's second review of PR #4: target slot uses `overflow-wrap: anywhere` and both phrases' rendered bounds are validated inside `container_bbox` before a pair is saved; manifest records git commit, run args, SHA-256 of phrase files and templates folder, plus Playwright/Chromium versions; tests added for both. Added P1/P2/P3 review-findings rule to AGENTS.md Definition of done.
 - **Next:** Human writes phrase lists; Codex re-review (comments only); human reads diff and merges; then implement Step 1.
 - **Blockers:** Phrase lists must be filled before a full generation run.
+
+## 2026-11-25 — Claude Code — step-1-generator
+- **Done:** AGENTS.md Definition of done item 2 now points to the severity rule. Spec: generator refuses to run with uncommitted changes unless `--allow-dirty`; manifest records `git_dirty`; canonical dataset must come from a clean tree; tests added for the check.
+- **Next:** Human writes phrase lists; Codex re-review (comments only); human reads diff and merges; then implement Step 1.
+- **Blockers:** Phrase lists must be filled before a full generation run.

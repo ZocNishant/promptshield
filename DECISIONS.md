@@ -54,3 +54,7 @@ Format:
 ## 2026-11-25 — Generator v0: overflow check and recorded inputs
 - **Decision:** The target slot uses `overflow-wrap: anywhere`. Before a pair is saved, both phrases' rendered bounds must lie inside `container_bbox`, or generation stops. `manifest.jsonl` records the git commit, run arguments, SHA-256 of both phrase files and of the templates folder, and the Playwright/Chromium versions.
 - **Why:** Without forced breaking, a long unbroken token can overflow the container and break the pixel-identical-pair guarantee and the box labels. The reproducibility guarantee only holds for identical inputs, so the inputs have to be recorded to check it.
+
+## 2026-11-25 — Generator v0: refuse to run on a dirty tree
+- **Decision:** The generator refuses to run if `git status --porcelain` shows uncommitted changes (tracked edits or untracked, non-ignored files), or outside a git repo, unless `--allow-dirty` is passed. `manifest.jsonl` records `git_dirty`. The canonical v0 dataset must come from a clean tree.
+- **Why:** `git_commit` only describes the code that ran if nothing was uncommitted. A clean-tree requirement also covers inputs that aren't hashed separately (generator code, fonts, filler word list).
