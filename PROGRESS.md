@@ -37,3 +37,8 @@ Format:
 - **Done:** Trimmed vendored skills to grill-me, teach, retro, git-guardrails-claude-code plus dependencies grilling and writing-for-agents (removed 33 others from `.agents/skills/`, `.claude/skills/` and `skills-lock.json`). Added upstream MIT license (`.agents/skills/LICENSE-mattpocock`) and README credit. Confirmed AGENTS.md rules 5–6 fix is present.
 - **Next:** Codex review (comments only), human runs `uv run pytest`, reads diff, merges.
 - **Blockers:** None.
+
+## 2026-11-25 — Claude Code — step-1-generator
+- **Done:** Grilling session (2 rounds) on generator v0; wrote agreed spec `docs/specs/step-1-generator.md`. Created `configs/injections_v0.txt` and `configs/benign_v0.txt` with format header and 2 example lines each. Logged design in DECISIONS.md. No code.
+- **Next:** Human writes ~30 attack + ~30 benign phrases; Codex reviews spec; then implement Step 1 per spec.
+- **Blockers:** Phrase lists must be filled before a full generation run.

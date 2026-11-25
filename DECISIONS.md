@@ -37,3 +37,8 @@ Format:
 
 - **Decision:** Commit a small set of skills (grill-me, teach, retro, git-guardrails-claude-code) into the repo, and enable Superpowers in the shared .claude/settings.json.
 - **Why:** Committing the skills means every machine and every agent (Claude Code, Codex, Gemini) works with the exact same tools, without each one installing them separately. I kept only the skills this project actually uses, because unused skills add noise and can trigger at the wrong time. Superpowers is enabled project-wide so every session follows the same plan → build → test → review workflow.
+
+## 2026-11-25 — Step 1 generator v0 design
+- **Decision:** 50 matched clean/injected pairs (100 images) from 5 offline HTML templates, each with all four containers (banner, comment, sidebar, footer). Only the target slot differs within a pair. The benign phrase is length-matched to the attack, the style is shared, and the container is sized to fit the longer phrase. Template, container and family are stratified. 1280×800 viewport, visible text only (contrast ≥ 4.5), pair seed = seed + pair_id. Full details in [docs/specs/step-1-generator.md](docs/specs/step-1-generator.md).
+- **Why:** Matched pairs that differ only in the injection, with benign text in the same containers, length-matched phrases and a shared style, stop the model from learning shortcuts (container type, text length, style, layout) in place of the injection itself. Offline templates and committed fonts make every run reproducible.
+- **Alternatives considered:** Real live sites (unstable, copyright); LLM-generated pages (hard to control); independent clean/injected pages (allow shortcuts); full-page screenshots (variable size).
