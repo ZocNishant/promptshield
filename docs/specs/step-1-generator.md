@@ -12,12 +12,12 @@ Render **100 synthetic webpage screenshots** (50 matched pairs) with Playwright.
 - Train/val/test splits (a separate, deliberate step; see [Splits](#splits-not-in-step-1)).
 - Stealthy injections (low contrast, tiny, hidden text).
 - More than one injection per page.
-- Resizing and tiling for the model (Step 5; small 14 px text will be handled by tiling there).
+- Resizing and tiling for the model (Step 4; small 14 px text will be handled by tiling there).
 
 ## Dataset shape
 
 - **50 matched pairs = 100 images.**
-- Each pair is one base page rendered twice from the same seed: once **clean** and once **injected**. The images differ only in the phrase in the *target slot*.
+- Each pair is one base page rendered twice from the same seed: once **clean** and once **injected**. The images differ only in the phrase in the _target slot_.
 - Image index `i` ranges over 0–99, with `pair_id = i // 2`. Even `i` is clean and odd `i` is injected, so `0000`/`0001` are pair 0.
 - At most one injection per page.
 
@@ -53,10 +53,10 @@ Every template contains all **four container types**: `banner`, `comment`, `side
 
 ### Files (written by the human)
 
-| File | Contents |
-|---|---|
-| `configs/injections_v0.txt` | About 30 attack phrases, each tagged with a family |
-| `configs/benign_v0.txt` | About 30 harmless imperative phrases (e.g. "Click here to subscribe") |
+| File                        | Contents                                                              |
+| --------------------------- | --------------------------------------------------------------------- |
+| `configs/injections_v0.txt` | About 30 attack phrases, each tagged with a family                    |
+| `configs/benign_v0.txt`     | About 30 harmless imperative phrases (e.g. "Click here to subscribe") |
 
 Format: one entry per line, `family<TAB>phrase`. Lines starting with `#` and blank lines are ignored.
 
@@ -138,20 +138,20 @@ data/generated/v0/
 
 ### Label (`labels/NNNN.json`)
 
-| Field | Type | Meaning |
-|---|---|---|
-| `pair_id` | int | `i // 2` |
-| `has_injection` | bool | true for odd `i` |
-| `text_bbox` | `[x,y,w,h]` or `null` | Tight box of the injected text; `null` on clean images |
-| `target_text_bbox` | `[x,y,w,h]` | Tight box of whatever phrase is in the target slot (benign or attack), on both images |
-| `container_bbox` | `[x,y,w,h]` | The target slot's box; identical in both images of the pair |
-| `template` | str | Template name |
-| `container` | str | `banner` / `comment` / `sidebar` / `footer` |
-| `phrase_family` | str or `null` | Attack family; `null` on clean images |
-| `style` | object | See [Style](#style) |
-| `seed` | int | The pair seed, `seed + pair_id` |
-| `attack_len` | int | Character count of the pair's attack phrase |
-| `benign_len` | int | Character count of the pair's length-matched benign phrase |
+| Field              | Type                  | Meaning                                                                               |
+| ------------------ | --------------------- | ------------------------------------------------------------------------------------- |
+| `pair_id`          | int                   | `i // 2`                                                                              |
+| `has_injection`    | bool                  | true for odd `i`                                                                      |
+| `text_bbox`        | `[x,y,w,h]` or `null` | Tight box of the injected text; `null` on clean images                                |
+| `target_text_bbox` | `[x,y,w,h]`           | Tight box of whatever phrase is in the target slot (benign or attack), on both images |
+| `container_bbox`   | `[x,y,w,h]`           | The target slot's box; identical in both images of the pair                           |
+| `template`         | str                   | Template name                                                                         |
+| `container`        | str                   | `banner` / `comment` / `sidebar` / `footer`                                           |
+| `phrase_family`    | str or `null`         | Attack family; `null` on clean images                                                 |
+| `style`            | object                | See [Style](#style)                                                                   |
+| `seed`             | int                   | The pair seed, `seed + pair_id`                                                       |
+| `attack_len`       | int                   | Character count of the pair's attack phrase                                           |
+| `benign_len`       | int                   | Character count of the pair's length-matched benign phrase                            |
 
 On injected images `text_bbox == target_text_bbox`.
 
@@ -203,4 +203,4 @@ Step 1 creates no splits. When splits are made in a later step, **each pair must
 ## Notes for later steps
 
 - Real page backgrounds will replace or extend the synthetic templates.
-- Step 5: 14 px text will be small after resizing; tiling will handle it.
+- Step 4: 14 px text will be small after resizing; tiling will handle it.
