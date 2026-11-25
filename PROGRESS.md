@@ -17,3 +17,8 @@ Format:
 - **Done:** Scaffolded repo: agent rules (AGENTS.md, CLAUDE.md, GEMINI.md), PLAN/DECISIONS/PROGRESS logs, README, .gitignore, uv project (Python 3.11, pytest), package folders, smoke test.
 - **Next:** Human fills in Steps 1–12 in PLAN.md.
 - **Blockers:** None.
+
+## 2026-11-25 — Claude Code — chore-merge-rules
+- **Done:** Added "Definition of done for every PR" section to AGENTS.md (human runs tests, Codex review addressed, human reads diff, PROGRESS.md updated, only the human merges).
+- **Next:** Address review findings. Human runs `uv run pytest`, gets Codex review, reads diff, merges.
+- **Blockers:** None.
