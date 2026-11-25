@@ -1,0 +1,18 @@
+# Data and model weights (never committed)
+data/
+checkpoints/
+
+# Python environment
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
