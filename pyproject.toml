@@ -1,0 +1,25 @@
+[project]
+name = "promptshield"
+version = "0.1.0"
+description = "Detect, localize and mask visual prompt-injection text in web-agent screenshots."
+readme = "README.md"
+authors = [
+    { name = "Zoc Nishant", email = "54170969+ZocNishant@users.noreply.github.com" }
+]
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+promptshield = "promptshield:main"
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

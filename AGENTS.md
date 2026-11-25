@@ -1,0 +1,18 @@
+# AGENTS.md
+
+Rules for every AI agent (Claude, Gemini, Codex, Copilot, etc.) working in this repo.
+
+## Rules
+
+1. **One writer per branch.** Only one agent edits a given branch at a time. If another agent is working on a branch, do not commit to it — make your own branch.
+2. **Follow PLAN.md.** Work on the current step in [PLAN.md](PLAN.md). Do not start a later step or add work that isn't in the plan without asking the human first.
+3. **Never modify data splits.** Train/validation/test splits are fixed once created. Do not regenerate, reshuffle, re-seed, move, or edit them. If a split looks wrong, stop and tell the human.
+4. **Log choices in DECISIONS.md.** Any non-obvious choice (model, hyperparameter, library, threshold, data format, metric) gets a dated entry in [DECISIONS.md](DECISIONS.md) with what was chosen and why.
+5. **End every session by updating PROGRESS.md.** Before you stop, add a dated entry to [PROGRESS.md](PROGRESS.md): what you did, what's left, and anything blocking.
+
+## Project basics
+
+- Python 3.11, managed with [uv](https://docs.astral.sh/uv/). Install: `uv sync`. Run tests: `uv run pytest`.
+- Code lives in `src/promptshield/`. Tests live in `tests/`.
+- Branches are named `step-N-<short-name>` to match PLAN.md.
+- `data/` and `checkpoints/` are git-ignored. Never commit datasets or model weights.
