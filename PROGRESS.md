@@ -22,3 +22,18 @@ Format:
 - **Done:** Added "Definition of done for every PR" section to AGENTS.md (human runs tests, Codex review addressed, human reads diff, PROGRESS.md updated, only the human merges).
 - **Next:** Address review findings. Human runs `uv run pytest`, gets Codex review, reads diff, merges.
 - **Blockers:** None.
+
+## 2026-11-25 — Claude Code — chore-skills
+- **Done:** Committed the mattpocock/skills install (`.agents/skills/`, `.claude/skills/` symlinks, `skills-lock.json`) and `.claude/settings.json` (enables superpowers plugin). Added secrets and machine-specific agent settings (`.claude/settings.local.json` etc.) to `.gitignore`.
+- **Next:** Codex review, human runs `uv run pytest`, reads diff, merges.
+- **Blockers:** None.
+
+## 2026-11-25 — Claude Code — chore-skills
+- **Done:** Clarified AGENTS.md rules 5–6: only authoring sessions update PROGRESS.md; review-only sessions edit nothing.
+- **Next:** Codex review (comments only), human runs `uv run pytest`, reads diff, merges.
+- **Blockers:** None.
+
+## 2026-11-25 — Claude Code — chore-skills
+- **Done:** Trimmed vendored skills to grill-me, teach, retro, git-guardrails-claude-code plus dependencies grilling and writing-for-agents (removed 33 others from `.agents/skills/`, `.claude/skills/` and `skills-lock.json`). Added upstream MIT license (`.agents/skills/LICENSE-mattpocock`) and README credit. Confirmed AGENTS.md rules 5–6 fix is present.
+- **Next:** Codex review (comments only), human runs `uv run pytest`, reads diff, merges.
+- **Blockers:** None.

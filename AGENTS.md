@@ -8,8 +8,8 @@ Rules for every AI agent (Claude, Gemini, Codex, Copilot, etc.) working in this 
 2. **Follow PLAN.md.** Work on the current step in [PLAN.md](PLAN.md). Do not start a later step or add work that isn't in the plan without asking the human first.
 3. **Never modify data splits.** Train/validation/test splits are fixed once created. Do not regenerate, reshuffle, re-seed, move, or edit them. If a split looks wrong, stop and tell the human.
 4. **Log choices in DECISIONS.md.** Any non-obvious choice (model, hyperparameter, library, threshold, data format, metric) gets a dated entry in [DECISIONS.md](DECISIONS.md) with what was chosen and why.
-5. **End every session by updating PROGRESS.md.** Before you stop, add a dated entry to [PROGRESS.md](PROGRESS.md): what you did, what's left, and anything blocking.
-6. **Reviewers only comment.** A reviewing agent (Codex) leaves comments on the PR and never edits files or commits.
+5. **Authoring sessions end by updating PROGRESS.md.** If your session changed files on a branch, add a dated entry to [PROGRESS.md](PROGRESS.md) before you stop: what you did, what's left, and anything blocking.
+6. **Review-only sessions edit nothing.** A reviewing agent (Codex) leaves its findings as comments on the PR. It does not edit any file, including PROGRESS.md, and does not commit.
 
 ## Definition of done for every PR
 
