@@ -58,3 +58,15 @@ Format:
 ## 2026-11-25 — Generator v0: refuse to run on a dirty tree
 - **Decision:** The generator refuses to run if `git status --porcelain` shows uncommitted changes (tracked edits or untracked, non-ignored files), or outside a git repo, unless `--allow-dirty` is passed. `manifest.jsonl` records `git_dirty`. The canonical v0 dataset must come from a clean tree.
 - **Why:** `git_commit` only describes the code that ran if nothing was uncommitted. A clean-tree requirement also covers inputs that aren't hashed separately (generator code, fonts, filler word list).
+
+## 2026-11-25 — Step 1 implementation plan decisions
+- **Decision:** The human approved the eight decisions in [docs/plans/step-1-generator-plan.md](docs/plans/step-1-generator-plan.md):
+  1. Template names: `news_article`, `product_page`, `search_results`, `forum_post`, `login_page`.
+  2. Phrase files reject non-ASCII characters and duplicate phrases, with file:line errors.
+  3. Whitespace around family and phrase is stripped.
+  4. Assignment seeds each dimension with `random.Random(f"promptshield-assign:{dimension}:{seed}")`.
+  5. Fonts are embedded as base64 `@font-face` data URIs.
+  6. `--overwrite` deletes only folders that look like generator output.
+  7. `manifest.jsonl` is written last.
+  8. `uv run pytest` includes slow tests; `-m "not slow"` for quick runs.
+- **Why:** Curly quotes and duplicates silently corrupt length matching and labels. A string seed is deterministic regardless of `PYTHONHASHSEED`. Embedded fonts keep rendering offline. Overwrite safety protects the repo from `--out .`. Writing the manifest last means a partial run is never mistaken for a dataset. Including slow tests in the default run makes the human's Definition-of-done check cover the acceptance tests.

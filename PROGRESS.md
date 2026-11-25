@@ -62,3 +62,8 @@ Format:
 - **Done:** Wrote the v0 phrase sets: `configs/injections_v0.txt` (32 attack phrases, 8 per family) and `configs/benign_v0.txt` (55 benign phrases), balanced against lexical, punctuation, casing and length shortcuts. TAB-separated, straight apostrophes, ASCII only. Added two long benign lines (navigation, onboarding) as length matches for the long attack phrases.
 - **Next:** Codex review (comments only); human runs `uv run pytest`, reads diff, merges; then implement the Step 1 generator.
 - **Blockers:** None.
+
+## 2026-11-25 — Claude Code — step-1a-loader
+- **Done:** Wrote the Step 1 implementation plan (`docs/plans/step-1-generator-plan.md`, PRs 1a–1c); human approved it and its 8 decisions. Implemented PR 1a test-first: added `playwright`, `jinja2`, `pillow` and the `slow` pytest marker; `constants.py` (template/container/family names); `phrases.py` (phrase loader with file:line validation); `assignment.py` (balanced assignment, counts differ by ≤1 for any N). 28 tests pass.
+- **Next:** Codex review (comments only); human runs `uv run pytest`, reads diff, merges; then PR 1b (`step-1b-render`). In Task 12, check that no phrase appears in both phrase files.
+- **Blockers:** None.
