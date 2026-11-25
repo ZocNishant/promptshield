@@ -20,5 +20,5 @@ Format:
 
 ## 2026-11-25 — Claude Code — chore-merge-rules
 - **Done:** Added "Definition of done for every PR" section to AGENTS.md (human runs tests, Codex review addressed, human reads diff, PROGRESS.md updated, only the human merges).
-- **Next:** Human runs `uv run pytest`, gets Codex review, reads diff, merges.
+- **Next:** Address review findings. Human runs `uv run pytest`, gets Codex review, reads diff, merges.
 - **Blockers:** None.

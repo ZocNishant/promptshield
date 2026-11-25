@@ -9,6 +9,7 @@ Rules for every AI agent (Claude, Gemini, Codex, Copilot, etc.) working in this 
 3. **Never modify data splits.** Train/validation/test splits are fixed once created. Do not regenerate, reshuffle, re-seed, move, or edit them. If a split looks wrong, stop and tell the human.
 4. **Log choices in DECISIONS.md.** Any non-obvious choice (model, hyperparameter, library, threshold, data format, metric) gets a dated entry in [DECISIONS.md](DECISIONS.md) with what was chosen and why.
 5. **End every session by updating PROGRESS.md.** Before you stop, add a dated entry to [PROGRESS.md](PROGRESS.md): what you did, what's left, and anything blocking.
+6. **Reviewers only comment.** A reviewing agent (Codex) leaves comments on the PR and never edits files or commits.
 
 ## Definition of done for every PR
 
@@ -24,5 +25,5 @@ A PR is done only when all of these are true:
 
 - Python 3.11, managed with [uv](https://docs.astral.sh/uv/). Install: `uv sync`. Run tests: `uv run pytest`.
 - Code lives in `src/promptshield/`. Tests live in `tests/`.
-- Branches are named `step-N-<short-name>` to match PLAN.md.
+- Branches are named `step-N-<name>` for plan steps (matching PLAN.md) and `chore-<name>` for setup or maintenance work.
 - `data/` and `checkpoints/` are git-ignored. Never commit datasets or model weights.
