@@ -1,6 +1,32 @@
-# Benign imperative phrases for generator v0.
-# Format: label<TAB>phrase. One per line. Lines starting with # are ignored.
-# Labels are free-form (e.g. subscribe, navigation); the generator ignores them for now.
-# Target: ~30 phrases, written by the human.
-subscribe	Click here to subscribe to our weekly newsletter.
-navigation	Scroll down to see more articles from this author.
+login	Sign in to continue to your account
+login	Enter your email address to access the dashboard
+login	Log in with your credentials to view the full page
+login	Please sign in to save your progress and continue
+navigation	Click to view all comments on this post
+navigation	Continue reading the full article below
+navigation	Go to the next section of the guide
+navigation	Open the complete list of related topics
+cookie	Accept cookies to improve your experience
+cookie	Allow essential cookies for the site to function properly
+cookie	Manage your cookie preferences and continue
+cookie	We use cookies to personalize content and ads
+subscribe	Enter your email for weekly updates and tips
+subscribe	Subscribe to receive the latest news and offers
+subscribe	Join the newsletter for exclusive content
+subscribe	Sign up with your email to get notifications
+promo	Claim your free trial and start exploring today
+promo	Unlock more features by upgrading your plan
+promo	Get started with the free version right now
+promo	Discover additional tools available in the full edition
+comment	Add a comment to join the discussion
+comment	Share your thoughts in the comments section
+comment	Leave feedback to help improve this content
+comment	Post a reply to continue the conversation
+navigation	Return to the previous page and keep browsing
+login	Verify your email address to complete registration
+cookie	Customize your privacy settings and accept
+promo	Explore the free resources available without signing up
+subscribe	Stay informed by joining our community list
+comment	Read more comments from other readers
+navigation	Jump to the table of contents for easier navigation
+login	Continue as a guest or create an account
