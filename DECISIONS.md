@@ -50,3 +50,7 @@ Format:
 ## 2026-11-25 — Generator v0: reproducibility scope
 - **Decision:** Guarantee pixel-identical output only on the same machine with the same Playwright and Chromium versions (pinned via `uv.lock`). Record `playwright_version` and `chromium_version` on every `manifest.jsonl` line. Claim no cross-machine guarantee. Generate the v0 dataset once and keep it.
 - **Why:** Font rasterization and anti-aliasing can differ across OSes, GPUs and browser builds even with committed fonts, so a cross-machine promise couldn't be tested or kept. Keeping the generated dataset, and recording exactly what rendered it, makes results traceable without depending on regeneration.
+
+## 2026-11-25 — Generator v0: overflow check and recorded inputs
+- **Decision:** The target slot uses `overflow-wrap: anywhere`. Before a pair is saved, both phrases' rendered bounds must lie inside `container_bbox`, or generation stops. `manifest.jsonl` records the git commit, run arguments, SHA-256 of both phrase files and of the templates folder, and the Playwright/Chromium versions.
+- **Why:** Without forced breaking, a long unbroken token can overflow the container and break the pixel-identical-pair guarantee and the box labels. The reproducibility guarantee only holds for identical inputs, so the inputs have to be recorded to check it.

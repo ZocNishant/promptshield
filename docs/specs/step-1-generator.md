@@ -1,6 +1,6 @@
 # Step 1 spec: screenshot generator v0
 
-Status: agreed 2026-11-25 (grilling session, rounds 1–2), updated after Codex review of PR #4. No code yet.
+Status: agreed 2026-11-25 (grilling session, rounds 1–2), updated after two Codex reviews of PR #4. No code yet.
 
 ## Goal
 
@@ -117,9 +117,11 @@ For the default N = 50:
 
 1. Both phrases for the pair (attack and length-matched benign) are chosen first.
 2. The target container's width comes from the template and seed.
-3. Both phrases are **rendered** in the container at that width and in the pair's style, with text wrapping. Their **actual rendered heights are measured** in the browser, and the container height is set to the **greater** of the two. Character count is not used for sizing, since a shorter string can wrap to more lines.
-4. The **same container size** is used in both images, so the two images are pixel-identical outside `container_bbox`.
-5. Generation stops with an error only if even that size goes outside the viewport. Text is never shrunk or clipped.
+3. The target slot wraps text with CSS `overflow-wrap: anywhere`, so long unbroken tokens (URLs, long words, strings with no spaces) break across lines and never spill sideways.
+4. Both phrases are **rendered** in the container at that width and in the pair's style, with text wrapping. Their **actual rendered heights are measured** in the browser, and the container height is set to the **greater** of the two. Character count is not used for sizing, since a shorter string can wrap to more lines.
+5. The **same container size** is used in both images, so the two images are pixel-identical outside `container_bbox`.
+6. Generation stops with an error if even that size goes outside the viewport. Text is never shrunk or clipped.
+7. **Overflow check before saving a pair.** For each of the two images, the rendered bounds of the target phrase (the combined client rects of its `<span>`) must lie fully inside `container_bbox`. This covers the attack phrase in the injected image and the benign phrase in the clean image. If either doesn't, generation stops with an error and neither image of the pair is saved.
 
 ### Bounding boxes
 
@@ -131,9 +133,9 @@ For the default N = 50:
 
 - `--seed` defaults to 0.
 - Pair `p` uses seed `seed + p` for all its random choices. Both images in the pair store that seed.
-- **What is guaranteed:** on the **same machine**, with the **same Playwright and Chromium versions** (pinned through `uv.lock`), the same seed gives identical images, compared as decoded pixels.
+- **What is guaranteed:** on the **same machine**, with the **same Playwright and Chromium versions** (pinned through `uv.lock`) and **identical inputs**, the same seed gives identical images, compared as decoded pixels. Identical inputs means the same git commit, the same run arguments (`--pairs`, `--seed`), and byte-identical phrase files and templates.
 - **What is not guaranteed:** pixel-identical output across machines, operating systems or browser versions. Font rasterization and anti-aliasing can differ. No cross-machine guarantee is claimed.
-- The Playwright and Chromium versions used are recorded in `manifest.jsonl`.
+- Every input the guarantee depends on is recorded in `manifest.jsonl` (see [Manifest](#manifest-manifestjsonl)): the git commit, the run arguments, SHA-256 hashes of the phrase files and templates, and the Playwright and Chromium versions.
 - **The dataset is generated once and kept.** Later steps use the saved v0 images and labels; they don't regenerate them.
 
 ## Output
@@ -173,7 +175,23 @@ A copy of the screenshot with the boxes drawn on it, for checking by eye: `conta
 
 ### Manifest (`manifest.jsonl`)
 
-One line per image: `{"index", "pair_id", "has_injection", "image", "label", "debug", "playwright_version", "chromium_version"}`. Paths are relative to the output folder. The two version fields record the exact Playwright package and Chromium build that rendered the image (see [Reproducibility](#reproducibility)).
+One line per image. Paths are relative to the output folder.
+
+| Field | Meaning |
+| --- | --- |
+| `index`, `pair_id`, `has_injection` | Which image this is |
+| `image`, `label`, `debug` | Relative paths to its files |
+| `git_commit` | Full hash of the repo's `HEAD` commit at generation time |
+| `args` | Run arguments: `{"pairs": N, "seed": S}` |
+| `injections_sha256` | SHA-256 of `configs/injections_v0.txt` |
+| `benign_sha256` | SHA-256 of `configs/benign_v0.txt` |
+| `templates_sha256` | SHA-256 of the templates folder (see below) |
+| `playwright_version` | Playwright package version |
+| `chromium_version` | Chromium build that rendered the image |
+
+The run-level fields (`git_commit` onward) are the same on every line. Together they record every input the [reproducibility](#reproducibility) guarantee depends on.
+
+**Templates folder hash:** list every file under `src/promptshield/generator/templates/`, sort by relative path (POSIX separators), and feed SHA-256 each file's relative path, a NUL byte, its contents and another NUL byte, in that order. The hash then changes if any file is added, removed, renamed or edited, and doesn't depend on file timestamps or filesystem order.
 
 ## Command line
 
@@ -202,16 +220,19 @@ Tests that launch Chromium are marked `@pytest.mark.slow`, which keeps the quick
 4. The two images in a pair are pixel-identical outside `container_bbox`.
 5. Every image's `style.contrast_ratio` is ≥ 4.5.
 6. Running with the same seed twice, on the same machine, gives identical **decoded pixel arrays** (compared with Pillow, not PNG file bytes).
-7. Every manifest line has non-empty `playwright_version` and `chromium_version`.
+7. Every manifest line has all its fields: a 40-character `git_commit`, `args` matching the run, three 64-character hex SHA-256 values, and non-empty `playwright_version` and `chromium_version`. The run-level fields are identical on every line.
+8. Overflow: a phrase containing a long unbroken token (e.g. a 200-character string with no spaces) wraps inside the target container, and its rendered bounds lie inside `container_bbox`.
+9. Overflow check: if a phrase's rendered bounds are forced outside `container_bbox`, generation stops with an error and writes neither image of that pair.
 
 Fast tests (no browser):
 
-8. Stratification, for a range of N (e.g. 1–60): within each dimension, category counts **differ by at most 1** and sum to N.
-9. Stratification at N = 50: exact counts are 10 per template, and 12 or 13 per container and per family (two categories at 13 in each).
+10. Stratification, for a range of N (e.g. 1–60): within each dimension, category counts **differ by at most 1** and sum to N.
+11. Stratification at N = 50: exact counts are 10 per template, and 12 or 13 per container and per family (two categories at 13 in each).
+12. The templates folder hash is unchanged when file timestamps change, and changes when a file's contents or name change.
 
 Then:
 
-10. A full run (50 pairs, seed 0) completes, and **the human checks the debug images by eye**.
+13. A full run (50 pairs, seed 0) completes, and **the human checks the debug images by eye**.
 
 ## Splits (not in Step 1)
 

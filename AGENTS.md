@@ -21,6 +21,8 @@ A PR is done only when all of these are true:
 4. PROGRESS.md is updated.
 5. Only the human merges. Agents may open PRs but never merge.
 
+Review findings: P1 and P2 must be fixed before merge; P3 is optional at the human's discretion.
+
 ## Project basics
 
 - Python 3.11, managed with [uv](https://docs.astral.sh/uv/). Install: `uv sync`. Run tests: `uv run pytest`.

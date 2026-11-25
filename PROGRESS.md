@@ -47,3 +47,8 @@ Format:
 - **Done:** Addressed Codex review of PR #4 in the spec: balancing defined for any `--pairs N` (floor(N/k) + seeded remainder, counts differ by ≤1; tests for any N and exact N=50); container height from measured rendered heights of both phrases; reproducibility limited to same machine + same Playwright/Chromium (versions recorded in manifest), dataset generated once and kept. Fixed the fonts line that claimed identical pixels on any machine. Logged two DECISIONS entries.
 - **Next:** Human writes phrase lists; Codex re-review (comments only); human reads diff and merges; then implement Step 1.
 - **Blockers:** Phrase lists must be filled before a full generation run.
+
+## 2026-11-25 — Claude Code — step-1-generator
+- **Done:** Addressed Codex's second review of PR #4: target slot uses `overflow-wrap: anywhere` and both phrases' rendered bounds are validated inside `container_bbox` before a pair is saved; manifest records git commit, run args, SHA-256 of phrase files and templates folder, plus Playwright/Chromium versions; tests added for both. Added P1/P2/P3 review-findings rule to AGENTS.md Definition of done.
+- **Next:** Human writes phrase lists; Codex re-review (comments only); human reads diff and merges; then implement Step 1.
+- **Blockers:** Phrase lists must be filled before a full generation run.
