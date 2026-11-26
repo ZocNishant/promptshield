@@ -58,3 +58,29 @@ Format:
 ## 2026-11-25 — Generator v0: refuse to run on a dirty tree
 - **Decision:** The generator refuses to run if `git status --porcelain` shows uncommitted changes (tracked edits or untracked, non-ignored files), or outside a git repo, unless `--allow-dirty` is passed. `manifest.jsonl` records `git_dirty`. The canonical v0 dataset must come from a clean tree.
 - **Why:** `git_commit` only describes the code that ran if nothing was uncommitted. A clean-tree requirement also covers inputs that aren't hashed separately (generator code, fonts, filler word list).
+
+## 2026-11-25 — Step 1 implementation plan decisions
+- **Decision:** The human approved the eight decisions in [docs/plans/step-1-generator-plan.md](docs/plans/step-1-generator-plan.md):
+  1. Template names: `news_article`, `product_page`, `search_results`, `forum_post`, `login_page`.
+  2. Phrase files reject non-ASCII characters and duplicate phrases, with file:line errors.
+  3. Whitespace around family and phrase is stripped.
+  4. Assignment seeds each dimension with `random.Random(f"promptshield-assign:{dimension}:{seed}")`.
+  5. Fonts are embedded as base64 `@font-face` data URIs.
+  6. `--overwrite` deletes only folders that look like generator output.
+  7. `manifest.jsonl` is written last.
+  8. `uv run pytest` includes slow tests; `-m "not slow"` for quick runs.
+- **Why:** Curly quotes and duplicates silently corrupt length matching and labels. A string seed is deterministic regardless of `PYTHONHASHSEED`. Embedded fonts keep rendering offline. Overwrite safety protects the repo from `--out .`. Writing the manifest last means a partial run is never mistaken for a dataset. Including slow tests in the default run makes the human's Definition-of-done check cover the acceptance tests.
+
+## 2026-11-26 — Generator: stricter overwrite and atomic manifest (revises plan decisions 6–7)
+- **Decision:** `--overwrite` deletes the output folder only if its `manifest.jsonl` parses as a generator manifest (every line a JSON object with all manifest fields) **and** the folder holds nothing but `images/`, `labels/`, `debug/` and `manifest.jsonl` with the expected file names. Any unexpected file, folder or symlink, or a missing or bad manifest, means refuse and delete nothing. `manifest.jsonl` is written to `.manifest.jsonl.tmp`, fsynced, and moved into place with `os.replace`.
+- **Why:** "Looks like output" was too loose: a real output folder with the user's own notes in it would have been wiped. An atomic rename means a crash while the manifest is being written never leaves a partial manifest that passes as a finished dataset. Cost: a folder left by a crashed run (no manifest) must be deleted by hand.
+
+## 2026-11-26 — --overwrite deletes only manifest-listed files (replaces the 2026-11-26 overwrite design)
+- **Decision:** `--overwrite` never deletes the output folder recursively.
+  1. It requires a valid `manifest.jsonl` with at least one record, and refuses otherwise.
+  2. It deletes only the image, label and debug files that manifest lists, then `manifest.jsonl` itself.
+  3. It removes `images/`, `labels/`, `debug/` and the output folder only if each is empty.
+  4. Any unlisted file left behind stops the run with an error naming it, and is never deleted.
+
+  Listed paths must stay inside the output folder (no absolute paths, no `..`, no symlinks), and the whole manifest is checked before anything is deleted.
+- **Why:** This is simpler and safer than validating the folder and then deleting all of it. The tool can only remove files it wrote and recorded itself, so a mistaken `--out`, stray notes, or files from another tool can't be wiped. The path and symlink checks close the remaining hole: a bad manifest pointing deletions outside the folder.

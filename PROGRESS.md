@@ -62,3 +62,23 @@ Format:
 - **Done:** Wrote the v0 phrase sets: `configs/injections_v0.txt` (32 attack phrases, 8 per family) and `configs/benign_v0.txt` (55 benign phrases), balanced against lexical, punctuation, casing and length shortcuts. TAB-separated, straight apostrophes, ASCII only. Added two long benign lines (navigation, onboarding) as length matches for the long attack phrases.
 - **Next:** Codex review (comments only); human runs `uv run pytest`, reads diff, merges; then implement the Step 1 generator.
 - **Blockers:** None.
+
+## 2026-11-25 — Claude Code — step-1a-loader
+- **Done:** Wrote the Step 1 implementation plan (`docs/plans/step-1-generator-plan.md`, PRs 1a–1c); human approved it and its 8 decisions. Implemented PR 1a test-first: added `playwright`, `jinja2`, `pillow` and the `slow` pytest marker; `constants.py` (template/container/family names); `phrases.py` (phrase loader with file:line validation); `assignment.py` (balanced assignment, counts differ by ≤1 for any N). 28 tests pass.
+- **Next:** Codex review (comments only); human runs `uv run pytest`, reads diff, merges; then PR 1b (`step-1b-render`). In Task 12, check that no phrase appears in both phrase files.
+- **Blockers:** None.
+
+## 2026-11-26 — Claude Code — step-1a-loader
+- **Done:** Addressed Codex review of PR #6. Plan: `--overwrite` requires a parseable generator manifest and only the expected layout, otherwise refuses; manifest written atomically via temp file + `os.replace`; Task 12 tests added for both. `phrases.py`: lines split only on real newlines (not `str.splitlines()`), so U+2028/U+2029/U+0085 are rejected on their real line and `\v`/`\f`/`\x1c`–`\x1e` no longer shift line numbers (test-first; 36 tests pass). Logged revised decisions 6–7.
+- **Next:** Codex re-review (comments only); human runs `uv run pytest`, reads diff, merges; then PR 1b.
+- **Blockers:** None.
+
+## 2026-11-26 — Claude Code — step-1a-loader
+- **Done:** Replaced the `--overwrite` design in the plan (decision 6, Review Focus 3, Task 12): delete only manifest-listed files plus `manifest.jsonl`, then `rmdir` empty folders; refuse without a valid, non-empty manifest; report and keep any unlisted file; never recursive. Task 12 tests: empty manifest, unlisted numbered file, normal output fully cleared, plus paths outside the folder and symlinked subfolders. Logged in DECISIONS.md.
+- **Next:** Codex re-review (comments only); human runs `uv run pytest`, reads diff, merges; then PR 1b.
+- **Blockers:** None.
+
+## 2026-11-26 — Claude Code — step-1a-loader
+- **Done:** Plan: `--overwrite` refuses immediately if `--out` itself is a symlink (including a dangling one), before reading anything; added `test_overwrite_refuses_symlinked_out` to Task 12.
+- **Next:** Codex re-review (comments only); human runs `uv run pytest`, reads diff, merges; then PR 1b.
+- **Blockers:** None.

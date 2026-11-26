@@ -7,7 +7,11 @@ authors = [
     { name = "Zoc Nishant", email = "54170969+ZocNishant@users.noreply.github.com" }
 ]
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "jinja2>=3.1.6",
+    "pillow>=13.0.0",
+    "playwright>=1.65.2",
+]
 
 [project.scripts]
 promptshield = "promptshield:main"
@@ -23,3 +27,4 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: launches headless Chromium"]
