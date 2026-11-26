@@ -77,3 +77,8 @@ Format:
 - **Done:** Replaced the `--overwrite` design in the plan (decision 6, Review Focus 3, Task 12): delete only manifest-listed files plus `manifest.jsonl`, then `rmdir` empty folders; refuse without a valid, non-empty manifest; report and keep any unlisted file; never recursive. Task 12 tests: empty manifest, unlisted numbered file, normal output fully cleared, plus paths outside the folder and symlinked subfolders. Logged in DECISIONS.md.
 - **Next:** Codex re-review (comments only); human runs `uv run pytest`, reads diff, merges; then PR 1b.
 - **Blockers:** None.
+
+## 2026-11-26 — Claude Code — step-1a-loader
+- **Done:** Plan: `--overwrite` refuses immediately if `--out` itself is a symlink (including a dangling one), before reading anything; added `test_overwrite_refuses_symlinked_out` to Task 12.
+- **Next:** Codex re-review (comments only); human runs `uv run pytest`, reads diff, merges; then PR 1b.
+- **Blockers:** None.

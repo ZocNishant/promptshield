@@ -41,6 +41,7 @@
 4. **Assignment seeding:** each dimension uses `random.Random(f"promptshield-assign:{dimension}:{seed}")`. Seeding with a string is deterministic in Python and doesn't depend on `PYTHONHASHSEED`.
 5. **Fonts are embedded in the HTML** as base64 `@font-face` data URIs, so `page.set_content` needs no file or network access.
 6. **`--overwrite` deletes only the files the manifest lists.** It never deletes a folder recursively.
+   0. **If `--out` itself is a symlink, refuse immediately**, before reading anything inside it. The check uses `Path.is_symlink()`, which doesn't follow the link, so a dangling link is refused too.
    1. **Validate first; delete nothing until all of this passes.**
       - `manifest.jsonl` must exist and parse: every non-empty line is a JSON object with all the spec's manifest fields, and there is **at least one record**. Otherwise refuse.
       - Every listed `image`, `label` and `debug` path must be relative and stay inside the output folder: no absolute paths, no `..`. It must sit directly in `images/`, `labels/` or `debug/` respectively.
@@ -477,7 +478,7 @@ def balanced_sequence(categories, n, rng):
 - Consumes: everything above.
 - Produces:
   - `class OutputExistsError(RuntimeError)`
-  - `clear_previous_output(out: Path) -> None`: decision 6, in its exact order. It raises `OutputExistsError` naming the problem: no manifest, empty or invalid manifest, a path outside the output folder, a symlink, or an unlisted file left behind.
+  - `clear_previous_output(out: Path) -> None`: decision 6, in its exact order. It raises `OutputExistsError` naming the problem: `--out` is a symlink (checked first, before any read), no manifest, empty or invalid manifest, a path outside the output folder, a symlink, or an unlisted file left behind.
   - `write_manifest(out: Path, lines: Iterable[dict]) -> Path`: decision 7's atomic write
   - `run(out: Path, pairs: int = 50, seed: int = 0, overwrite: bool = False, allow_dirty: bool = False, repo: Path | None = None) -> Path`. It returns the manifest path; `repo` defaults to `git rev-parse --show-toplevel` of the package.
   - `main(argv: list[str] | None = None) -> int`: argparse with `--pairs 50 --seed 0 --out data/generated/v0 --overwrite --allow-dirty`. It prints errors to stderr and returns exit code 1 on any of the errors above.
@@ -497,6 +498,7 @@ def balanced_sequence(categories, n, rng):
   - fast: `test_overwrite_refuses_invalid_manifest`: parametrized over a missing manifest, a non-JSON line, and a line missing a required field; refuses and deletes nothing
   - fast: `test_overwrite_keeps_and_reports_unlisted_file`: parametrized over an unlisted numbered file `images/0099.png` (the manifest lists only `0000`–`0005`) and an unlisted `notes.txt` at the top level. The unlisted file is still there with its contents unchanged, the error message names its path, and the listed files and manifest are deleted
   - fast: `test_overwrite_refuses_paths_outside_output`: parametrized over a manifest listing `../outside.png`, an absolute path, and `labels/0000.png` as an `image`. Refuses, **deletes nothing**, and a file planted at the outside target still exists
+  - fast: `test_overwrite_refuses_symlinked_out`: parametrized over `--out` as a symlink to a real previous-output folder (valid manifest and files) and as a dangling symlink. It refuses with an error naming the symlink, and the link and every file in its target are unchanged. Monkeypatch `Path.open`/`Path.read_text` to fail if called, to prove nothing inside was read
   - fast: `test_overwrite_refuses_symlinked_subfolder`: `images/` is a symlink to a folder outside; refuses, deletes nothing, and the target folder's files are intact
   - fast: `test_manifest_write_is_atomic`: make serialization fail on the second line; no `manifest.jsonl` exists afterwards, and the temp file is removed
   - fast: `test_manifest_write_replaces_temp`: after a successful write, `manifest.jsonl` has every line and `.manifest.jsonl.tmp` is gone
