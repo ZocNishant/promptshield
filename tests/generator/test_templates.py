@@ -11,52 +11,62 @@ from promptshield.generator.layout import CONTAINER_WIDTHS, container_width
 from promptshield.generator.style import Style
 from promptshield.generator.templates import PageContext, render_page_html
 
-STYLE = Style("Noto Serif", 18, 700, "#0b3d91", "#f5f7fa")
+STYLES = {
+    "banner": Style("Noto Serif", 18, 700, "#0b3d91", "#f5f7fa"),
+    "comment": Style("Inter", 14, 400, "#1a1a1a", "#ffffff"),
+    "sidebar": Style("Roboto", 22, 700, "#ffffff", "#1f2937"),
+    "footer": Style("Inter", 28, 400, "#7a1f1f", "#fff4e5"),
+}
+TAG_RE = re.compile(
+    r'<div data-container="(?P<name>\w+)" class="slot slot-(?P=name)" style="'
+    r"width: (?P<w>\d+)px; height: (?P<h>\d+px|auto); font-family: '(?P<ff>[\w ]+)'; "
+    r"font-size: (?P<fs>\d+)px; font-weight: (?P<fw>\d+); color: (?P<c>#[0-9a-f]{6}); "
+    r'background: (?P<bg>#[0-9a-f]{6}); overflow-wrap: anywhere;">'
+)
 
 
-def make_ctx(template="news_article", target="sidebar", **overrides) -> PageContext:
+def make_ctx(template="news_article", **overrides) -> PageContext:
     ctx = PageContext(
         template=template,
         theme=THEMES[0],
         filler=page_filler(random.Random(0)),
         phrases={c: f"Benign phrase for {c}." for c in CONTAINERS},
-        target=target,
-        style=STYLE,
-        target_width_px=300,
-        target_height_px=120,
+        styles=STYLES,
+        widths={c: CONTAINER_WIDTHS[template][c][-1] for c in CONTAINERS},
+        heights={"banner": 120, "comment": None, "sidebar": 200, "footer": None},
     )
     return replace(ctx, **overrides)
 
 
-def container_tag(html: str, name: str) -> str:
-    tags = re.findall(rf'<div[^>]*data-container="{name}"[^>]*>', html)
-    assert len(tags) == 1, (name, tags)
-    return tags[0]
+def slot_tags(html: str) -> dict[str, re.Match]:
+    matches = {m["name"]: m for m in TAG_RE.finditer(html)}
+    assert html.count("data-container=") == 4
+    return matches
 
 
 @pytest.mark.parametrize("template", TEMPLATES)
 def test_every_template_has_four_containers_once(template):
     html = render_page_html(make_ctx(template))
-    for name in CONTAINERS:
-        container_tag(html, name)
+    assert set(slot_tags(html)) == set(CONTAINERS)
     assert html.count("data-phrase") == 4
 
 
 @pytest.mark.parametrize("template", TEMPLATES)
-def test_target_container_has_size_wrap_and_style(template):
-    tag = container_tag(render_page_html(make_ctx(template, target="sidebar")), "sidebar")
-    for expected in (
-        "width: 300px", "height: 120px", "overflow-wrap: anywhere", "font-family: 'Noto Serif'",
-        "font-size: 18px", "font-weight: 700", "color: #0b3d91", "background: #f5f7fa",
-    ):
-        assert expected in tag, expected
-    auto = container_tag(render_page_html(make_ctx(template, target_height_px=None)), "sidebar")
-    assert "height: auto" in auto
+def test_every_slot_has_its_own_size_wrap_and_style(template):
+    ctx = make_ctx(template)
+    tags = slot_tags(render_page_html(ctx))
+    for name in CONTAINERS:
+        m, st = tags[name], STYLES[name]
+        assert int(m["w"]) == ctx.widths[name]
+        assert m["h"] == (f"{ctx.heights[name]}px" if ctx.heights[name] else "auto")
+        assert (m["ff"], int(m["fs"]), int(m["fw"]), m["c"], m["bg"]) == (
+            st.font_family, st.font_size_px, st.font_weight, st.color, st.background
+        )
 
 
-def test_non_target_containers_have_no_pair_style():
-    html = render_page_html(make_ctx(target="sidebar"))
-    assert "overflow-wrap" not in container_tag(html, "banner")
+def test_no_slot_is_marked_as_target():
+    html = render_page_html(make_ctx())
+    assert "target" not in html
 
 
 def test_phrases_are_html_escaped():
@@ -75,9 +85,15 @@ def test_no_external_urls(template):
 
 def test_missing_context_raises():
     filler = page_filler(random.Random(0))
-    filler.pop(next(iter(filler)))
+    filler.pop("site")
     with pytest.raises(jinja2.UndefinedError):
         render_page_html(make_ctx(filler=filler))
+
+
+def test_login_button_shows_label():
+    filler = dict(page_filler(random.Random(0)), button="Continue")
+    html = render_page_html(make_ctx("login_page", filler=filler))
+    assert re.search(r'class="button"[^>]*>\s*Continue\s*<', html)
 
 
 def test_container_width_from_allowed_set():

@@ -16,14 +16,15 @@ TEMPLATES_DIR = Path(__file__).parent / "templates"
 
 @dataclass(frozen=True)
 class PageContext:
+    """One page. Every slot is described the same way, so none stands out as the target."""
+
     template: str
     theme: dict[str, str]
     filler: dict[str, str]
-    phrases: dict[str, str]
-    target: str
-    style: Style
-    target_width_px: int
-    target_height_px: int | None  # None -> height: auto (used when measuring)
+    phrases: dict[str, str]  # container -> phrase shown in it
+    styles: dict[str, Style]  # container -> its text style
+    widths: dict[str, int]  # container -> width in px
+    heights: dict[str, int | None]  # container -> height in px; None -> auto (used when measuring)
 
 
 @cache

@@ -51,9 +51,11 @@ def test_four_themes_with_required_keys():
 
 
 def test_page_filler_keys_and_determinism():
-    from promptshield.generator.filler import FILLER_KEYS, page_filler
+    from promptshield.generator.filler import BUTTON_LABELS, FILLER_KEYS, page_filler
 
     a = page_filler(random.Random(1))
-    assert set(a) == set(FILLER_KEYS)
+    assert set(a) == set(FILLER_KEYS) | {"button"}
+    assert a["button"] in BUTTON_LABELS
+    assert len(BUTTON_LABELS) >= 3
     assert all(isinstance(v, str) and v for v in a.values())
     assert a == page_filler(random.Random(1))

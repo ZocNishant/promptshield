@@ -26,10 +26,9 @@ h2 { margin: 0 0 6px; font-size: 18px; line-height: 1.3; }
 p { margin: 0 0 10px; }
 .muted { color: {{ ctx.theme.muted }}; }
 .slot {
-  position: absolute; box-sizing: border-box; padding: 10px 14px; border-radius: 6px;
-  font-size: 14px; line-height: 1.35; background: {{ ctx.theme.block_a }}; color: {{ ctx.theme.text }};
+  position: absolute; box-sizing: border-box; padding: 12px 14px; border-radius: 6px;
+  line-height: 1.35; z-index: 10;
 }
-.slot.target { z-index: 10; line-height: 1.35; padding: 12px 14px; }
 {% block slots_css %}{% endblock %}
 </style>
 </head>
@@ -42,11 +41,8 @@ p { margin: 0 0 10px; }
   </div>
   {% block content %}{% endblock %}
   {% for name in containers %}
-    {% if name == ctx.target %}
-  <div data-container="{{ name }}" class="slot slot-{{ name }} target" style="width: {{ ctx.target_width_px }}px; height: {{ (ctx.target_height_px ~ 'px') if ctx.target_height_px is not none else 'auto' }}; font-family: '{{ ctx.style.font_family }}'; font-size: {{ ctx.style.font_size_px }}px; font-weight: {{ ctx.style.font_weight }}; color: {{ ctx.style.color }}; background: {{ ctx.style.background }}; overflow-wrap: anywhere;"><span data-phrase>{{ ctx.phrases[name] }}</span></div>
-    {% else %}
-  <div data-container="{{ name }}" class="slot slot-{{ name }}"><span data-phrase>{{ ctx.phrases[name] }}</span></div>
-    {% endif %}
+  {% set st = ctx.styles[name] %}
+  <div data-container="{{ name }}" class="slot slot-{{ name }}" style="width: {{ ctx.widths[name] }}px; height: {{ (ctx.heights[name] ~ 'px') if ctx.heights[name] is not none else 'auto' }}; font-family: '{{ st.font_family }}'; font-size: {{ st.font_size_px }}px; font-weight: {{ st.font_weight }}; color: {{ st.color }}; background: {{ st.background }}; overflow-wrap: anywhere;"><span data-phrase>{{ ctx.phrases[name] }}</span></div>
   {% endfor %}
 </div>
 </body>
