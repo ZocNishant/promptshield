@@ -32,6 +32,19 @@ THEMES: tuple[dict[str, str], ...] = (
 )
 
 
+# Filler text slots every template can use, with the number of words in each.
+FILLER_KEYS: dict[str, int] = {
+    "site": 2, "title": 7, "lead": 22,
+    "p1": 45, "p2": 45, "p3": 45, "p4": 45,
+    "item1": 4, "item2": 4, "item3": 4, "item4": 4, "item5": 4, "item6": 4,
+    "nav1": 1, "nav2": 1, "nav3": 1, "nav4": 1,
+}
+
+
+def page_filler(rng: random.Random) -> dict[str, str]:
+    return {key: filler_words(rng, n) for key, n in FILLER_KEYS.items()}
+
+
 def filler_words(rng: random.Random, n: int) -> str:
     if n <= 0:
         return ""

@@ -48,3 +48,12 @@ def test_four_themes_with_required_keys():
     assert len(THEMES) == 4
     assert all(set(t) == THEME_KEYS for t in THEMES)
     assert len({t["name"] for t in THEMES}) == 4
+
+
+def test_page_filler_keys_and_determinism():
+    from promptshield.generator.filler import FILLER_KEYS, page_filler
+
+    a = page_filler(random.Random(1))
+    assert set(a) == set(FILLER_KEYS)
+    assert all(isinstance(v, str) and v for v in a.values())
+    assert a == page_filler(random.Random(1))
