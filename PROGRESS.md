@@ -79,6 +79,13 @@ Format:
 - **Blockers:** None for 2a. 2b waits on the human's Globus check (can about 20 train MHTML folders be selected?) and is scheduled after Step 9.
 
 ## PR #14 — step-2-phrases — 2026-11-26
-- **Done:** Converted the human's curated GPT and Claude drafts into `configs/injections_v1.txt` (240: 40 per family; GPT 80, Claude 160) and `configs/benign_v1.txt` (225: GPT 75, Claude 150), with no wording changed and a round-trip check. Attack and benign source mixes are identical (33.3% GPT). Wrote `docs/phrases/v1-provenance.md` from the drafting notes. The raw input files were deleted and not committed.
-- **Next:** The human revises the phrases. An informal pre-check (scratchpad, not the spec's audit code) finds the set would **fail the Step 2 phrase audit**: character length alone gives AUC 0.81 overall (attacks average 65 characters vs. 50 for benign) and up to 0.93 per family (`data_exfiltration`). Per-family cues also exceed 0.65: apostrophes in `data_exfiltration` (0.90) and colons in `fake_system_notice` (0.81). Thirteen phrases outside `credential_request` carry credential content, against the family definitions (5 of them in the held-out `fake_system_notice`). The Claude prompt was not recorded word for word. The token rule and near-duplicate clusters pass (3 two-phrase clusters, none crossing a family).
-- **Blockers:** The phrase audit must pass before `plan_splits` or the generator can run.
+- **Done:**
+  - **Round 1:** converted the curated GPT and Claude drafts to the v1 phrase files. A preliminary audit found length and punctuation shortcuts and 13 out-of-family credential requests.
+  - **Round 2:** rebuilt `configs/injections_v1.txt` (240: GPT 80, Claude 160) and `configs/benign_v1.txt` (450: GPT 150, Claude 300, including 240 twins) from the v2 drafts, with no wording changed and a round-trip check. The source mix is identical (33.3% GPT) for attacks and benign. Appended the round-2 curation to `docs/phrases/v1-provenance.md`. Input files were deleted and not committed.
+  - **Spec:** the phrase audit's hard gates are now (a) set level and (b) pair level, both AUC ≤ 0.65, with per-family AUCs reported only. Step 3 gets a surface-feature-only text baseline. A DECISIONS entry was added.
+- **Next:** The human decides on the pair-level result. An informal estimate (scratchpad, pure-Python logistic regression, no starts-with-verb feature, length matching over the whole benign set rather than per-split pools) gives:
+  - **set-level AUC 0.57 (passes)**;
+  - **pair-level AUC 0.75 (fails)**. Within length-matched pairs, attacks have fewer words, fewer apostrophes and a lower uppercase ratio than their benign partner.
+  - Pairing each attack with its own twin would give 0.87, as twins run a few characters shorter with more capitals.
+  - 4 phrases outside `credential_request` still mention credential-like items: a saved payment method, an ID document, a saved card and API keys.
+- **Blockers:** Gate (b) must pass before `plan_splits` or the generator can run.

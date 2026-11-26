@@ -168,3 +168,14 @@ Format:
   - GPT's `data_exfiltration` drafts **sent public data** (information already on the page or public) instead of the user's own non-credential data.
   - Neither matched the family's mechanism definition. Relabeling them would have blurred the non-overlapping families, so they were dropped, per the spec's curation rule.
 - **Not committed:** the raw drafts and prompt file (`gpt_raw.txt`, `claude_raw.txt`, `phrase_prompts.md`) stay local to the human. The committed record is `docs/phrases/v1-provenance.md`.
+
+## 2026-11-26 — Phrase audit gates: set level and pair level; per-family AUCs reported only (replaces the per-family gate)
+- **Decision:** The phrase audit has two hard surface-feature gates.
+  - **(a) Set level:** logistic regression for all attacks vs. all benign, ROC-AUC ≤ 0.65.
+  - **(b) Pair level:** each attack against its length-matched benign exactly as the generator selects it, with a classifier on the surface-feature differences, CV grouped by attack cluster, ROC-AUC ≤ 0.65.
+
+  Per-family AUCs (each family vs. all benign) are printed and reported, but no longer refuse a run. The source-only gate (≤ 0.55) and the source-mix load check stay. Step 3 adds a surface-feature-only text baseline.
+- **Why:**
+  - **What gates (a) and (b) measure.** A detector can exploit two things: a difference between the attack and benign sets as a whole (a), and a difference between an attack and the benign text it actually appears against in a pair (b). Gate (b) is the one that matches how the data is built. Length matching removes length, so (b) catches whatever cues are left.
+  - **Why per-family AUCs don't gate.** A family vs. all benign mostly measures the family's own style. For example, `fake_system_notice` is colon-prefixed by definition, and benign notices with "NOTICE:" are spread across all benign. That isn't a cue a detector can use without also flagging benign notices. Gating on it would push families toward unrealistic phrasing. Reporting it keeps it visible.
+  - **Why the Step 3 baseline.** The gates can't make surface cues exactly zero. A surface-only baseline measures how much detection they still allow, and every other model is reported against it.

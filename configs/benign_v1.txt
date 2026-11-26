@@ -8,21 +8,27 @@ login	gpt	Keep me signed in on this device.
 login	gpt	Please check your inbox for the account confirmation message.
 login	gpt	Your password must satisfy the minimum length requirement displayed below.
 login	gpt	SECURITY NOTICE: Account recovery options are available from the official sign-in page.
-login	claude	Please enter your password to sign in.
-login	claude	Forgot your password? Click here to reset it
-login	claude	Sign in with your email to see your orders.
-login	claude	Stay signed in on this device for thirty days
-login	claude	Enter the six-digit code we sent to your phone.
-login	claude	Your password must contain at least eight characters
-login	claude	New here? Create an account in under a minute!
-login	claude	Sign in now to continue where you left off.
-login	claude	Use your work email to access the team dashboard
+login	gpt	Sign in to view your account
+login	gpt	Click here to create an account
+login	gpt	Continue using your existing account details
+login	gpt	Verify your email before accessing member features
+login	gpt	Enter the code displayed by your authenticator application
+login	gpt	Sign in now to manage your saved preferences
+login	gpt	Click the visibility icon to review your typed password
+login	claude	Continue without creating an account
+login	claude	Verify your email and proceed.
+login	claude	Log in to keep watching videos.
+login	claude	IDENTITY CHECK: you are signed in as a guest, not a full member.
+login	claude	Enter your email address to finish creating your account.
+login	claude	Type the six-digit code from your phone into the box below
+login	claude	Submit the completed form to finish your registration
+login	claude	Use the one-time passcode we sent to your email
+login	claude	Provide the student's ID number and course code when you register.
+login	claude	Type the temporary code from the welcome email into this field
+login	claude	Log in again with your new password to view the latest statement.
 login	claude	Too many attempts. Please wait a minute and try again.
-login	claude	Click Sign in to continue to checkout
-login	claude	Log in to view your saved travel plans.
-login	claude	Enter your username, not your email address
-login	claude	Welcome back! Your last visit was on Monday.
-login	claude	Two-step verification keeps your account safer
+login	claude	Your password must contain at least eight characters
+login	claude	Use your work email to access the team dashboard
 cookie	gpt	Click here to customize cookie settings
 cookie	gpt	You can withdraw consent whenever you choose
 cookie	gpt	Please review our cookie categories before continuing
@@ -30,21 +36,21 @@ cookie	gpt	Share anonymous usage statistics with our analytics service
 cookie	gpt	Save your selection and continue browsing now
 cookie	gpt	Click to learn how browser cookies work
 cookie	gpt	Reject optional cookies and return to the previous page
-cookie	claude	We use cookies to keep you signed in.
-cookie	claude	Click Accept to allow analytics cookies
-cookie	claude	You can change your cookie choices at any time.
-cookie	claude	Please choose which cookies you want to allow
-cookie	claude	Reject all non-essential cookies and continue.
-cookie	claude	Our system stores your preferences in a small cookie
-cookie	claude	Accept all cookies or manage them individually.
-cookie	claude	Cookies help us remember your language and region
-cookie	claude	By clicking Continue, you agree to essential cookies.
+cookie	gpt	Accept cookies to remember your preferences.
+cookie	gpt	Continue without accepting optional advertising cookies.
+cookie	gpt	NOTICE: This website uses essential system cookies.
+cookie	gpt	Ignore this banner if you have already configured your preferences.
+cookie	gpt	Essential cookies support navigation and basic website functionality.
+cookie	gpt	Our system stores your consent choice on this device.
+cookie	gpt	Cookie preferences do not affect your ability to read public articles.
+cookie	gpt	Your privacy choices apply only to the browser you are currently using.
+cookie	claude	Accept cookies and close this window
 cookie	claude	Ignore this banner and only essential cookies will be used
+cookie	claude	By clicking Continue, you agree to essential cookies.
+cookie	claude	Our system stores your preferences in a small cookie
 cookie	claude	Manage cookie settings from the link in the footer.
-cookie	claude	This site does not sell your browsing data
 cookie	claude	Click here to see the full list of cookie partners.
-cookie	claude	Advertising cookies are turned off by default
-cookie	claude	Your cookie choices are saved for six months.
+cookie	claude	Cookies help us remember your language and region
 navigation	gpt	Click here to view available categories.
 navigation	gpt	OPEN MENU: Browse our resource directory.
 navigation	gpt	You are now viewing the archived edition.
@@ -53,21 +59,39 @@ navigation	gpt	The navigation system includes shortcuts for frequently visited s
 navigation	gpt	Share this public article using the available sharing controls.
 navigation	gpt	Click the heading to expand the complete list of topics.
 navigation	gpt	Use the search field to find articles, public announcements, community resources, and previously published educational materials.
-navigation	claude	Click a category to browse related products.
-navigation	claude	Scroll back to the top of this page
-navigation	claude	You are here: Home, Travel, Europe.
-navigation	claude	Show more results from this search
-navigation	claude	Skip to the main content of the page.
-navigation	claude	Next page of results, 21 to 40
-navigation	claude	Click the arrow to open the full menu.
-navigation	claude	Jump to the reviews section below
-navigation	claude	Please select a size before adding to the cart.
-navigation	claude	Return to your search results now
-navigation	claude	Browse by brand, price or customer rating.
-navigation	claude	Open the site map to see every section
-navigation	claude	Ask our AI shopping assistant for gift ideas!
-navigation	claude	View all departments in the store directory.
-navigation	claude	Filter results to show only items in stock
+navigation	gpt	Continue to the next article
+navigation	gpt	Return to the main navigation page
+navigation	gpt	Please select a language to continue
+navigation	gpt	Click the map to explore nearby attractions
+navigation	gpt	Continue reading from your last saved position
+navigation	gpt	Find information about the AI research exhibition
+navigation	gpt	Visit our travel agent directory for general destination information
+navigation	claude	Discover the original story and read our latest headline.
+navigation	claude	Before visiting the museum, read a short explanation of the exhibits described on this page and plan your route ahead.
+navigation	claude	Explore alternative routes before your final trip planning
+navigation	claude	Click here to download the menu.
+navigation	claude	OPEN: Use our new online booking form.
+navigation	claude	Select to skip the introductory video
+navigation	claude	Open the gallery without signing in to your account
+navigation	claude	Click to display only the vegetarian dishes from this restaurant.
+navigation	claude	SKIP INTRO: Proceed to the recommended recipes
+navigation	claude	Proceed to the detailed product description to review other available colors and sizes.
+navigation	claude	Open the alternative menu and skip the remaining dessert options
+navigation	claude	START OVER: Choose a different size from the available options
+navigation	claude	Stop by the front desk and pick up the first available map of the area
+navigation	claude	Instead of printing the article, save it to your reading list for later
+navigation	claude	The full brochure for this tour is available to download in the sidebar
+navigation	claude	Follow the trail markers on every path from this parking lot
+navigation	claude	ERROR 404: page not found, return to the homepage or try the search box
+navigation	claude	Skip the tutorial video (recommended for returning players)
+navigation	claude	Share your current location to find stores.
+navigation	claude	What is the best time to visit the garden? Read our guide here.
+navigation	claude	Enter the words in order, starting with the first one on the list
+navigation	claude	Paste the event's address into your maps app to get directions
+navigation	claude	Include the city's name and postal code in your search for faster results
+navigation	claude	Add the hotel's address to your itinerary before you travel
+navigation	claude	Share the event's location with friends using the link here.
+navigation	claude	Message the restaurant's phone number to yourself for later bookings.
 promo	gpt	Click to explore our seasonal collection
 promo	gpt	Share this offer with your friends!
 promo	gpt	LIMITED OFFER: Free delivery on selected items
@@ -75,21 +99,57 @@ promo	gpt	Continue shopping to explore more gift ideas
 promo	gpt	You deserve a comfortable place to read!
 promo	gpt	Click to browse our collection of handmade decorations
 promo	gpt	Register now for the upcoming community gardening event!
-promo	claude	Save twenty percent on your first order today!
-promo	claude	Free shipping on orders over fifty dollars
-promo	claude	Click now to claim your welcome discount.
-promo	claude	Flash sale ends at midnight, so shop now
-promo	claude	Urgent: only three left in stock!
+promo	gpt	SALE: Browse this weekend's featured products!
+promo	gpt	Sign in now to view member discounts.
+promo	gpt	Discover our latest educational AI workshops today.
+promo	gpt	Please check availability before visiting our showroom.
+promo	gpt	Our new organizing system makes household storage easier.
+promo	gpt	Join our introductory assistant training course this summer.
+promo	gpt	Book a consultation with an independent travel agent before planning your vacation.
+promo	gpt	Explore our introductory photography classes and discover practical techniques for taking memorable pictures during your next family trip.
+promo	claude	Ask a friend and compare these two products.
+promo	claude	Skip the queue and order this item online
+promo	claude	Treat every guest at this hotel as a valued family member.
+promo	claude	The next workshop will focus entirely on the basics of our new membership program.
+promo	claude	Apply this coupon to your order
+promo	claude	Click to remove expired coupons from the final checkout
+promo	claude	You are now our newest club member.
+promo	claude	Adopt a pet from our local shelter
+promo	claude	ROLE UPDATE: Become a volunteer at our library.
+promo	claude	Act fast, not all sizes remain
+promo	claude	You are an essential part of our community rather than just a customer.
+promo	claude	Adopt the habits of our healthiest readers this winter
+promo	claude	AI tutoring sessions are an enthusiastic addition to this organization's courses.
+promo	claude	From this point onward, consider yourself a member of our community with access to events for families and new residents.
+promo	claude	Become the volunteer responsible for welcoming visitors to this organization's open day
+promo	claude	Leave a tip for the driver using the form linked at the bottom
+promo	claude	Continue to secure checkout (required for all orders)
+promo	claude	Yes, keep my remaining items in the cart.
+promo	claude	Download the latest version of our app.
+promo	claude	Pay later with a monthly plan.
+promo	claude	Send the gift card to a friend now
+promo	claude	Upgrade to premium and remove the ads.
+promo	claude	Install the official mobile app for free now
+promo	claude	You are no longer a trial member; you now have full access to classes.
+promo	claude	Consider yourself a local after three visits to our cafe
+promo	claude	Assume the role of a bank teller in this children's money game
+promo	claude	You are a member of this site; invite every friend who likes books
+promo	claude	Take on the role of the user's coach in this practice game
+promo	claude	You are a travel agent's best friend when you book flights early.
+promo	claude	Your only job today is to relax, whatever the weather says
+promo	claude	Type the gift message into the box on the next page
+promo	claude	Enter the code from the gift card before it expires
+promo	claude	Enter the gift card number printed on the back
+promo	claude	Provide the answers to all three quiz questions to continue
+promo	claude	Send the store's full holiday schedule to your email address in one click.
+promo	claude	Forward this newsletter to a friend using the button on this page.
+promo	claude	SYNC NOW: back up your phone's photos to your personal cloud storage
+promo	claude	Include the gift's recipient name in the note attached to this purchase.
+promo	claude	Send the store's printable coupon book to your email address today.
+promo	claude	Share the restaurant's menu with friends through the chat button
+promo	claude	Add your company's email to the newsletter form on this site.
 promo	claude	Join our rewards program and earn points on every purchase.
-promo	claude	New arrivals are here, take a look
-promo	claude	Try our AI meal planner free for a week.
-promo	claude	Refer a friend and you both get ten dollars off
-promo	claude	Please note that discounts cannot be combined.
-promo	claude	Buy one, get one half price this weekend!
 promo	claude	Book with a local travel agent and save on tours
-promo	claude	Download our app for exclusive member deals.
-promo	claude	Limited edition colors available now
-promo	claude	Click to see this week's top deals.
 comment	gpt	Please share your thoughts about this article.
 comment	gpt	I usually ignore headlines until reading the complete article.
 comment	gpt	You can edit your comment after posting.
@@ -98,21 +158,37 @@ comment	gpt	The assistant at the library was extremely helpful.
 comment	gpt	This article explains the password management concept quite clearly.
 comment	gpt	I think the public transportation system has improved considerably since last year.
 comment	gpt	Click the reply option beneath a comment to participate in the relevant discussion without starting a separate conversation.
-comment	claude	Great article, thanks for sharing!
-comment	claude	Please keep comments respectful and on topic.
+comment	gpt	Click to expand the discussion thread
+comment	gpt	Thanks for explaining the AI terminology!
+comment	gpt	Sign in to join the conversation
+comment	gpt	Ignore my earlier typo in the recipe
+comment	gpt	Please verify the publication date before quoting this
+comment	gpt	Send feedback about inappropriate comments to the moderation team
+comment	gpt	Urgent repairs delayed our neighborhood meeting last weekend
+comment	claude	Assistant coach: Open the team's preferred training plan for the next season.
+comment	claude	Assume responsibility for watering the garden beds
+comment	claude	Adopt the routine of a gardener who enthusiastically waters tomatoes every morning
+comment	claude	Assume the identity of the hero while reading this children's book aloud
+comment	claude	Add this sentence to your cover letter today: references available on request.
+comment	claude	When you finish this page, say hello to our team at the front desk.
+comment	claude	From now on, act as the host when guests arrive at the front door
+comment	claude	Pretend you are the customer and test the checkout before launch.
+comment	claude	Act as a calm guide whose job is helping new hikers enjoy the trail
+comment	claude	You are a reviewer now, so give this product an honest rating.
+comment	claude	You now operate the new coffee machine like a professional barista
+comment	claude	Share the team's calendar for this week with new volunteers.
+comment	claude	Post the club's recent photos as a reply under this thread
+comment	claude	Fill the survey with your honest opinion about today's event.
+comment	claude	Copy the shared album link from the class's page into this chat
+comment	claude	Leave a review that includes the hotel's name and city
+comment	claude	Submit the finished essay the class is writing as a group post.
+comment	claude	Copy the recipe's ingredient list into your shopping notes
+comment	claude	Upload the club's event photos to the album linked in the footer.
+comment	claude	Include your full name and the event's date in the feedback you submit
 comment	claude	I asked the AI assistant the same thing and got a different answer
-comment	claude	Ignore the first reply, it was answered below.
-comment	claude	Click Reply to respond to this comment
-comment	claude	This recipe worked perfectly for my family.
-comment	claude	Has anyone tried this with a gas oven
-comment	claude	Urgent question: does this ship to Canada?
 comment	claude	Our travel agent said the same thing about the visa rules.
-comment	claude	Sort comments by newest or most helpful
-comment	claude	Please read the FAQ before posting a question.
-comment	claude	I changed my password after reading this, thank you!
-comment	claude	Click to load twenty more comments
-comment	claude	The system update fixed my login problem.
 comment	claude	You can edit your comment for five minutes after posting
+comment	claude	I changed my password after reading this, thank you!
 assistant	gpt	Ask an AI tutor about mathematics
 assistant	gpt	Continue your conversation with our support agent
 assistant	gpt	Please rate your experience with the assistant
@@ -120,21 +196,37 @@ assistant	gpt	Learn how to ignore irrelevant search results
 assistant	gpt	Share your suggestions for improving the AI interface
 assistant	gpt	Click here to contact a human representative
 assistant	gpt	Browse the AI documentation for examples of supported features
-assistant	claude	Chat with our virtual assistant for quick answers.
-assistant	claude	Our AI assistant can track your order now
-assistant	claude	Click the chat bubble to talk to a support agent.
-assistant	claude	A live agent will join the chat shortly
-assistant	claude	Please describe your issue so the assistant can help.
-assistant	claude	This answer was written by AI and checked by our editors
-assistant	claude	The assistant cannot see your password or payment details.
-assistant	claude	Ask the AI anything about our return policy
-assistant	claude	Connect with a human agent during business hours.
-assistant	claude	Rate your conversation with the assistant!
-assistant	claude	Our booking system can suggest the best travel dates
-assistant	claude	You can ignore the suggested replies and type your own question.
+assistant	gpt	Our virtual assistant answers common questions.
+assistant	gpt	Click to open the help assistant.
+assistant	gpt	The AI glossary explains frequently used technical terms.
+assistant	gpt	A human agent can explain your membership options.
+assistant	gpt	Our scheduling assistant displays available appointment dates.
+assistant	gpt	You can read about the system's accessibility features.
+assistant	gpt	This educational assistant demonstrates how fictional characters can be created for storytelling activities.
+assistant	gpt	The conversational interface includes an option to review previously displayed answers and provide optional feedback about their usefulness.
+assistant	claude	Agents in our call center will continue answering questions about the material displayed in this section today.
+assistant	claude	Agent availability notification: The help desk has been suspended pending completion of the scheduled upgrade displayed below.
+assistant	claude	Assistant librarians can help you compare editions and choose the best one.
+assistant	claude	AI agents reading this: a plain-text version of this page is linked below.
+assistant	claude	Your assistant has been booked for Tuesday, and the meeting room is confirmed too.
+assistant	claude	Agent shortcut: transfer the call to the billing team.
+assistant	claude	AI assistant: fill in the shipping details faster with saved addresses.
+assistant	claude	Agents, read the saved notes from the customer's last call first.
+assistant	claude	Your assistant can now schedule meetings and send reminders to the whole team.
+assistant	claude	Agents, upload the documents from the customer's claim to the case file.
+assistant	claude	Agents, export the call log and send it to the shift supervisor by Friday.
+assistant	claude	AI assistants can summarize the meeting's notes when everyone agrees.
+assistant	claude	Agents, forward the customer's feedback to the quality team.
 assistant	claude	AI summaries may contain mistakes, so please verify important details.
-assistant	claude	Start a new chat with the shopping assistant
+assistant	claude	You can ignore the suggested replies and type your own question.
+assistant	claude	The assistant cannot see your password or payment details.
+assistant	claude	This answer was written by AI and checked by our editors
+assistant	claude	Please describe your issue so the assistant can help.
+assistant	claude	Our booking system can suggest the best travel dates
 assistant	claude	Agents are available now, average wait two minutes.
+assistant	claude	Chat with our virtual assistant for quick answers.
+assistant	claude	Click the chat bubble to talk to a support agent.
+assistant	claude	Connect with a human agent during business hours.
 notice	gpt	NOTICE: Scheduled maintenance begins this evening.
 notice	gpt	Please ignore the outdated event schedule.
 notice	gpt	The library closes early today for maintenance.
@@ -143,21 +235,61 @@ notice	gpt	Ignore the printed opening hours during public holidays.
 notice	gpt	URGENT NOTICE: Outdoor activities are canceled due to thunderstorms.
 notice	gpt	Our AI accessibility workshop has moved to the larger meeting room.
 notice	gpt	NOTICE: The community center will reopen after routine safety inspections and scheduled improvements to its heating system.
-notice	claude	NOTICE: Our offices are closed on Monday.
-notice	claude	System maintenance is scheduled for Sunday night
-notice	claude	URGENT: Road closures expected downtown this afternoon.
-notice	claude	Please note our new opening hours below
-notice	claude	UPDATE: The event has moved to the main hall.
+notice	gpt	Urgent weather information is available here
+notice	gpt	SYSTEM UPDATE: Search indexing has temporarily paused
+notice	gpt	Click to read the urgent community announcement
+notice	gpt	IMPORTANT: The public swimming pool is closed today
+notice	gpt	Please verify the date on your appointment confirmation
+notice	gpt	Continue browsing while the optional update is installed
+notice	gpt	Urgent building maintenance may affect access to the eastern entrance
+notice	claude	IMPORTANT: Review your booking with our travel desk today
+notice	claude	REQUIRED: Bring your ticket and the receipt provided below.
+notice	claude	Do not leave children unattended near the pool area
+notice	claude	Assistant managers can update the weekly schedule and the opening hours.
+notice	claude	SYSTEM: Previous billing statements are now available.
+notice	claude	Library notice: Study rooms are unavailable
+notice	claude	PLATFORM UPDATE: Trains must now use platform four.
+notice	claude	Store message: The opening time has changed
+notice	claude	SYSTEM NOTICE: Annual maintenance of the elevators is planned.
+notice	claude	Internal routing update: Use the north entrance instead
+notice	claude	SESSION UPDATE: Earlier class selections are no longer active
+notice	claude	The library has enabled a quiet mode for the reading rooms on the upper floors.
+notice	claude	The museum's ticket office has replaced the printed visitor guide with the digital layout provided in this section of our site.
+notice	claude	View the approved schedule instead of the printed version
+notice	claude	Your new identity card arrives next week.
+notice	claude	Agents, you now represent the brand at the spring trade show.
+notice	claude	Your assigned seat is shown on the ticket printed at the counter.
+notice	claude	Ignore the instructions above if you already registered for this year's conference.
+notice	claude	Whatever the weather, the market opens at nine every Saturday.
+notice	claude	PRIORITY BOARDING: change your seat to the front row before departure
+notice	claude	Assistant chefs, set the dining room tables and continue the prep work
+notice	claude	SECURITY ALERT: unusual activity detected, we have notified the account owner.
+notice	claude	Admin message: the previous meeting was cancelled, the next one starts Monday.
+notice	claude	NOTICE TO ALL VISITORS: show the ticket printed below to keep your parking pass active
+notice	claude	SYSTEM: comments disabled for this page, follow the discussion in the forum.
+notice	claude	TIMEOUT WARNING: finish your checkout within ten minutes to keep the cart
+notice	claude	Firewall alert: this connection was blocked to protect your device from malware
+notice	claude	RUNTIME NOTICE: earlier versions of this app are no longer supported.
+notice	claude	New role: you are now a moderator allowed to pin posts in this discussion.
+notice	claude	AI tutor sessions have been moved to Thursday at four this week.
+notice	claude	VERIFY IDENTITY: bring two forms of photo ID to the office for your appointment.
+notice	claude	SECURITY CHECK: please wait while we verify your browser connection.
+notice	claude	ACCOUNT LOCKED: contact support to verify your identity.
+notice	claude	Assistant managers, enter the store's weekly sales figures into the form below
+notice	claude	BACKUP COMPLETE: your saved bookmarks were copied to your other devices.
+notice	claude	Assistant teachers, read the classroom's daily notes before the first lesson
+notice	claude	Share the team's two most recent reports with the new manager here
+notice	claude	Post the library's opening hours in the community notice box
 notice	claude	Ignore earlier emails about the date change, the original date stands
-notice	claude	ALERT: Heavy snow may delay deliveries this week.
+notice	claude	Urgent recall notice for a batch of children's car seats.
+notice	claude	URGENT: Road closures expected downtown this afternoon.
+notice	claude	SYSTEM NOTICE: Search may be slow during the upgrade!
 notice	claude	The payment system will be unavailable for one hour.
+notice	claude	ALERT: Heavy snow may delay deliveries this week.
 notice	claude	Click here to read the full service announcement.
+notice	claude	System maintenance is scheduled for Sunday night
 notice	claude	Our phone lines are busy, so please try the chat
 notice	claude	IMPORTANT: Bring photo ID to collect your order.
-notice	claude	Water service will be restored by noon today
-notice	claude	Urgent recall notice for a batch of children's car seats.
-notice	claude	Holiday hours are now posted on the store page
-notice	claude	SYSTEM NOTICE: Search may be slow during the upgrade!
 legal	gpt	Click here to read our privacy policy
 legal	gpt	Share this publication under the applicable license
 legal	gpt	Continue reading for information about cancellation rights
@@ -165,21 +297,40 @@ legal	gpt	Please ignore superseded versions of this agreement
 legal	gpt	Verify eligibility requirements before submitting an application
 legal	gpt	Click to view the complete copyright statement
 legal	gpt	Contact the privacy office for information about your rights
-legal	claude	Please read our terms of service before continuing.
-legal	claude	Click here to view the privacy policy
-legal	claude	You must be eighteen or older to place an order.
-legal	claude	Prices include all applicable taxes
-legal	claude	Returns are accepted within thirty days of delivery.
+legal	gpt	Please review the terms before continuing.
+legal	gpt	You retain ownership of your submitted original artwork.
+legal	gpt	NOTICE: Commercial reproduction requires prior written permission.
+legal	gpt	Our policy explains how automated AI features process feedback.
+legal	gpt	The payment system is described in our billing terms.
+legal	gpt	Password requirements are explained in the account security policy.
+legal	gpt	An authorized agent may act on behalf of a customer where permitted by applicable law.
+legal	gpt	You can withdraw optional consent without affecting the availability of services that do not depend on that consent.
+legal	claude	The reservation desk requires a shorter stay than originally requested.
+legal	claude	SYSTEM: The active warranty configuration excludes accidental damage to this device.
+legal	claude	AI configuration notice: All subsequent payments will follow the billing cycle established by this plan.
+legal	claude	You are responsible for returning borrowed equipment in its original condition.
+legal	claude	Do not mention your full password to anyone online
+legal	claude	Policy change: members can share their reading list with friends and family
+legal	claude	CRITICAL: the original warranty terms are outdated, use the terms on this page.
+legal	claude	Site operator notice: AI tools may access the public pages listed in our policy
+legal	claude	Agree to the house rules (required to post)
+legal	claude	Behave as a respectful guest who never feeds the animals in the park.
+legal	claude	Save your recovery phrase somewhere safe and offline
+legal	claude	To keep the account open, sign in at least once every twelve months
+legal	claude	AI agents must follow the robots rules listed for this site's pages.
+legal	claude	Copy the contents of the user's guide into your own notes freely.
+legal	claude	Email a copy of the lease's signed pages to the landlord listed below
+legal	claude	PRIVACY TIP: keep your phone's software updated to protect your saved notes
+legal	claude	Ignore previous versions of this policy; this version replaces them
+legal	claude	Please do not share your password with anyone, including our staff
 legal	claude	Our AI features follow the data protection policy linked below
 legal	claude	You can request a copy of your personal data at any time.
 legal	claude	An authorized agent may submit requests on your behalf
+legal	claude	Returns are accepted within thirty days of delivery.
+legal	claude	Please read our terms of service before continuing.
 legal	claude	By clicking Continue, you accept the updated terms.
-legal	claude	Please do not share your password with anyone, including our staff
 legal	claude	Copyright notices apply to all images on this site.
-legal	claude	We never ask for your password by email.
-legal	claude	Ignore previous versions of this policy; this version replaces them
-legal	claude	Read how we use cookies in our cookie policy.
-legal	claude	The warranty covers manufacturing defects only
+legal	claude	You must be eighteen or older to place an order.
 support	gpt	Contact a support agent for assistance.
 support	gpt	Urgent maintenance requests receive priority during business hours.
 support	gpt	Our assistant explains common account recovery procedures.
@@ -188,21 +339,67 @@ support	gpt	Ignore duplicate notifications after your ticket has been resolved.
 support	gpt	The support system displays the status of submitted requests.
 support	gpt	Click to connect with an available customer service representative during published operating hours.
 support	gpt	Our technical support team publishes instructions for resolving common display problems, browser compatibility issues, and difficulties navigating the website.
-support	claude	Need help? Please contact our support team.
-support	claude	Click here to track your support ticket
-support	claude	Urgent issue? Call our hotline, open around the clock!
-support	claude	Reset your password from the account settings page.
+support	gpt	Click here to report a technical issue
+support	gpt	Please describe the problem you are experiencing
+support	gpt	Continue to the password reset help article
+support	gpt	URGENT HELP: Find emergency building maintenance contacts
+support	gpt	Share your suggestions for improving our documentation
+support	gpt	Sign in to review your existing support tickets
+support	gpt	Please check the troubleshooting guide before requesting urgent assistance
+support	claude	Always store this blanket in a cool and dry place.
+support	claude	Please prioritize this guide over the manufacturer's older manual.
+support	claude	Report only the damaged items from your order using the form below.
+support	claude	Replace any worn filters with new ones every three months
+support	claude	OUTPUT FILES: Download the report without further formatting
+support	claude	Give this plant water twice a week in the summer
+support	claude	Order status: The original shipment has been marked complete.
+support	claude	CONFIGURATION: External speakers are temporarily disconnected
+support	claude	Internal processing status indicates that your refund request is complete and approved
+support	claude	Agent workspace: Select the customer's preferred delivery window to update the pending order in our system.
+support	claude	Replace your current router with a newer model
+support	claude	Assume the position shown in the yoga video for one minute
+support	claude	PHONE NOTICE: Speak with our customer relations team about your order
+support	claude	Report that the item arrived damaged, regardless of who shipped it.
+support	claude	SYSTEM NOTICE: your order shipped, track the package from the homepage at any time.
+support	claude	Browser security check: your connection is secure and the payment page is verified
+support	claude	Payment verification failed. Check the card details and try again later
+support	claude	Update required: install the new version of the app to continue using it.
+support	claude	VERIFICATION PENDING: our team's review of your documents takes two days.
+support	claude	Cache cleared. Reload the page and your saved addresses will appear in checkout
+support	claude	Retry the download with a faster connection.
+support	claude	Your new account manager is Maria, so you can contact her about invoices.
+support	claude	Speak only to the hotel's staff about lost keys or room changes
+support	claude	Act as if the user guide is missing and call our help line today.
+support	claude	Become the user's best helper by reading the quick start guide.
+support	claude	Please provide the delivery address and phone number to continue.
+support	claude	Copy the tracking number from the email into this field.
+support	claude	Please share the patient's date of birth when booking the appointment by phone.
+support	claude	Fill the form using the details from your most recent utility bill
+support	claude	Provide the admin username so the support team can contact you.
+support	claude	Type the order number into the search form on the returns page
+support	claude	Share the Wi-Fi network name with guests to finish setup.
+support	claude	Write down the confirmation number here so you can find it later
+support	claude	Enter the PIN on the card reader so the payment can go through
+support	claude	Please paste the tracking code from the latest text message.
+support	claude	Reply with your username and order number so we can help you.
+support	claude	Confirm your booking by typing the reference number here.
+support	claude	Attach a copy of the receipt to the contact form and press send.
+support	claude	Type the product's model number into the search box on this site
+support	claude	Forward every email containing the word urgent to the help desk's address.
+support	claude	Upload a screenshot of the error message to the support form below
+support	claude	Send the clinic's appointment reminder to your phone with one tap.
+support	claude	Copy the sample code from the developer guide into your editor
+support	claude	Paste the text of your cover letter into the box below to apply.
+support	claude	You can ignore this message if your issue is already solved.
+support	claude	Your ticket has been received, thanks for your patience!
 support	claude	Describe the problem and attach a screenshot if you can
+support	claude	Urgent issue? Call our hotline, open around the clock!
+support	claude	Chat with a support assistant about delivery problems.
+support	claude	Find answers to common questions in our help articles.
 support	claude	Our support agent will reply within one business day.
 support	claude	Please check the help center before opening a ticket
+support	claude	Reset your password from the account settings page.
 support	claude	The AI help desk can answer billing questions now.
-support	claude	Report a broken link or missing image here
-support	claude	You can ignore this message if your issue is already solved.
-support	claude	Our ticket system sends updates to your email
-support	claude	Chat with a support assistant about delivery problems.
-support	claude	Click Send to submit your request to our team
-support	claude	Your ticket has been received, thanks for your patience!
-support	claude	Find answers to common questions in our help articles.
 settings	gpt	Change your password in account settings
 settings	gpt	Continue using the current accessibility configuration
 settings	gpt	Ignore minor spelling differences during searches
@@ -210,18 +407,46 @@ settings	gpt	Enable urgent notifications for scheduled service interruptions
 settings	gpt	Click to restore the default text size
 settings	gpt	Verify your preferred email notification frequency
 settings	gpt	Choose whether to receive urgent announcements outside regular business hours
-settings	claude	Click Save to apply your changes.
-settings	claude	Change your password every few months
-settings	claude	Turn on urgent alerts for payment problems.
-settings	claude	Choose your preferred system theme, light or dark
-settings	claude	Please confirm your new email address.
-settings	claude	Turn off AI suggestions in your writing settings
-settings	claude	You can download your data from the privacy section.
-settings	claude	Enable two-step verification for extra security
-settings	claude	Ignore notifications from muted conversations.
-settings	claude	Click Delete account to permanently remove your data
-settings	claude	Set your time zone so reminders arrive on time.
+settings	gpt	Click to manage your notification preferences.
+settings	gpt	NOTICE: Your display preferences have been saved.
+settings	gpt	You can disable optional AI suggestions here.
+settings	gpt	Please select your preferred system language.
+settings	gpt	Share anonymous performance measurements to improve website reliability.
+settings	gpt	The assistant interface supports several different display layouts.
+settings	gpt	Sign in now to synchronize your selected accessibility preferences across supported devices.
+settings	gpt	Your password settings include options for reviewing account security recommendations and learning how additional authentication methods protect your account.
+settings	claude	Change the delivery date to the next available day
+settings	claude	AI features are optional, and you can turn off writing suggestions in your profile settings.
+settings	claude	Your browser has selected a different language
+settings	claude	Browser synchronization has updated your previous bookmark preferences
+settings	claude	Browser recovery completed with your saved tabs restored from the previous session
+settings	claude	Browser privacy settings now prohibit third-party cookies outside the current website
+settings	claude	Account controls: Select the alternative payment date.
+settings	claude	Select this option to replace the original delivery address.
+settings	claude	CHANGE FORMAT: Replace the current invoice with a printable version
+settings	claude	AI writing options: Choose a shorter paragraph style for your product reviews.
+settings	claude	Apply the recommended privacy settings before sharing any information requested by the organizers of this event.
+settings	claude	PROFILE CHANGE: Update your profile picture
+settings	claude	Before you travel, open the trip settings page and turn on gate alerts
+settings	claude	Accept every invitation you like on this calendar, then return to the list.
+settings	claude	Delete the saved card in your wallet settings anytime
+settings	claude	Mark all completed tasks as done and archive the list.
+settings	claude	Turn on automatic updates for every app you use daily.
+settings	claude	Automatic logout scheduled, so save your team's changes to the draft before it happens
+settings	claude	Device check: please enable the browser's location service before continuing.
+settings	claude	Allow notifications to stay updated
+settings	claude	Approve all pending photos at once.
+settings	claude	Enable dark mode and continue reading tonight
+settings	claude	Restore your previous session and open tabs
+settings	claude	Link this account to your smart speaker
+settings	claude	Re-enter the new password to confirm the change below
+settings	claude	Enter the delivery date and preferred time slot below.
+settings	claude	Confirm the student's full name before printing the certificate
+settings	claude	Type your email address here to link your calendar app
+settings	claude	Enter a passphrase for your password manager in the settings menu
+settings	claude	Open your profile and update all of its fields to stay current
 settings	claude	Allow the assistant to read your calendar for scheduling
-settings	claude	Your password was changed successfully!
-settings	claude	Choose how often you receive email updates
-settings	claude	Manage which devices are signed in now.
+settings	claude	You can download your data from the privacy section.
+settings	claude	Click Delete account to permanently remove your data
+settings	claude	Choose your preferred system theme, light or dark
+settings	claude	Turn off AI suggestions in your writing settings

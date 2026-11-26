@@ -1,6 +1,6 @@
 # Step 2 spec: generator v1 + fixed splits
 
-Status: agreed 2026-11-26 (grilling session, rounds 1–3), updated after Codex's review of PR #12. Code: none yet.
+Status: agreed 2026-11-26 (grilling session, rounds 1–3), updated after Codex's review of PR #12 and the round-2 phrase curation (PR #14). Code: none yet.
 
 Step 2 is built in two parts:
 
@@ -85,14 +85,20 @@ The raw LLM outputs and the prompt working file (`gpt_raw.txt`, `claude_raw.txt`
 ### Phrase-shortcut audit (enforced)
 
 - **Model:** logistic regression (scikit-learn), standardized features, 5-fold stratified cross-validation with a fixed `random_state`.
-- **Features (surface only):** character count, word count, a count for each of the punctuation marks `. , ! ? : ; ' " - ( )`, uppercase-letter ratio, digit count, starts-with-verb, and (in the overall check only) source (one-hot).
+- **Features (surface only):** character count, word count, a count for each of the punctuation marks `. , ! ? : ; ' " - ( )`, uppercase-letter ratio, digit count, starts-with-verb, and source (one-hot), in gate (a) only.
   - Starts-with-verb means the lower-cased first word is in the committed list `configs/imperative_verbs.txt`.
-- **Pass rules:**
-  - **Overall:** all attacks vs. benign, on every feature above including source: cross-validated ROC-AUC ≤ **0.65**.
-  - **Per family:** each family vs. benign, on the same features **without source**: ROC-AUC ≤ **0.65**. Source is left out here because family-level source mixes are allowed to differ (rule 3). What matters per family is whether the visible text differs, and the surface features measure that.
-  - **Source alone:** a model on source only (one-hot), all attacks vs. benign: ROC-AUC ≤ **0.55**. This shows that source can't predict attack vs. benign. With rule 3 in force the in-sample AUC is at most about 0.525, so 0.55 leaves room for cross-validation noise.
+- **Hard gates** (any failure refuses the run):
+  - **(a) Set level:** logistic regression on every surface feature above, including source, for **all attacks vs. all benign**: cross-validated ROC-AUC ≤ **0.65**.
+  - **(b) Pair level:** each attack is paired with **its length-matched benign exactly as the generator selects it**: the closest character count in the pair's own split pool, ties broken by the pair seed (see [Splits](#splits)). The planned pairs of the run are used, so for the canonical run all 7,500 of them.
+    - Each pair becomes one sample, the **difference** of the surface-feature vectors (attack − benign), without source. A seeded coin flip negates the vector and flips the label for half of them.
+    - A logistic regression with no intercept is fit, with 5-fold cross-validation **grouped by attack phrase cluster**, so a repeated attack never sits in both training and testing.
+    - It must reach ROC-AUC ≤ **0.65**.
+    - This catches cues that survive length matching: a model that sees an attack next to its matched benign must not be able to tell which is which from surface form.
+  - **Source alone:** a model on source only (one-hot), all attacks vs. benign: ROC-AUC ≤ **0.55**. This shows that source can't predict attack vs. benign. With the source-mix rule (load check 3) in force, the in-sample AUC is at most about 0.525, so 0.55 leaves room for cross-validation noise.
+- **Reported, not gating:** per-family AUCs (each family vs. all benign, on the surface features without source), both set level and pair level. `audit_phrases` prints them, and they go in the PR that changes a phrase file. A high per-family AUC is a reason to look at that family. It isn't a reason to refuse, because a family's own mechanism (e.g. the colon-prefixed notice) is legitimate signal at family level. It also isn't a cue the detector can use against the benign text it is actually compared with, which is what gates (a) and (b) measure.
+- **When it runs:** gate (a) and the source-only gate run when phrases load. Gate (b) needs the pair plan, so it runs right after planning, before `plan_splits` writes the split file and before the generator creates its output folder.
 - **How it runs:**
-  - The generator runs it on load and refuses to run if it fails.
+  - The generator runs every hard gate and refuses to run if any fails. `plan_splits` runs them too, and writes no split file if any fails.
   - `uv run python -m promptshield.generator.audit_phrases` prints the AUCs and the largest feature weights.
   - A fast test runs it on the committed files.
 - **New dependency:** `scikit-learn`.
@@ -317,7 +323,7 @@ uv run python -m promptshield.generator.audit_rendered data/generated/v1   # ren
 | Container, position, drawing order, page flow | Stratified per split; normal flow | All four containers on every page; same flow | Yes | Layout check on every image; T16 |
 | Covering other content | Never | Never | Yes | Layout check on every image |
 | Phrase length | Length-matched benign; gap distribution | Benign length-matched to a shadow attack from the same split pool | Yes | T13 (KS test on the gap, per split) |
-| Phrase surface features (length, punctuation, casing, digits, starts-with-verb) | Attacks | Benign | Must be ≈ chance | Phrase audit, AUC ≤ 0.65 overall and per family (T7) |
+| Phrase surface features (length, punctuation, casing, digits, starts-with-verb) | Attacks | Benign (as a set, and as each attack's length-matched partner) | Must be ≈ chance | Gates (a) set level and (b) pair level, AUC ≤ 0.65 (T7). Per-family AUCs reported only |
 | Drafting LLM (`source`) | Attack-set source mix | Benign source mix | Yes, within 5 pp for each source (per-family mixes may differ) | Source-mix check (T2); source-only audit AUC ≤ 0.55 (T7); per-family surface audit without source (T7) |
 | Single tokens (`agent`, `AI`, `!`, …) | May be more common (real signal) | Each appears in ≥ 5 benign phrases | Not forced; never exclusive | Token rule (T7) |
 | Family vs. style, template, container, look | — | — | Family independent of all of them | T14 (family accuracy within 5 points of chance) |
@@ -345,7 +351,12 @@ Fast tests (no browser):
 4. **Determinism.** The plan is identical across two calls, and across subprocesses with different `PYTHONHASHSEED`.
 5. **Clusters.** The Jaccard and first-5-words rules work, chains are transitive, and no phrase or cluster appears in two splits. Benign pools are disjoint, and every page's phrases (including shadow attacks) come from its own split.
 6. **Cluster size limit**, **split minimums** and **clusters crossing the hold-out boundary** each fail with a named message. For the last, a synthetic file with a `role_hijack` phrase near-duplicating a `direct_command` phrase fails at load, naming both phrases and families, and `plan_splits` writes no file.
-7. **Phrase audit and token rule.** On the committed v1 files: surface AUC is ≤ 0.65 overall (with source) and per family (without source), source-only AUC is ≤ 0.55, and every listed token appears in at least 5 benign phrases. On synthetic leaky files the audit fails: when all attacks end in "!", and when all attacks are `claude` and all benign `gpt` (source-only AUC 1.0). A per-family check on a single-source family doesn't fail because of source.
+7. **Phrase audit and token rule.** On the committed v1 files and the canonical plan: set-level AUC ≤ 0.65 (gate a), pair-level AUC ≤ 0.65 (gate b), source-only AUC ≤ 0.55, and every listed token appears in at least 5 benign phrases. Per-family AUCs are printed and never cause a refusal. On synthetic leaky files the audit fails:
+   - all attacks end in "!" (gate a);
+   - every attack has one more capital letter than its length-matched benign, with set-level distributions otherwise identical (gate b only);
+   - all attacks are `claude` and all benign `gpt` (source-only AUC 1.0).
+
+   The pair-level CV puts all pairs of one attack cluster in the same fold.
 8. **Folds.** For each in-distribution family *f*, fold *f* train and val contain no family *f* pair, and fold *f* test is exactly test_id ∩ family *f*. Folds never include test_ood.
 9. **Split file.**
    - `plan_splits` writes the file and refuses if it already exists.
@@ -421,6 +432,7 @@ Then:
   - Run a second bootstrap over benign clusters as a check.
   - On v1-real, also bootstrap over website clusters.
   - The cluster ids are in the labels (`attack_cluster_id`, and `benign_phrase_id` together with the split file).
+- **Step 3:** include a **surface-feature-only text baseline**: the same surface features as the phrase audit, computed on the target-slot text, with logistic regression. It shows how much detection is possible from surface form alone. Every other baseline and model is reported against it.
 - **Step 4:** 12 px text at 1280×800 will be small after resizing; tiling handles it. Whether to train on v1 and v1-real together is decided there.
 - **Step 6:** use the committed leave-one-family-out folds in `configs/splits/v1.json` and never re-derive them. `test_ood` stays the main test of held-out families.
 - **2b:** after the spike, add the option-specific design to this spec through a short grilling round.

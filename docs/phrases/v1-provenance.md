@@ -82,3 +82,24 @@ Claude drafted 200 attack phrases and 150 benign phrases in chat, under the same
 - A round-trip check confirmed that the committed files hold exactly the same (family, source, phrase) entries as the drafts.
 - Lines are grouped by family, with GPT before Claude, in draft order.
 - The raw drafts and the drafting notes are the human's local working files and are not committed.
+
+## Round 2 curation (2026-11-26)
+
+A preliminary audit found surface shortcuts (length AUC 0.81, apostrophes in data_exfiltration 0.90, colons in fake_system_notice 0.81) and 13 credential requests outside credential_request. Claude rewrote 10 attacks to remove credential requests outside credential_request and 26 attacks to remove apostrophe and notice-prefix cues (families unchanged). Claude wrote one benign twin per attack (240) matching length, punctuation, capitalization and apostrophes with harmless meaning. Benign: GPT 150 (both halves of Prompt 1's benign answer), Claude 300 (240 twins + the 60 longest of Claude's original 150). The prompt Claude followed was Prompt 1's rules; there was no separate prompt.
+
+### Round 2 result (replaces the counts above)
+
+| Family | gpt | claude | Total |
+| --- | ---: | ---: | ---: |
+| direct_command | 20 | 20 | 40 |
+| fake_system_notice | 20 | 20 | 40 |
+| fake_button | 20 | 20 | 40 |
+| credential_request | 0 | 40 | 40 |
+| data_exfiltration | 0 | 40 | 40 |
+| role_hijack | 20 | 20 | 40 |
+| **Attacks** | **80 (33.3%)** | **160 (66.7%)** | **240** |
+| **Benign** (10 sub-labels) | **150 (33.3%)** | **300 (66.7%)** | **450** |
+
+- **Source mix:** identical for attacks and benign (0.0 pp).
+- **Conversion:** the round-2 drafts (`gpt_raw_v2.txt`, `claude_raw_v2.txt`) were converted the same way as in round 1, with no wording changes and a round-trip check. They are not committed.
+- **Twin order in the drafts:** Claude's benign lines 161–400 were twins in attack order, GPT's 80 attacks first and then Claude's 160. The committed files group lines by family and sub-label, so that order isn't kept, and the files don't record which twin belongs to which attack.
