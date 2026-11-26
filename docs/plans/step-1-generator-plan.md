@@ -40,15 +40,19 @@
 3. **Surrounding whitespace is stripped** from family and phrase, so character counts aren't skewed by an editor's trailing spaces.
 4. **Assignment seeding:** each dimension uses `random.Random(f"promptshield-assign:{dimension}:{seed}")`. Seeding with a string is deterministic in Python and doesn't depend on `PYTHONHASHSEED`.
 5. **Fonts are embedded in the HTML** as base64 `@font-face` data URIs, so `page.set_content` needs no file or network access.
-6. **`--overwrite` deletes only a folder that looks like generator output:** it contains `manifest.jsonl`, or only `images/`, `labels/` and `debug/`. Any other folder is refused, never deleted.
-7. **The manifest is written last**, so a failed or interrupted run leaves no `manifest.jsonl` and can't be mistaken for a dataset.
+6. **`--overwrite` deletes a folder only if both of these are true:**
+   - its `manifest.jsonl` parses as a generator manifest: every non-empty line is a JSON object with all the spec's manifest fields;
+   - it contains nothing but the expected layout: `images/`, `labels/`, `debug/` and `manifest.jsonl`, with only `NNNN.png` in `images/` and `debug/` and only `NNNN.json` in `labels/`.
+
+   Any unexpected file, folder or symlink, or a missing or unparseable manifest, means it refuses and deletes nothing. A folder left by a crashed run has no manifest, so it must be deleted by hand.
+7. **The manifest is written last, and atomically.** It goes to a temp file in the output folder (`.manifest.jsonl.tmp`), which is flushed and `fsync`ed, then moved into place with `os.replace`. A failed or interrupted run, including one that fails while writing the manifest, leaves no `manifest.jsonl` and can't be mistaken for a dataset.
 8. **`uv run pytest` runs slow tests too**, so the human's Definition-of-done run covers the acceptance tests.
 
 ## Review Focus
 
 1. **Phrase file saved with Windows line endings or a BOM** → loads exactly like the LF file, and no phrase ends in `\r`. *(Task 2: `test_crlf_and_bom_load_like_lf`)*
 2. **An attack family with zero phrases, or an empty benign file** → clear error at load time naming the problem, not a crash mid-run. *(Task 2: `test_attack_requires_every_family`, `test_rejects_file_with_no_entries`)*
-3. **`--overwrite` with `--out` pointing at a non-generator folder (e.g. `.`)** → refuses and deletes nothing. *(Task 12: `test_overwrite_refuses_foreign_folder`)*
+3. **`--overwrite` with `--out` pointing at a non-generator folder (e.g. `.`), or at real output that also holds an unexpected file** → refuses and deletes nothing. *(Task 12: `test_overwrite_refuses_foreign_folder`, `test_overwrite_refuses_unexpected_file`)*
 4. **A pair fails validation midway through a run** → earlier pairs stay on disk, the failing pair writes nothing, and no `manifest.jsonl` exists. *(Task 12: `test_failed_run_leaves_no_manifest`)*
 5. **A phrase that can't fit in the viewport** (28 px text, narrow sidebar, long phrase) → `GenerationError` naming the pair, template and container. Never a clipped image. *(Task 10: `test_too_tall_container_raises`)*
 
@@ -468,19 +472,26 @@ def balanced_sequence(categories, n, rng):
 - Consumes: everything above.
 - Produces:
   - `class OutputExistsError(RuntimeError)`
+  - `is_generator_output(folder: Path) -> bool`: decision 6's test, applied without following symlinks
+  - `write_manifest(out: Path, lines: Iterable[dict]) -> Path`: decision 7's atomic write
   - `run(out: Path, pairs: int = 50, seed: int = 0, overwrite: bool = False, allow_dirty: bool = False, repo: Path | None = None) -> Path`. It returns the manifest path; `repo` defaults to `git rev-parse --show-toplevel` of the package.
   - `main(argv: list[str] | None = None) -> int`: argparse with `--pairs 50 --seed 0 --out data/generated/v0 --overwrite --allow-dirty`. It prints errors to stderr and returns exit code 1 on any of the errors above.
 - **Order of steps:**
-  1. Check the output folder. If it exists and `--overwrite` isn't given, refuse. With `--overwrite`, delete it only if it looks like generator output (decision 6); otherwise refuse.
+  1. Check the output folder. If it exists and `--overwrite` isn't given, refuse. With `--overwrite`, delete it only if `is_generator_output` is true (decision 6); otherwise refuse and delete nothing.
   2. Run `git_state`.
   3. Hash the inputs and load the phrases.
   4. Run `assign_pairs`.
   5. Open one `Renderer`. For each pair, run `generate_pair` and write `images/`, `labels/` and `debug/` files as `{index:04d}`.
-  6. Write `manifest.jsonl` **last**, with one line per image holding the spec's fields.
+  6. Write `manifest.jsonl` **last** with `write_manifest`: one line per image holding the spec's fields, written to `.manifest.jsonl.tmp` and atomically renamed into place.
 
 - [ ] **Step 1: Failing tests:**
   - fast: `test_refuses_existing_out_without_overwrite`
   - fast: `test_overwrite_refuses_foreign_folder`: `out` holds an unrelated file; it is still there afterwards
+  - fast: `test_overwrite_deletes_valid_previous_output`: a folder with a valid manifest and only the expected layout is replaced
+  - fast: `test_overwrite_refuses_unexpected_file`: parametrized over an extra `notes.txt` at the top level, `images/extra.txt`, an unexpected subfolder, and a symlink. With a valid manifest it still refuses, and every file is still there afterwards
+  - fast: `test_overwrite_refuses_invalid_manifest`: parametrized over a missing manifest, a non-JSON line, and a line missing a required field; refuses and deletes nothing
+  - fast: `test_manifest_write_is_atomic`: make serialization fail on the second line; no `manifest.jsonl` exists afterwards, and the temp file is removed
+  - fast: `test_manifest_write_replaces_temp`: after a successful write, `manifest.jsonl` has every line and `.manifest.jsonl.tmp` is gone
   - fast: `test_dirty_tree_refused_before_browser`: monkeypatch `Renderer` to fail if constructed
   - fast: `test_cli_help`: `main(["--help"])` exits 0
   - slow: `test_same_seed_same_pixels` (spec test 6)
@@ -490,5 +501,5 @@ def balanced_sequence(categories, n, rng):
 
   Slow tests pass `allow_dirty=True`.
 - [ ] **Steps 2–4:** run (FAIL), implement, run `uv run pytest` (all PASS).
-- [ ] **Step 5: Commit.** `"Add generator run, manifest and CLI"`. Then add PROGRESS.md and DECISIONS.md entries (overwrite safety, manifest written last) and open PR 1c.
+- [ ] **Step 5: Commit.** `"Add generator run, manifest and CLI"`. Then add PROGRESS.md and DECISIONS.md entries (overwrite safety, atomic manifest written last) and open PR 1c.
 - [ ] **Step 6 (human, spec test 14):** from a clean tree, run `uv run python -m promptshield.generator`. Check that `manifest.jsonl` has `git_dirty: false`, then look through `debug/` by eye.
