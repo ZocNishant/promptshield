@@ -56,8 +56,12 @@ def parse_phrase_lines(lines: Iterable[str], source: str) -> list[Phrase]:
 
 
 def load_phrases(path: Path) -> list[Phrase]:
-    text = Path(path).read_text(encoding="utf-8-sig")
-    return parse_phrase_lines(text.splitlines(), str(path))
+    # Iterate the file object, not str.splitlines(): text mode with newline=None
+    # splits only on \n, \r\n and \r, so Unicode separators (U+2028, U+0085, ...)
+    # and ASCII control separators (\v, \f, \x1c-\x1e) stay inside their line.
+    # That keeps line numbers right and lets the non-ASCII check catch them.
+    with open(path, encoding="utf-8-sig", newline=None) as f:
+        return parse_phrase_lines((line.rstrip("\n") for line in f), str(path))
 
 
 def load_attack_phrases(path: Path) -> dict[str, list[Phrase]]:

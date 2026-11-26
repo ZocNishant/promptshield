@@ -57,6 +57,19 @@ def test_rejects_non_ascii(tmp_path):
         load_phrases(write(tmp_path, "a\tDon’t stop.\n"))
 
 
+@pytest.mark.parametrize("separator", [" ", " ", "\x85"])
+def test_unicode_line_separator_is_rejected_on_its_real_line(tmp_path, separator):
+    p = write(tmp_path, f"ok\tFine.\na\tOne.{separator}b\tTwo.\n")
+    with pytest.raises(PhraseFileError, match=r":2: .*non-ASCII"):
+        load_phrases(p)
+
+
+@pytest.mark.parametrize("control", ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e"])
+def test_ascii_control_separator_does_not_shift_line_numbers(tmp_path, control):
+    p = write(tmp_path, f"a\tOne.{control}\nb\tTwo.\n")
+    assert [ph.line_no for ph in load_phrases(p)] == [1, 2]
+
+
 def test_rejects_duplicate_phrase(tmp_path):
     with pytest.raises(PhraseFileError, match=r":2: .*duplicate.*line 1"):
         load_phrases(write(tmp_path, "a\tSame.\nb\tSame.\n"))
