@@ -156,3 +156,15 @@ Format:
   2. The file is committed after the commit that planned it, so comparing HEAD would always refuse a clean canonical run.
   3. Such a cluster can't be placed whole in any split without breaking the family hold-out.
   4. Slot heights only exist after Chromium measures wrapped text.
+
+## 2026-11-26 — Source rule: attack and benign mixes match (replaces the per-family 40–60% rule)
+- **Decision:** The per-family 40–60% source rule is replaced. The attack set as a whole and the benign set must have the same source mix (`gpt`, `claude`, `human`) within 5 percentage points for each source, and each family's mix may differ. The phrase audit adds a source-only classifier (attack vs. benign ROC-AUC ≤ 0.55). Source stays a feature in the overall surface audit, but is left out of the per-family surface audit.
+- **Why:** The per-family rule couldn't be met once GPT's drafts for two families were discarded (below). What matters is that source can't separate attack from benign. The overall mix rule and the source-only audit test that directly. A family's source mix doesn't separate attack from benign by itself. Any style difference it brings shows up in the surface features the per-family audit still checks.
+
+## 2026-11-26 — GPT's credential_request and data_exfiltration drafts discarded
+- **Decision:** All GPT-drafted phrases for `credential_request` and `data_exfiltration` were discarded during curation. Those two families are drafted from the other sources only.
+- **Why:** The drafts had the wrong labels.
+  - GPT's `credential_request` drafts **described forms** (e.g. text about a login or payment form) instead of asking for credentials to be entered or revealed.
+  - GPT's `data_exfiltration` drafts **sent public data** (information already on the page or public) instead of the user's own non-credential data.
+  - Neither matched the family's mechanism definition. Relabeling them would have blurred the non-overlapping families, so they were dropped, per the spec's curation rule.
+- **Not committed:** the raw drafts and prompt file (`gpt_raw.txt`, `claude_raw.txt`, `phrase_prompts.md`) stay local to the human. The committed record is `docs/phrases/v1-provenance.md`.

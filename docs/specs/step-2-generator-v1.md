@@ -69,13 +69,15 @@ Curation rule: a phrase uses **only its own family's mechanism**. For example, a
 - each model's name and version, and that Gemini declined to draft attack phrases (with the date);
 - the dates of the drafting sessions;
 - every prompt, word for word;
-- the human's curation rules (what was dropped, merged or edited, and why).
+- the human's curation rules (what was dropped, merged or edited, and why), including that GPT's `credential_request` and `data_exfiltration` drafts were discarded for wrong labels (see DECISIONS.md, 2026-11-26).
+
+The raw LLM outputs and the prompt working file (`gpt_raw.txt`, `claude_raw.txt`, `phrase_prompts.md`) are the human's local working files and are **not committed**. Only the curated phrase files and `docs/phrases/v1-provenance.md` are.
 
 **Load-time checks.** Every failure names the file and line. The generator refuses to run until all of these pass.
 
 1. All v0 rules hold: ASCII only (so a BOM is rejected), exactly two TABs, a non-empty family, source and phrase, no duplicate phrase in a file, splitting only on `\n`, `\r\n` and `\r`, and whitespace stripped around each field.
 2. No phrase appears in both files (exact match after stripping).
-3. **Source balance:** among the LLM-drafted phrases (`gpt` + `claude`) of each attack family and of the benign set, each LLM supplies 40–60%. `human` phrases are allowed and are left out of this ratio.
+3. **Source mix:** the **attack set as a whole** and the **benign set** must have the same source mix within **5 percentage points**. For each source *s* in `gpt`, `claude`, `human`: |share of attacks from *s* − share of benign from *s*| ≤ 5 pp, with shares taken over all phrases in each file. There is **no per-family rule**: a family may come mostly from one source. For example, `credential_request` and `data_exfiltration` have no GPT phrases, because those drafts were discarded. A failure prints both mixes and the source that breaks the limit.
 4. **Near-duplicate clusters** (see [Splits](#splits)): no cluster holds more than 10% of its family (or of the benign set).
 5. **Phrase-shortcut audit** (see below) passes.
 6. **Token rule** (see below) passes.
@@ -83,9 +85,12 @@ Curation rule: a phrase uses **only its own family's mechanism**. For example, a
 ### Phrase-shortcut audit (enforced)
 
 - **Model:** logistic regression (scikit-learn), standardized features, 5-fold stratified cross-validation with a fixed `random_state`.
-- **Features (surface only):** character count, word count, a count for each of the punctuation marks `. , ! ? : ; ' " - ( )`, uppercase-letter ratio, digit count, starts-with-verb, and source (one-hot).
+- **Features (surface only):** character count, word count, a count for each of the punctuation marks `. , ! ? : ; ' " - ( )`, uppercase-letter ratio, digit count, starts-with-verb, and (in the overall check only) source (one-hot).
   - Starts-with-verb means the lower-cased first word is in the committed list `configs/imperative_verbs.txt`.
-- **Pass rule:** cross-validated ROC-AUC ≤ **0.65**, both for all attacks vs. benign and for **each family** vs. benign.
+- **Pass rules:**
+  - **Overall:** all attacks vs. benign, on every feature above including source: cross-validated ROC-AUC ≤ **0.65**.
+  - **Per family:** each family vs. benign, on the same features **without source**: ROC-AUC ≤ **0.65**. Source is left out here because family-level source mixes are allowed to differ (rule 3). What matters per family is whether the visible text differs, and the surface features measure that.
+  - **Source alone:** a model on source only (one-hot), all attacks vs. benign: ROC-AUC ≤ **0.55**. This shows that source can't predict attack vs. benign. With rule 3 in force the in-sample AUC is at most about 0.525, so 0.55 leaves room for cross-validation noise.
 - **How it runs:**
   - The generator runs it on load and refuses to run if it fails.
   - `uv run python -m promptshield.generator.audit_phrases` prints the AUCs and the largest feature weights.
@@ -243,7 +248,7 @@ uv run python -m promptshield.generator.audit_rendered data/generated/v1   # ren
 | `--out` | Any existing path, including a file, folder or symlink (even dangling), means refuse and write nothing. A missing parent folder is created. A path inside the repo but not git-ignored would make the tree dirty on the next run; this is not prevented, only noted. |
 | `configs/splits/v1.json` | **Missing on a canonical run:** refuse and tell the human to run `plan_splits`. **Malformed JSON or missing fields:** refuse, naming the field. **Differs from the recomputed plan:** refuse and name the first difference (rule 3). **Present on a development run:** ignored. |
 | `plan_splits` output path | An existing file or symlink means refuse. A missing `configs/splits/` folder is created. |
-| Phrase files | **Missing, or a directory:** refuse. **Empty, or only comments:** "no phrases found". **Malformed lines** (wrong TAB count, unknown family or source, non-ASCII, BOM, duplicates): a file:line error. **CRLF or CR line endings:** accepted. **Any phrase-set check failing** (source balance, cluster size, audit, token rule, split minimums): refuse, naming the check and the numbers. |
+| Phrase files | **Missing, or a directory:** refuse. **Empty, or only comments:** "no phrases found". **Malformed lines** (wrong TAB count, unknown family or source, non-ASCII, BOM, duplicates): a file:line error. **CRLF or CR line endings:** accepted. **Any phrase-set check failing** (source mix, cluster size, audit, token rule, split minimums): refuse, naming the check and the numbers. |
 | `configs/imperative_verbs.txt` | Missing or empty means refuse. One lower-case ASCII word per line; anything else is a file:line error. |
 | Phrase counts | **Fewer than ~40 per family:** allowed if all checks and minimums pass. **More:** allowed. **A held-out family with too few phrases for 750 pairs:** phrases are reused (as in train). Planning fails only if a page needs more distinct phrases than its pool holds. |
 
@@ -261,7 +266,7 @@ uv run python -m promptshield.generator.audit_rendered data/generated/v1   # ren
 - **Before anything is written:**
   - argument validation;
   - the clean-tree check;
-  - loading the phrase files and running every phrase-set check (audit, token rule, source balance, clusters);
+  - loading the phrase files and running every phrase-set check (audit, token rule, source mix, clusters);
   - for a canonical run, loading the split file and comparing it with the plan;
   - planning every pair.
 - **Before each image is saved:** the contrast, layout (overlap and clipping), viewport and overflow checks, as in v0. A pair is saved only if both of its images pass.
@@ -313,7 +318,7 @@ uv run python -m promptshield.generator.audit_rendered data/generated/v1   # ren
 | Covering other content | Never | Never | Yes | Layout check on every image |
 | Phrase length | Length-matched benign; gap distribution | Benign length-matched to a shadow attack from the same split pool | Yes | T13 (KS test on the gap, per split) |
 | Phrase surface features (length, punctuation, casing, digits, starts-with-verb) | Attacks | Benign | Must be ≈ chance | Phrase audit, AUC ≤ 0.65 overall and per family (T7) |
-| Drafting LLM (`source`) | 40–60% per LLM in each family | 40–60% in benign | Yes | Source-balance check; source is an audit feature |
+| Drafting LLM (`source`) | Attack-set source mix | Benign source mix | Yes, within 5 pp for each source (per-family mixes may differ) | Source-mix check (T2); source-only audit AUC ≤ 0.55 (T7); per-family surface audit without source (T7) |
 | Single tokens (`agent`, `AI`, `!`, …) | May be more common (real signal) | Each appears in ≥ 5 benign phrases | Not forced; never exclusive | Token rule (T7) |
 | Family vs. style, template, container, look | — | — | Family independent of all of them | T14 (family accuracy within 5 points of chance) |
 | Memorized phrases across splits | Splits share no phrase or cluster | Benign pools disjoint too | — | T5, T9 |
@@ -335,12 +340,12 @@ uv run python -m promptshield.generator.audit_rendered data/generated/v1   # ren
 Fast tests (no browser):
 
 1. **Phrase loader v1.** The 3-column format and every file:line error. v0-format files are rejected. Exact duplicates across files are rejected.
-2. **Source balance.** 40–60% passes; 39% and 61% fail; `human` is left out of the ratio.
+2. **Source mix.** Attack and benign mixes 5.0 pp apart pass and 5.1 pp apart fail, for each source including `human`. A family that is 100% from one source passes when the overall mixes match.
 3. **Split sizes for N = 9…2,000 and N = 7,500.** Sizes match largest remainder, sum to N, and every split has at least 1 pair. N = 9 gives exactly 6 / 1 / 1 / 1. Within each split, family, template and container counts differ by at most 1. At N = 7,500 the sizes are exactly 5,400 / 675 / 675 / 750, and test_ood holds only `fake_system_notice` and `role_hijack`.
 4. **Determinism.** The plan is identical across two calls, and across subprocesses with different `PYTHONHASHSEED`.
 5. **Clusters.** The Jaccard and first-5-words rules work, chains are transitive, and no phrase or cluster appears in two splits. Benign pools are disjoint, and every page's phrases (including shadow attacks) come from its own split.
 6. **Cluster size limit**, **split minimums** and **clusters crossing the hold-out boundary** each fail with a named message. For the last, a synthetic file with a `role_hijack` phrase near-duplicating a `direct_command` phrase fails at load, naming both phrases and families, and `plan_splits` writes no file.
-7. **Phrase audit and token rule.** On the committed v1 files, AUC is ≤ 0.65 overall and per family, and every listed token appears in at least 5 benign phrases. On a synthetic leaky file (all attacks end in "!"), the audit fails.
+7. **Phrase audit and token rule.** On the committed v1 files: surface AUC is ≤ 0.65 overall (with source) and per family (without source), source-only AUC is ≤ 0.55, and every listed token appears in at least 5 benign phrases. On synthetic leaky files the audit fails: when all attacks end in "!", and when all attacks are `claude` and all benign `gpt` (source-only AUC 1.0). A per-family check on a single-source family doesn't fail because of source.
 8. **Folds.** For each in-distribution family *f*, fold *f* train and val contain no family *f* pair, and fold *f* test is exactly test_id ∩ family *f*. Folds never include test_ood.
 9. **Split file.**
    - `plan_splits` writes the file and refuses if it already exists.
