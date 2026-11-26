@@ -72,3 +72,8 @@ Format:
   - GitHub Actions: ruff + fast tests on push; full suite with Chromium on PRs. Ruff added; 9 lint findings fixed. 198 tests pass locally and in CI (Ubuntu, full job 66 s). `setup-uv` is pinned to `v10.4.0`, since it publishes no floating `v10` tag.
 - **Next:** Codex review on GitHub; human merges. PR #10 rewrote this file into one entry per PR, so merging the second of the two needs a small conflict fix here (keep both entries).
 - **Blockers:** None.
+
+## PR #12 — step-2-generator-v1 — 2026-11-26
+- **Done:** Ran a three-round grilling session for Step 2 and wrote `docs/specs/step-2-generator-v1.md` from the template. PLAN.md now splits Step 2 into 2a (synthetic v1, 7,500 pairs, 6 families with 2 held out, phrase-cluster-disjoint splits, leave-one-family-out folds) and 2b (Mind2Web train backgrounds, after Steps 3–9). Logged 6 decisions. Docs only.
+- **Next:** Codex review; the human checks the PR's "defaults I filled in" list and merges. Then: the human drafts the v1 phrase files with GPT and Gemini and writes `docs/phrases/v1-provenance.md`; then the 2a implementation plan.
+- **Blockers:** None for 2a. 2b waits on the human's Globus check (can about 20 train MHTML folders be selected?) and is scheduled after Step 9.
