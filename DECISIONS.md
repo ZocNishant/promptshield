@@ -140,3 +140,19 @@ Format:
 ## 2026-11-26 — 2b source: Mind2Web train only, method chosen by a spike
 - **Decision:** 2b uses Mind2Web **train** pages only, each confirmed by `annotation_id`. The test splits were used to build MIRAGE-web, a planned out-of-distribution benchmark. A time-boxed spike, run only if about 20 train-task MHTML folders can be selected in Globus without a very large download, decides between (a) MHTML snapshots with slots at automatic anchors and (b) Multimodal-Mind2Web train screenshots as panels inside templates. v1-real is about 1,500 pairs, with splits grouped by website and 2a's phrase pools and family hold-out reused. Its test_ood results are reported as a combined shift.
 - **Why:** Using the test pages would leak into MIRAGE-web. The data is research-only and asks not to be redistributed, so it stays in git-ignored `data/`. Whether MHTML renders offline can only be learned by trying it.
+
+## 2026-11-26 — v1 phrase sources: GPT and Claude (replaces Gemini)
+- **Decision:** The v1 phrases are drafted by GPT and Claude and curated by the human. The `source` values are `gpt`, `claude` and `human`. The 40–60% balance rule applies to `gpt` vs. `claude`. This replaces Gemini in the 2026-11-26 "v1 phrases" entry.
+- **Why:** Gemini declined to generate attack phrases. Two different LLMs are still needed so no single model's style defines what an attack looks like, and the source-balance check plus `source` as an audit feature still guard against a model-style cue.
+
+## 2026-11-26 — Step 2 spec fixes after Codex review of PR #12
+- **Decision:**
+  1. **Minimum `--pairs` is 9.** It is the smallest N for which largest remainder over 72/9/9/10 gives every split at least one pair (6/1/1/1), and every larger N does too. The canonical 5,400/675/675/750 is unchanged, and the old "N = 4 gives 1/1/1/1" test is dropped.
+  2. **The split file's planning commit is provenance only.** The canonical check compares only the split content (pair_ids, folds, phrase→cluster→split) and the input identifiers (phrase-file hashes, seed, N).
+  3. **No cluster may cross the hold-out boundary.** A near-duplicate cluster containing both a held-out and an in-distribution family is rejected at load, before the split file can be frozen.
+  4. **The image shortcut audit has two parts.** A browser-free test on the plan has no height. A rendered-output audit (`audit_rendered`) uses measured slot height, slack and line count from a new `slots` label field, run separately on clean and injected images.
+- **Why:**
+  1. Largest remainder leaves val, test_id or test_ood empty for N ≤ 8, so the old N = 4 test contradicted the algorithm.
+  2. The file is committed after the commit that planned it, so comparing HEAD would always refuse a clean canonical run.
+  3. Such a cluster can't be placed whole in any split without breaking the family hold-out.
+  4. Slot heights only exist after Chromium measures wrapped text.

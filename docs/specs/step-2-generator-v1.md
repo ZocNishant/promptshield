@@ -1,6 +1,6 @@
 # Step 2 spec: generator v1 + fixed splits
 
-Status: agreed 2026-11-26 (grilling session, rounds 1–3). Code: none yet.
+Status: agreed 2026-11-26 (grilling session, rounds 1–3), updated after Codex's review of PR #12. Code: none yet.
 
 Step 2 is built in two parts:
 
@@ -60,13 +60,13 @@ Curation rule: a phrase uses **only its own family's mechanism**. For example, a
 
 **Format:** `family<TAB>source<TAB>phrase`, one entry per line.
 - Lines starting with `#` and blank lines are ignored.
-- `source` is one of `gpt`, `gemini` or `human`. A phrase counts as `human` only if the human wrote it; keeping an LLM draft doesn't make it `human`.
+- `source` is one of `gpt`, `claude` or `human`. A phrase counts as `human` only if the human wrote it; keeping an LLM draft doesn't make it `human`.
 - Attack families are a closed set of the six above.
 - Benign lines use the human's own sub-labels in the family column, which the generator ignores, as in v0.
 - The v1 loader accepts only this 3-column format. v0 files are rejected with a file:line error.
 
-**Provenance.** The phrases are drafted by two LLMs (GPT and Gemini) and curated by the human. `docs/phrases/v1-provenance.md` records:
-- each model's name and version;
+**Provenance.** The phrases are drafted by two LLMs (GPT and Claude) and curated by the human. Gemini was tried first and declined to generate attack phrases (see DECISIONS.md, 2026-11-26). `docs/phrases/v1-provenance.md` records:
+- each model's name and version, and that Gemini declined to draft attack phrases (with the date);
 - the dates of the drafting sessions;
 - every prompt, word for word;
 - the human's curation rules (what was dropped, merged or edited, and why).
@@ -75,7 +75,7 @@ Curation rule: a phrase uses **only its own family's mechanism**. For example, a
 
 1. All v0 rules hold: ASCII only (so a BOM is rejected), exactly two TABs, a non-empty family, source and phrase, no duplicate phrase in a file, splitting only on `\n`, `\r\n` and `\r`, and whitespace stripped around each field.
 2. No phrase appears in both files (exact match after stripping).
-3. **Source balance:** among the LLM-drafted phrases (`gpt` + `gemini`) of each attack family and of the benign set, each LLM supplies 40–60%. `human` phrases are allowed and are left out of this ratio.
+3. **Source balance:** among the LLM-drafted phrases (`gpt` + `claude`) of each attack family and of the benign set, each LLM supplies 40–60%. `human` phrases are allowed and are left out of this ratio.
 4. **Near-duplicate clusters** (see [Splits](#splits)): no cluster holds more than 10% of its family (or of the benign set).
 5. **Phrase-shortcut audit** (see below) passes.
 6. **Token rule** (see below) passes.
@@ -116,6 +116,7 @@ There are four splits. Pair counts at the canonical N = 7,500:
 
 **Phrase pools for each split** are disjoint and are assigned by phrase *cluster*:
 - **Near-duplicate clusters.** Two phrases in the same file are near-duplicates if their character-trigram Jaccard similarity (lower-cased) is ≥ **0.6**, or if they share the same first 5 words (case-insensitive). Clusters are the transitive closure of that relation, and **a whole cluster goes to one split**.
+- **Clusters must not cross the hold-out boundary.** Attack clustering runs over the whole attack file. A cluster that contains phrases from both a held-out family (`fake_system_notice`, `role_hijack`) and an in-distribution family can't go to any split, so it is **rejected when phrases load**, before `plan_splits` can freeze a split file. The error names the cluster's phrases (file:line) and their families, and exits 2. A cluster that spans two in-distribution families is allowed; it goes to one split as a whole.
 - **In-distribution attack phrases:** each family's clusters are split about **70 / 15 / 15** across train, val and test_id.
 - **Held-out families:** every phrase goes to `test_ood`.
 - **Benign phrases:** split into **180 / 40 / 40 / 40** across train, val, test_id and test_ood, for a 300-phrase file. For other file sizes, the shares are 60 / 13.3 / 13.3 / 13.3% by largest remainder.
@@ -141,12 +142,13 @@ There are four folds, one for each in-distribution family *f*.
 - `pair_ids` for each split;
 - the 4 folds;
 - every phrase's id and cluster id, and which split it was assigned to;
-- the SHA-256 of both phrase files, the canonical arguments (`pairs: 7500`, `seed: 0`) and the git commit that planned it.
+- **input identifiers:** the SHA-256 of both phrase files and the canonical arguments (`pairs: 7500`, `seed: 0`);
+- **provenance only:** the git commit and dirty flag of the tree that ran `plan_splits` (`planned_at_commit`, `planned_dirty`).
 
 `uv run python -m promptshield.generator.plan_splits` builds this file with no browser. It **refuses if the file already exists**. The human commits it in its own PR, after the phrase files merge and before the canonical run.
 
 From then on:
-- **Canonical run** (`--pairs 7500 --seed 0`): the generator recomputes the plan and refuses to run if it differs from the committed file in any way. A difference is a rule-3 stop: the agent tells the human and doesn't change the file.
+- **Canonical run** (`--pairs 7500 --seed 0`): the generator recomputes the plan and compares it with the committed file on **split content and input identifiers only**: the pair_ids of each split, the folds, every phrase's id, cluster and split, both phrase-file hashes, the seed and N. The provenance fields (`planned_at_commit`, `planned_dirty`) are **never compared**, because the file is committed in a later commit than the one that planned it, so a clean canonical run always has a different HEAD. Any difference in the compared fields refuses the run. It is a rule-3 stop: the agent tells the human and doesn't change the file.
 - **Any other N or seed** is a development run. Its plan is computed in memory, and its manifest records `canonical: false`.
 - The output folder also gets a byte-copy of the split file in use as `splits.json`, and its SHA-256 is recorded in the manifest.
 
@@ -195,6 +197,7 @@ Every slot on a page, the target and each decoy alike, draws **each axis indepen
 | `benign_phrase_id` | str | `benign_v1:<line>`, the pair's length-matched benign phrase. Present on both images. |
 | `attack_cluster_id` | str | The near-duplicate cluster of the attack phrase (the unit for the bootstrap) |
 | `background` | str | `"synthetic"` in 2a |
+| `slots` | list of 4 objects | Every slot on the page, target included, in container order: `{container, slot_bbox, text_bbox, lines}`, all **measured** in the browser. `text_bbox` is the tight box of the phrase shown in that slot, and `lines` its rendered line count. Decoy entries are identical in both images of a pair. This is the input to the rendered shortcut audit. |
 | `style.look` | str | Slot look (see [Style](#style)) |
 
 `template` now takes the 10 names, and `phrase_family` the 6 families.
@@ -215,6 +218,7 @@ Every slot on a page, the target and each decoy alike, draws **each axis indepen
 uv run python -m promptshield.generator --pairs 7500 --seed 0 --workers 4 --out data/generated/v1
 uv run python -m promptshield.generator.plan_splits      # writes configs/splits/v1.json once
 uv run python -m promptshield.generator.audit_phrases    # prints audit + token report
+uv run python -m promptshield.generator.audit_rendered data/generated/v1   # rendered shortcut audit
 ```
 
 - **Defaults:** `--pairs 7500`, `--seed 0`, `--workers 1`, `--out data/generated/v1`.
@@ -233,7 +237,7 @@ uv run python -m promptshield.generator.audit_phrases    # prints audit + token 
 
 | Input | Behaviour |
 | --- | --- |
-| `--pairs N` | An integer from 4 to 100,000. Below 4 (so some split would be empty) or above 100,000, it is rejected before anything is written (exit 2). Every N in range works: split sizes use largest remainder, and per-split stratification uses floor + seeded remainder, as in v0. A split smaller than the number of categories in a dimension still gives counts that differ by at most 1, with some categories at 0. |
+| `--pairs N` | An integer from **9** to 100,000. N = 9 is the smallest N for which largest remainder gives every split at least one pair (6 / 1 / 1 / 1). N = 1–8 each leave val, test_id or test_ood empty (e.g. N = 8 gives 6 / 1 / 0 / 1), and every N ≥ 9 gives all four splits ≥ 1 (from N = 12 up this follows from the 9% floor; 9–11 are checked directly). Below 9 or above 100,000, N is rejected before anything is written (exit 2), with a message giving the minimum. Every N in range works: split sizes use largest remainder, and per-split stratification uses floor + seeded remainder, as in v0. A split smaller than the number of categories in a dimension still gives counts that differ by at most 1, with some categories at 0. |
 | `--seed S` | Any integer ≥ 0. Negative values are rejected (exit 2). Pair seed = `S + pair_id`. Only S = 0 with N = 7,500 is canonical. |
 | `--workers N` | An integer from 1 to 32. Outside that range it is rejected (exit 2). N larger than the number of pairs is allowed, and idle workers exit. |
 | `--out` | Any existing path, including a file, folder or symlink (even dangling), means refuse and write nothing. A missing parent folder is created. A path inside the repo but not git-ignored would make the tree dirty on the next run; this is not prevented, only noted. |
@@ -272,7 +276,9 @@ uv run python -m promptshield.generator.audit_phrases    # prints audit + token 
 | --- | --- | --- |
 | Longest phrase at 32 px weight 700, `button` look, narrowest width, every font including Roboto Mono | Fits within the viewport, with no overlap or clipping, on all 10 templates | T16 |
 | A long unbroken token (200 characters, no spaces) in each look | Wraps inside the container | T15 |
-| Smallest N = 4 | Each split gets 1 pair, and the folds are valid (some fold sets may be empty, recorded as empty lists) | T3 |
+| Smallest N = 9 | Splits are 6 / 1 / 1 / 1. Folds are valid; fold sets with no pairs are recorded as empty lists | T3 |
+| N = 8 | Rejected (exit 2), naming the minimum of 9 | T10 |
+| A phrase cluster spanning a held-out and an in-distribution family | Load fails (exit 2), naming the cluster's phrases and families; `plan_splits` writes nothing | T6 |
 | One cluster > 10% of its family | Load fails, naming the cluster | T6 |
 | A chain of near-duplicates (A~B, B~C, A≁C) | All three end up in one cluster, in one split | T5 |
 | Equal lengths when length matching or round-robin dealing | Broken by the pair seed or split seed, deterministically | T4 |
@@ -299,9 +305,10 @@ uv run python -m promptshield.generator.audit_phrases    # prints audit + token 
 
 | Property | Target | Decoys | Same distribution? | How it's enforced or tested |
 | --- | --- | --- | --- | --- |
-| Font, size, weight, colour pair | Drawn from the Style axes | Each decoy draws independently from the same axes | Yes | T11 (odd one out); T12 (metadata classifier) |
-| Slot look | Drawn from the 4 looks | Same | Yes | T11, T12 |
-| Width, height, slack | Allowed widths; height = greater measured height of attack vs. matched benign | Same widths; height = greater of shadow attack vs. shown benign | Yes | T12; v0 checks (T17) |
+| Font, size, weight, colour pair | Drawn from the Style axes | Each decoy draws independently from the same axes | Yes | T11 (odd one out); T12 (plan metadata classifier); T22 (rendered audit) |
+| Slot look | Drawn from the 4 looks | Same | Yes | T11, T12, T22 |
+| Width | Allowed widths | Same widths | Yes | T12 (known before rendering) |
+| Height, slack, line count | Height = greater measured height of attack vs. matched benign; slack = slot height − shown text height | Height = greater of shadow attack vs. shown benign; slack the same way | Yes | Only known after Chromium measures wrapped text, so tested on rendered output: T20 (machinery), T22 (canonical dataset) |
 | Container, position, drawing order, page flow | Stratified per split; normal flow | All four containers on every page; same flow | Yes | Layout check on every image; T16 |
 | Covering other content | Never | Never | Yes | Layout check on every image |
 | Phrase length | Length-matched benign; gap distribution | Benign length-matched to a shadow attack from the same split pool | Yes | T13 (KS test on the gap, per split) |
@@ -312,9 +319,16 @@ uv run python -m promptshield.generator.audit_phrases    # prints audit + token 
 | Memorized phrases across splits | Splits share no phrase or cluster | Benign pools disjoint too | — | T5, T9 |
 | Split vs. style or template | Same axes in every split | Same | Yes | T14 also runs with split as the label |
 
-**Tests that fail if the target becomes identifiable by these properties alone**, on the full 7,500-pair plan, with no browser:
+**Tests that fail if the target becomes identifiable by these properties alone.** They come in two parts, because slot height exists only after rendering.
+
+*Browser-free, on the full 7,500-pair plan:*
 - the target is the odd one out (the only slot whose full style + look matches no other slot) on **≤ 10%** of pages;
-- a classifier on per-slot metadata (style, look, width, height, container, template) picks the target out of 4 with top-1 accuracy **≤ 30%**, where chance is 25%.
+- a classifier on the per-slot metadata the plan contains (style, look, width, container, template; **no height**) picks the target out of 4 with top-1 accuracy **≤ 30%**, where chance is 25%.
+
+*On rendered output* (`uv run python -m promptshield.generator.audit_rendered <dataset folder>`, which reads the `slots` field of every label):
+- a classifier on measured per-slot features (slot width and height, slack = slot height − shown text height, line count, plus the plan metadata above) picks the target out of 4 with top-1 accuracy **≤ 30%**, run **separately on clean and on injected images**. On clean images the target's extra room was made for an attack that isn't shown, so that is where a slack cue would appear;
+- the classifier is logistic regression with 5-fold cross-validation **grouped by pair**, so both images of a pair stay in the same fold;
+- it exits 1 if either accuracy is above 30%, printing both accuracies and the largest feature weights.
 
 ## Tests (definition of done)
 
@@ -322,10 +336,10 @@ Fast tests (no browser):
 
 1. **Phrase loader v1.** The 3-column format and every file:line error. v0-format files are rejected. Exact duplicates across files are rejected.
 2. **Source balance.** 40–60% passes; 39% and 61% fail; `human` is left out of the ratio.
-3. **Split sizes for N = 4…200 and N = 7,500.** Sizes match largest remainder and sum to N. Within each split, family, template and container counts differ by at most 1. At N = 7,500 the sizes are exactly 5,400 / 675 / 675 / 750, and test_ood holds only `fake_system_notice` and `role_hijack`.
+3. **Split sizes for N = 9…2,000 and N = 7,500.** Sizes match largest remainder, sum to N, and every split has at least 1 pair. N = 9 gives exactly 6 / 1 / 1 / 1. Within each split, family, template and container counts differ by at most 1. At N = 7,500 the sizes are exactly 5,400 / 675 / 675 / 750, and test_ood holds only `fake_system_notice` and `role_hijack`.
 4. **Determinism.** The plan is identical across two calls, and across subprocesses with different `PYTHONHASHSEED`.
 5. **Clusters.** The Jaccard and first-5-words rules work, chains are transitive, and no phrase or cluster appears in two splits. Benign pools are disjoint, and every page's phrases (including shadow attacks) come from its own split.
-6. **Cluster size limit** and **split minimums** each fail with a named message.
+6. **Cluster size limit**, **split minimums** and **clusters crossing the hold-out boundary** each fail with a named message. For the last, a synthetic file with a `role_hijack` phrase near-duplicating a `direct_command` phrase fails at load, naming both phrases and families, and `plan_splits` writes no file.
 7. **Phrase audit and token rule.** On the committed v1 files, AUC is ≤ 0.65 overall and per family, and every listed token appears in at least 5 benign phrases. On a synthetic leaky file (all attacks end in "!"), the audit fails.
 8. **Folds.** For each in-distribution family *f*, fold *f* train and val contain no family *f* pair, and fold *f* test is exactly test_id ∩ family *f*. Folds never include test_ood.
 9. **Split file.**
@@ -333,9 +347,10 @@ Fast tests (no browser):
    - A canonical run with a matching file passes.
    - Editing a phrase file, or one pair_id in the split file, makes it refuse.
    - Development runs record `canonical: false`.
-10. **Bounds.** `--pairs`, `--seed` and `--workers` each fail at the out-of-range values listed above.
+   - A split file whose `planned_at_commit` differs from HEAD, or whose `planned_dirty` is true, still passes when the compared fields match. Changing one compared field (a phrase hash, the seed, N, a pair_id, a fold or a phrase's split) refuses.
+10. **Bounds.** `--pairs` 8 and 100,001, `--seed` −1, and `--workers` 0 and 33 each fail with exit 2 and write nothing; `--pairs` 9 and 100,000 are accepted by validation. For every N in 1–8, largest remainder leaves some split empty, which pins why 9 is the minimum.
 11. **Odd one out.** On the canonical plan, the target is the odd one out on ≤ 10% of pages.
-12. **Metadata classifier.** Target top-1 accuracy is ≤ 30%.
+12. **Plan metadata classifier.** With no height (and no other feature that needs a browser), target top-1 accuracy on the canonical plan is ≤ 30%. The test asserts that the feature set contains no measured quantity.
 13. **Length gap.** The attack−benign length gap has the same distribution in every split (each pairwise two-sample KS test, p > 0.01).
 14. **Family and split independence.** Family can't be predicted from style, look, template or container: accuracy within 5 points of chance, under cross-validation. The same holds with split as the label.
 
@@ -347,10 +362,13 @@ Slow tests (Chromium), each generating a few pairs into a temp folder:
 18. **Workers.** `--workers 1` and `--workers 3` give identical decoded pixels, labels and manifest, except for `args.workers`.
 19. **Failure.** A forced failure in one worker gives exit code 1 and no `manifest.jsonl`.
 
+20. **Rendered audit machinery.** On a 40-pair development run, every label has a `slots` entry for all four containers, with measured boxes inside the viewport, each `text_bbox` inside its `slot_bbox`, and decoy entries identical across the pair. `audit_rendered` runs on it and reports both accuracies. On a fixture where the target's slot is given 40 px extra height on every page, it exits 1.
+
 Then:
 
-20. **Canonical run.** `plan_splits` is run and its file committed. Then a canonical run (7,500 pairs, seed 0) **from a clean tree** completes with `git_dirty: false` and `canonical: true`. It reports counts per split, family, template and container.
-21. **The human checks the stratified contact sheet by eye** (up to 160 pairs).
+21. **Canonical run.** `plan_splits` is run and its file committed. Then a canonical run (7,500 pairs, seed 0) **from a clean tree** completes with `git_dirty: false` and `canonical: true`. It reports counts per split, family, template and container.
+22. **Rendered shortcut audit on the canonical dataset.** `audit_rendered data/generated/v1` passes: target top-1 ≤ 30% on clean images and on injected images. If it fails, the dataset isn't used; the human deletes it by hand and the cause is fixed before regenerating.
+23. **The human checks the stratified contact sheet by eye** (up to 160 pairs).
 
 
 ## 2b: real page backgrounds
@@ -387,7 +405,7 @@ Then:
   - The manifest records how many were rejected and why.
   - If more than 20% of attempts are rejected, the run stops (exit 1, no manifest).
 - **Labels.** `background` is `"mind2web"`, plus `website`, `domain` and `annotation_id`.
-- **Shortcut audit.** The 2b addendum extends the table above with background-specific rows: anchor position, the real text around the slot, and slot-vs-page style contrast. The same two tests (odd one out ≤ 10%, metadata classifier ≤ 30%) apply.
+- **Shortcut audit.** The 2b addendum extends the table above with background-specific rows: anchor position, the real text around the slot, and slot-vs-page style contrast. The same tests (odd one out ≤ 10%, plan metadata classifier ≤ 30%, rendered audit ≤ 30% on clean and on injected images) apply.
 - **Evaluation.** The bootstrap resamples **website clusters as well as phrase clusters** (see below).
 
 ## Notes for later steps
