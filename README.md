@@ -11,6 +11,18 @@ uv sync          # creates .venv with Python 3.11 and installs deps
 uv run pytest    # runs the tests
 ```
 
+## Generate the v0 dataset
+
+```bash
+uv run playwright install chromium                     # once
+uv run python -m promptshield.generator --pairs 50 --seed 0 --out data/generated/v0
+uv run python scripts/contact_sheet.py data/generated/v0   # tiles debug images into data/generated/v0-contact/
+```
+
+The generator needs a clean git tree (or `--allow-dirty` for development) and never deletes anything: it refuses an existing `--out`, so delete the old folder by hand or pick a new one.
+
+CI (GitHub Actions) runs `ruff check` and the fast tests on every push, and the full suite with Chromium on pull requests. Locally: `uv run ruff check .` and `uv run pytest` (or `-m "not slow"`).
+
 ## Layout
 
 ```

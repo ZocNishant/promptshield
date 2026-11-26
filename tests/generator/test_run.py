@@ -1,4 +1,3 @@
-import io
 import json
 import subprocess
 from pathlib import Path
@@ -7,8 +6,8 @@ import pytest
 from PIL import Image
 
 import promptshield.generator.run as run_module
-from promptshield.generator.provenance import DirtyTreeError
 from promptshield.generator.phrases import Phrase
+from promptshield.generator.provenance import DirtyTreeError
 from promptshield.generator.run import (
     MANIFEST_FIELDS,
     OutputExistsError,

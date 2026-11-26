@@ -35,7 +35,7 @@ class NotAGitRepoError(RuntimeError):
 
 
 def _git(repo: Path, *args: str) -> str:
-    result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+    result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=False)
     if result.returncode != 0:
         raise NotAGitRepoError(f"{repo} is not a git repository with a commit: {result.stderr.strip()}")
     return result.stdout

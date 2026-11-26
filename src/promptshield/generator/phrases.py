@@ -31,7 +31,7 @@ def parse_phrase_lines(lines: Iterable[str], source: str) -> list[Phrase]:
         if not raw.strip() or raw.lstrip().startswith("#"):
             continue
 
-        def fail(message: str) -> PhraseFileError:
+        def fail(message: str, line_no: int = line_no) -> PhraseFileError:
             return PhraseFileError(f"{source}:{line_no}: {message}")
 
         if not raw.isascii():

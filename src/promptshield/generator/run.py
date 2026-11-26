@@ -44,8 +44,7 @@ def write_manifest(out: Path, lines: Iterable[dict]) -> Path:
     tmp, final = Path(out) / MANIFEST_TMP, Path(out) / MANIFEST
     try:
         with open(tmp, "w", encoding="utf-8") as f:
-            for line in lines:
-                f.write(json.dumps(line) + "\n")
+            f.writelines(json.dumps(line) + "\n" for line in lines)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, final)
@@ -57,7 +56,7 @@ def write_manifest(out: Path, lines: Iterable[dict]) -> Path:
 
 def _default_repo() -> Path:
     result = subprocess.run(["git", "-C", str(Path(__file__).parent), "rev-parse", "--show-toplevel"],
-                            capture_output=True, text=True)
+                            capture_output=True, text=True, check=False)
     if result.returncode != 0:
         raise NotAGitRepoError(f"the generator isn't inside a git repository: {result.stderr.strip()}")
     return Path(result.stdout.strip())

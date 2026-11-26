@@ -2,6 +2,7 @@
 
 import importlib.metadata
 import json
+from typing import Self
 
 from playwright.sync_api import Page, Route, sync_playwright
 
@@ -87,7 +88,7 @@ class Renderer:
     def __init__(self) -> None:
         self.blocked_requests: list[str] = []
 
-    def __enter__(self) -> "Renderer":
+    def __enter__(self) -> Self:
         self._playwright = sync_playwright().start()
         try:
             self._browser = self._playwright.chromium.launch(headless=True)

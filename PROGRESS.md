@@ -114,3 +114,11 @@ Format:
   - The first `--overwrite` attempt stopped as designed on an unlisted Finder `.DS_Store`. It deleted the old run's listed files and left that one; I removed it by hand and reran.
 - **Next:** Human re-checks `data/generated/v0/debug/`; Codex re-check of the fixes; human merges.
 - **Blockers:** None.
+
+## PR #11 — chore-step-1-tooling — 2026-11-26
+- **Done:** Applied the Step 1 retro (tooling).
+  - Removed `--overwrite`: the generator refuses any existing output folder and never deletes anything. All pairs are planned before the output folder is created (closes issue #9).
+  - Added `scripts/contact_sheet.py`, which tiles the debug images into two PNGs in `data/generated/v0-contact/`.
+  - GitHub Actions: ruff + fast tests on push; full suite with Chromium on PRs. Ruff added; 9 lint findings fixed. 198 tests pass.
+- **Next:** Codex review on GitHub; human merges. PR #10 rewrote this file into one entry per PR, so merging the second of the two needs a small conflict fix here (keep both entries).
+- **Blockers:** None.
