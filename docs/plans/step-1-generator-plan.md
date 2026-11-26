@@ -506,11 +506,12 @@ These override the task text below where they conflict. See spec section "Decoys
   - `write_manifest(out: Path, lines: Iterable[dict]) -> Path`: decision 7's atomic write
   - `run(out: Path, pairs: int = 50, seed: int = 0, overwrite: bool = False, allow_dirty: bool = False, repo: Path | None = None) -> Path`. It returns the manifest path; `repo` defaults to `git rev-parse --show-toplevel` of the package.
   - `main(argv: list[str] | None = None) -> int`: argparse with `--pairs 50 --seed 0 --out data/generated/v0 --overwrite --allow-dirty`. It prints errors to stderr and returns exit code 1 on any of the errors above.
-- **Order of steps:**
-  1. Check the output folder. If it exists and `--overwrite` isn't given, refuse. With `--overwrite`, call `clear_previous_output` (decision 6). It deletes only manifest-listed files and never runs a recursive delete.
+- **Order of steps** (revised during 1c: every refusal comes before anything is deleted):
+  1. Reject `--pairs < 1`. If the output folder exists and `--overwrite` isn't given, refuse.
   2. Run `git_state`.
   3. Hash the inputs and load the phrases.
   4. Run `assign_pairs`.
+  4b. Only now, with `--overwrite`, call `clear_previous_output` (decision 6). It deletes only manifest-listed files and never runs a recursive delete.
   5. Open one `Renderer`. For each pair, run `generate_pair` and write `images/`, `labels/` and `debug/` files as `{index:04d}`.
   6. Write `manifest.jsonl` **last** with `write_manifest`: one line per image holding the spec's fields, written to `.manifest.jsonl.tmp` and atomically renamed into place.
 
