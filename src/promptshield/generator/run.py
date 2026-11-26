@@ -81,6 +81,9 @@ def clear_previous_output(out: Path) -> None:
             path = out / folder / parts[1]
             if path.is_symlink():
                 raise OutputExistsError(f"{path} is a symlink; refusing to delete anything")
+            if path.exists() and not path.is_file():
+                raise OutputExistsError(f"{path} is listed in the manifest but is not a regular file; "
+                                        f"refusing to delete anything")
             listed.append(path)
 
     for path in listed:
@@ -149,8 +152,15 @@ def run(out: Path, pairs: int = 50, seed: int = 0, overwrite: bool = False, allo
     # 2. Only now clear a previous run (manifest-listed files only).
     if exists:
         clear_previous_output(out)
+    # Claim the output folder exclusively: if anything created it since the checks above
+    # (another run, another tool), stop instead of writing into someone else's folder.
+    try:
+        out.mkdir(parents=True)
+    except FileExistsError:
+        raise OutputExistsError(f"conflict: {out} was created by something else while this run was starting; "
+                                f"refusing to write into it") from None
     for folder in FILE_FOLDERS.values():
-        (out / folder).mkdir(parents=True, exist_ok=True)
+        (out / folder).mkdir()
 
     # 3. Render; each pair is written only after all its checks pass.
     records = []

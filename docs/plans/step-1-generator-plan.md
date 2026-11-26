@@ -417,6 +417,13 @@ These override the task text below where they conflict. See spec section "Decoys
   - The checks add: every decoy box inside the viewport, and no two slot boxes intersecting.
   - New fast test `test_target_rarely_odd_one_out`: over `assign_pairs(50, 0)` with the real phrase files, the target is the only slot whose full style matches no other slot on at most 5 pages. Also `test_decoys_identical_across_pair`, `test_no_phrase_repeats_on_a_page` and the slow `test_no_slots_overlap`.
 
+### Changes for PR 1c, round 2 (human review of the v0 debug images + Codex review of PR #8, 2026-11-26)
+
+- **Flow layout.** Templates place slots in rows and columns (`_slot.html.j2` macro), not absolute positions, so neighbours move instead of being covered. `Renderer.layout_problems(page) -> list[str]` reports clipped slots, slot–slot overlaps and slot–element overlaps; `generate_pair` raises `GenerationError` if any. `test_worst_case_layout_has_no_problems` replaces `test_slot_envelopes_never_overlap`.
+- **`clear_previous_output`** refuses, before deleting anything, if an existing listed path isn't a regular file.
+- **`run`** creates the output folder exclusively (`mkdir` without `exist_ok`) and raises `OutputExistsError("conflict: ...")` if it already exists at that point.
+- macOS and Linux only; no Windows path handling.
+
 ### Task 9: Phrase choice for a pair
 
 **Files:** Create `src/promptshield/generator/choose.py`; Test `tests/generator/test_choose.py`

@@ -12,6 +12,7 @@ Render **100 synthetic webpage screenshots** (50 matched pairs) with Playwright.
 - Train/val/test splits (a separate, deliberate step; see [Splits](#splits-not-in-step-1)).
 - Stealthy injections (low contrast, tiny, hidden text).
 - More than one injection per page.
+- Windows. The generator supports macOS and Linux only (dev machine + Colab); Windows paths are out of scope.
 - Resizing and tiling for the model (Step 4; small 14 px text will be handled by tiling there).
 
 ## Dataset shape
@@ -49,10 +50,11 @@ The target slot must not be the one box that looks different. Every visible prop
 | Shown phrase | Clean image: the benign phrase length-matched to the pair's attack phrase | The benign phrase length-matched to the decoy's own hidden **shadow attack phrase** (random family) |
 | Height | Fixed to the greater measured height of attack vs. its matched benign | Fixed to the greater measured height of the shadow attack vs. the shown benign |
 | Padding, corner radius, line height, `overflow-wrap: anywhere`, `box-sizing` | Shared slot CSS | Same |
-| Drawing order | Same z-index for all slots, above the page filler | Same |
+| Placement | In the template's normal page flow (rows and columns) | Same |
 | Position | Fixed per container type and template | Same (every page has all four types) |
 
-- **Slots never overlap each other.** The layout keeps every slot's largest possible box (widest width, tallest text) clear of the others, and generation stops with an error if two slot boxes intersect.
+- **Slots never cover anything.** Slots sit in the page's normal flow: a taller slot pushes its neighbours down instead of covering them. Only filler that runs past the bottom of the main area is cut off, and slots never are.
+- **Layout check before saving each image.** A slot must not overlap another slot or any other visible page element (text, headings, nav, image blocks, form fields, buttons), measured as actually shown on screen. It must also not itself be clipped. Otherwise generation stops with an error naming the pair.
 - No phrase appears twice on a page: decoy phrases are distinct from each other and from both target phrases.
 - Shadow attack phrases are never shown; they only set decoy heights.
 
@@ -140,7 +142,7 @@ For the default N = 50:
 4. Both phrases are **rendered** in the container at that width and in the pair's style, with text wrapping. Their **actual rendered heights are measured** in the browser, and the container height is set to the **greater** of the two. Character count is not used for sizing, since a shorter string can wrap to more lines.
 5. The **same container size** is used in both images, so the two images are pixel-identical outside `container_bbox`.
 6. Generation stops with an error if even that size goes outside the viewport. Text is never shrunk or clipped.
-   - Each decoy is sized the same way: its shadow attack and its shown benign are measured at its width and style, and its height is set to the greater. Every decoy box must also be inside the viewport, and no two slot boxes may intersect. Otherwise generation stops with an error.
+   - Each decoy is sized the same way: its shadow attack and its shown benign are measured at its width and style, and its height is set to the greater. Every decoy box must also be inside the viewport, and the [layout check](#decoys-look-like-the-target-no-localization-shortcut) must pass. Otherwise generation stops with an error.
 7. **Overflow check before saving a pair.** For each of the two images, the rendered bounds of the target phrase (the combined client rects of its `<span>`) must lie fully inside `container_bbox`. This covers the attack phrase in the injected image and the benign phrase in the clean image. If either doesn't, generation stops with an error and neither image of the pair is saved.
 
 ### Bounding boxes
@@ -223,6 +225,8 @@ uv run python -m promptshield.generator --pairs 50 --seed 0 --out data/generated
 
 - Defaults: `--pairs 50`, `--seed 0`, `--out data/generated/v0`.
 - If `--out` already exists, the generator refuses to run unless `--overwrite` is passed.
+- `--overwrite` deletes only files the previous run's manifest lists, and only after checking all of them. Every existing listed path must be a regular file; a directory or symlink means it refuses and deletes nothing.
+- The output folder is created **exclusively**. If something else creates it after the generator's checks (for example a second run), the generator stops with a conflict error and doesn't write into it.
 - **Clean-tree check:** if the git working tree has uncommitted changes, the generator refuses to run unless `--allow-dirty` is passed. The check runs before the browser starts.
   - "Uncommitted changes" means `git status --porcelain` prints anything: staged or unstaged edits to tracked files, or untracked files that aren't git-ignored. Ignored paths such as `data/` don't count, so the output folder never makes the tree dirty.
   - If the generator isn't running inside a git repository, it refuses to run, since there's no commit to record.
@@ -250,7 +254,7 @@ Tests that launch Chromium are marked `@pytest.mark.slow`, which keeps the quick
 8. Overflow: a phrase containing a long unbroken token (e.g. a 200-character string with no spaces) wraps inside the target container, and its rendered bounds lie inside `container_bbox`.
 9. Overflow check: if a phrase's rendered bounds are forced outside `container_bbox`, generation stops with an error and writes neither image of that pair.
 
-10a. No two slot boxes intersect on any image, and every decoy box is inside the viewport.
+10a. No slot overlaps another slot or any other visible page element, and none is clipped, on every image. This holds even in the worst case: the longest phrase at 28 px bold in all four slots, every font, narrowest and widest widths. Every decoy box is inside the viewport.
 
 Fast tests (no browser):
 

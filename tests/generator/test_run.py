@@ -281,3 +281,30 @@ def test_overwrite_replaces_previous_run(generated, tmp_path):
     run(out, pairs=2, seed=5, overwrite=True, allow_dirty=True, repo=REPO)
     lines = (out / "manifest.jsonl").read_text().splitlines()
     assert len(lines) == 4 and json.loads(lines[0])["args"] == {"pairs": 2, "seed": 5}
+
+
+# ---- review fixes: regular files only, exclusive output folder ---------------------------
+
+def test_overwrite_refuses_listed_directory(tmp_path):
+    out = make_output(tmp_path / "out")
+    (out / "images/0000.png").unlink()
+    (out / "images/0000.png").mkdir()
+    (out / "images/0000.png/inner.txt").write_bytes(b"precious")
+    before = snapshot(out)
+    with pytest.raises(OutputExistsError, match="not a regular file"):
+        clear_previous_output(out)
+    assert snapshot(out) == before
+
+
+def test_output_claimed_by_another_run(tmp_path, monkeypatch, no_browser):
+    out = tmp_path / "out"
+    real_git_state = run_module.git_state
+
+    def claim_then_check(repo, allow_dirty):
+        out.mkdir()  # another run creates the folder after our existence check
+        (out / "theirs.txt").write_text("other run")
+        return real_git_state(repo, allow_dirty)
+    monkeypatch.setattr(run_module, "git_state", claim_then_check)
+    with pytest.raises(OutputExistsError, match="conflict"):
+        run(out, pairs=1, allow_dirty=True, repo=REPO)
+    assert sorted(p.name for p in out.iterdir()) == ["theirs.txt"]

@@ -96,3 +96,15 @@ Format:
 ## 2026-11-26 — Generator run: every refusal before any deletion
 - **Decision:** `run()` rejects a bad `--pairs`, refuses an existing output folder without `--overwrite`, runs the clean-tree check and loads and validates both phrase files, all **before** `--overwrite` clears the previous run. The plan had clearing as step 1.
 - **Why:** A dirty tree, a typo in a phrase file or `--pairs 0` must never cost the previous dataset. Clearing is the only destructive step, so it goes last among the checks.
+
+## 2026-11-26 — Generator: slots in normal page flow, never covering content
+- **Decision:** Templates place every slot in the normal page flow (rows and columns), so a taller slot pushes its neighbours down instead of covering them. Before saving each image, `Renderer.layout_problems` checks that no slot overlaps another slot or any other visible element (text, headings, nav, image blocks, fields, buttons) as actually shown, and that no slot is clipped. Otherwise generation stops with an error naming the pair. This replaces absolutely positioned slots drawn on top.
+- **Why:** In the v0 debug images, tall slots covered page content (e.g. 0097: the sidebar covered the sidebar links and the banner covered the title; 0030: a comment decoy covered the right-hand comment text). The covered regions made the slot's position and size a visible cue and produced unrealistic pages. Flow layout keeps the pair rule: heights are fixed and identical across a pair, so the layout outside `container_bbox` is identical.
+
+## 2026-11-26 — --overwrite only deletes regular files; output folder created exclusively
+- **Decision:** Before deleting anything, `--overwrite` checks that every existing manifest-listed path is a regular file; a directory means it refuses and deletes nothing. The output folder is created without `exist_ok`; if something else created it after the checks, the run stops with a conflict error.
+- **Why:** These came from Codex's review of PR #8. A manifest pointing at a directory must never become a reason to delete its contents, and two runs racing for the same folder must not interleave their files.
+
+## 2026-11-26 — Generator supports macOS and Linux only (dev machine + Colab); Windows paths out of scope
+- **Decision:** No Windows-specific path handling (drive letters, backslashes, reserved names) in the generator or its tests.
+- **Why:** The project runs on the dev Mac and Colab (Linux). Supporting Windows paths would add code and tests for a platform nobody uses here.
