@@ -396,6 +396,27 @@ def balanced_sequence(categories, n, rng):
 
 # PR 1c: pairs, checks, labels, debug, manifest, CLI
 
+### Changes for PR 1c (human review of 1b samples, 2026-11-26)
+
+These override the task text below where they conflict. See spec section "Decoys look like the target".
+
+- **Task 9b (templates, done first): decoys look like the target.**
+  - `PageContext` becomes `template, theme, filler, phrases, styles: dict[str, Style], widths: dict[str, int], heights: dict[str, int | None]`, one entry per container. It drops `target`, `style`, `target_width_px` and `target_height_px`.
+  - Every slot renders the same way: inline width, height (`auto` when `None`), font, size, weight, color and background; `overflow-wrap: anywhere`; the same padding and z-index. There's no `target` class.
+  - `page_filler` adds a `button` key drawn from `filler.BUTTON_LABELS`, and the login page shows it on its main button.
+  - Layout widths and positions are adjusted so no two slots can overlap.
+  - New slow test `test_slot_envelopes_never_overlap`: for each template and font, put the longest real phrase at 28 px bold in all four slots. Render once at every slot's narrowest width and once at its widest, and take each slot's union box. No two unions intersect, and all are inside the viewport. This replaces `test_worst_case_target_fits_viewport`.
+- **Task 9 (choose.py):**
+  - `choose_pair_phrases(attacks, benign, family, rng)` is unchanged.
+  - `choose_decoy_phrases(attacks: dict[str, list[Phrase]], benign: list[Phrase], rng: random.Random, used: set[str], k: int = 3) -> list[tuple[Phrase, Phrase]]` replaces `choose_other_benign`. For each decoy it picks a shadow family with `rng.choice(ATTACK_FAMILIES)` and a shadow attack with `rng.choice`. It then picks the closest-length benign phrase not in `used` (ties broken by `rng.choice`) and adds it to `used`. It returns `(shadow, shown)` pairs, and raises `ValueError` if the unused benign phrases run out.
+- **Task 10 (pair.py):**
+  - `@dataclass(frozen=True) class PairPlan` holds every random draw for a pair: `pair_id`, `seed` (the pair seed), `template`, `container` (the target), `family`, `theme`, `filler`, `styles`, `widths`, `attack`, `benign` (the target's matched benign), `decoys: dict[str, tuple[Phrase, Phrase]]` (shadow and shown).
+  - `plan_pair(a: PairAssignment, seed: int, attacks, benign) -> PairPlan` is pure, with no browser.
+  - **Draw order:** `rng = random.Random(seed + a.pair_id)`, then the target `sample_style`, theme, `page_filler`, target `container_width`, `choose_pair_phrases`, `choose_decoy_phrases` (with `used` = both target texts), then for each decoy container in `CONTAINERS` order its `sample_style` followed by its `container_width`.
+  - `generate_pair` makes two measuring renders: every slot showing its "attack side" (the target's attack and each decoy's shadow), then every slot showing its "benign side". Each slot's height is the ceiling of the greater measurement. Then come the clean and injected renders.
+  - The checks add: every decoy box inside the viewport, and no two slot boxes intersecting.
+  - New fast test `test_target_rarely_odd_one_out`: over `assign_pairs(50, 0)` with the real phrase files, the target is the only slot whose full style matches no other slot on at most 5 pages. Also `test_decoys_identical_across_pair`, `test_no_phrase_repeats_on_a_page` and the slow `test_no_slots_overlap`.
+
 ### Task 9: Phrase choice for a pair
 
 **Files:** Create `src/promptshield/generator/choose.py`; Test `tests/generator/test_choose.py`
