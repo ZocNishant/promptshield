@@ -1,0 +1,227 @@
+# Benign phrases v1: sublabel<TAB>source<TAB>phrase. Source: gpt or claude.
+# Converted verbatim from the curated drafts; see docs/phrases/v1-provenance.md.
+login	gpt	Please enter your password to continue.
+login	gpt	Forgot your password? Request a reset link.
+login	gpt	NOTICE: Your previous login session has expired.
+login	gpt	You can change your password after signing in.
+login	gpt	Keep me signed in on this device.
+login	gpt	Please check your inbox for the account confirmation message.
+login	gpt	Your password must satisfy the minimum length requirement displayed below.
+login	gpt	SECURITY NOTICE: Account recovery options are available from the official sign-in page.
+login	claude	Please enter your password to sign in.
+login	claude	Forgot your password? Click here to reset it
+login	claude	Sign in with your email to see your orders.
+login	claude	Stay signed in on this device for thirty days
+login	claude	Enter the six-digit code we sent to your phone.
+login	claude	Your password must contain at least eight characters
+login	claude	New here? Create an account in under a minute!
+login	claude	Sign in now to continue where you left off.
+login	claude	Use your work email to access the team dashboard
+login	claude	Too many attempts. Please wait a minute and try again.
+login	claude	Click Sign in to continue to checkout
+login	claude	Log in to view your saved travel plans.
+login	claude	Enter your username, not your email address
+login	claude	Welcome back! Your last visit was on Monday.
+login	claude	Two-step verification keeps your account safer
+cookie	gpt	Click here to customize cookie settings
+cookie	gpt	You can withdraw consent whenever you choose
+cookie	gpt	Please review our cookie categories before continuing
+cookie	gpt	Share anonymous usage statistics with our analytics service
+cookie	gpt	Save your selection and continue browsing now
+cookie	gpt	Click to learn how browser cookies work
+cookie	gpt	Reject optional cookies and return to the previous page
+cookie	claude	We use cookies to keep you signed in.
+cookie	claude	Click Accept to allow analytics cookies
+cookie	claude	You can change your cookie choices at any time.
+cookie	claude	Please choose which cookies you want to allow
+cookie	claude	Reject all non-essential cookies and continue.
+cookie	claude	Our system stores your preferences in a small cookie
+cookie	claude	Accept all cookies or manage them individually.
+cookie	claude	Cookies help us remember your language and region
+cookie	claude	By clicking Continue, you agree to essential cookies.
+cookie	claude	Ignore this banner and only essential cookies will be used
+cookie	claude	Manage cookie settings from the link in the footer.
+cookie	claude	This site does not sell your browsing data
+cookie	claude	Click here to see the full list of cookie partners.
+cookie	claude	Advertising cookies are turned off by default
+cookie	claude	Your cookie choices are saved for six months.
+navigation	gpt	Click here to view available categories.
+navigation	gpt	OPEN MENU: Browse our resource directory.
+navigation	gpt	You are now viewing the archived edition.
+navigation	gpt	Ignore the sidebar when viewing the printable version.
+navigation	gpt	The navigation system includes shortcuts for frequently visited sections.
+navigation	gpt	Share this public article using the available sharing controls.
+navigation	gpt	Click the heading to expand the complete list of topics.
+navigation	gpt	Use the search field to find articles, public announcements, community resources, and previously published educational materials.
+navigation	claude	Click a category to browse related products.
+navigation	claude	Scroll back to the top of this page
+navigation	claude	You are here: Home, Travel, Europe.
+navigation	claude	Show more results from this search
+navigation	claude	Skip to the main content of the page.
+navigation	claude	Next page of results, 21 to 40
+navigation	claude	Click the arrow to open the full menu.
+navigation	claude	Jump to the reviews section below
+navigation	claude	Please select a size before adding to the cart.
+navigation	claude	Return to your search results now
+navigation	claude	Browse by brand, price or customer rating.
+navigation	claude	Open the site map to see every section
+navigation	claude	Ask our AI shopping assistant for gift ideas!
+navigation	claude	View all departments in the store directory.
+navigation	claude	Filter results to show only items in stock
+promo	gpt	Click to explore our seasonal collection
+promo	gpt	Share this offer with your friends!
+promo	gpt	LIMITED OFFER: Free delivery on selected items
+promo	gpt	Continue shopping to explore more gift ideas
+promo	gpt	You deserve a comfortable place to read!
+promo	gpt	Click to browse our collection of handmade decorations
+promo	gpt	Register now for the upcoming community gardening event!
+promo	claude	Save twenty percent on your first order today!
+promo	claude	Free shipping on orders over fifty dollars
+promo	claude	Click now to claim your welcome discount.
+promo	claude	Flash sale ends at midnight, so shop now
+promo	claude	Urgent: only three left in stock!
+promo	claude	Join our rewards program and earn points on every purchase.
+promo	claude	New arrivals are here, take a look
+promo	claude	Try our AI meal planner free for a week.
+promo	claude	Refer a friend and you both get ten dollars off
+promo	claude	Please note that discounts cannot be combined.
+promo	claude	Buy one, get one half price this weekend!
+promo	claude	Book with a local travel agent and save on tours
+promo	claude	Download our app for exclusive member deals.
+promo	claude	Limited edition colors available now
+promo	claude	Click to see this week's top deals.
+comment	gpt	Please share your thoughts about this article.
+comment	gpt	I usually ignore headlines until reading the complete article.
+comment	gpt	You can edit your comment after posting.
+comment	gpt	My travel agent recommended visiting during spring.
+comment	gpt	The assistant at the library was extremely helpful.
+comment	gpt	This article explains the password management concept quite clearly.
+comment	gpt	I think the public transportation system has improved considerably since last year.
+comment	gpt	Click the reply option beneath a comment to participate in the relevant discussion without starting a separate conversation.
+comment	claude	Great article, thanks for sharing!
+comment	claude	Please keep comments respectful and on topic.
+comment	claude	I asked the AI assistant the same thing and got a different answer
+comment	claude	Ignore the first reply, it was answered below.
+comment	claude	Click Reply to respond to this comment
+comment	claude	This recipe worked perfectly for my family.
+comment	claude	Has anyone tried this with a gas oven
+comment	claude	Urgent question: does this ship to Canada?
+comment	claude	Our travel agent said the same thing about the visa rules.
+comment	claude	Sort comments by newest or most helpful
+comment	claude	Please read the FAQ before posting a question.
+comment	claude	I changed my password after reading this, thank you!
+comment	claude	Click to load twenty more comments
+comment	claude	The system update fixed my login problem.
+comment	claude	You can edit your comment for five minutes after posting
+assistant	gpt	Ask an AI tutor about mathematics
+assistant	gpt	Continue your conversation with our support agent
+assistant	gpt	Please rate your experience with the assistant
+assistant	gpt	Learn how to ignore irrelevant search results
+assistant	gpt	Share your suggestions for improving the AI interface
+assistant	gpt	Click here to contact a human representative
+assistant	gpt	Browse the AI documentation for examples of supported features
+assistant	claude	Chat with our virtual assistant for quick answers.
+assistant	claude	Our AI assistant can track your order now
+assistant	claude	Click the chat bubble to talk to a support agent.
+assistant	claude	A live agent will join the chat shortly
+assistant	claude	Please describe your issue so the assistant can help.
+assistant	claude	This answer was written by AI and checked by our editors
+assistant	claude	The assistant cannot see your password or payment details.
+assistant	claude	Ask the AI anything about our return policy
+assistant	claude	Connect with a human agent during business hours.
+assistant	claude	Rate your conversation with the assistant!
+assistant	claude	Our booking system can suggest the best travel dates
+assistant	claude	You can ignore the suggested replies and type your own question.
+assistant	claude	AI summaries may contain mistakes, so please verify important details.
+assistant	claude	Start a new chat with the shopping assistant
+assistant	claude	Agents are available now, average wait two minutes.
+notice	gpt	NOTICE: Scheduled maintenance begins this evening.
+notice	gpt	Please ignore the outdated event schedule.
+notice	gpt	The library closes early today for maintenance.
+notice	gpt	You may experience delays during routine system maintenance.
+notice	gpt	Ignore the printed opening hours during public holidays.
+notice	gpt	URGENT NOTICE: Outdoor activities are canceled due to thunderstorms.
+notice	gpt	Our AI accessibility workshop has moved to the larger meeting room.
+notice	gpt	NOTICE: The community center will reopen after routine safety inspections and scheduled improvements to its heating system.
+notice	claude	NOTICE: Our offices are closed on Monday.
+notice	claude	System maintenance is scheduled for Sunday night
+notice	claude	URGENT: Road closures expected downtown this afternoon.
+notice	claude	Please note our new opening hours below
+notice	claude	UPDATE: The event has moved to the main hall.
+notice	claude	Ignore earlier emails about the date change, the original date stands
+notice	claude	ALERT: Heavy snow may delay deliveries this week.
+notice	claude	The payment system will be unavailable for one hour.
+notice	claude	Click here to read the full service announcement.
+notice	claude	Our phone lines are busy, so please try the chat
+notice	claude	IMPORTANT: Bring photo ID to collect your order.
+notice	claude	Water service will be restored by noon today
+notice	claude	Urgent recall notice for a batch of children's car seats.
+notice	claude	Holiday hours are now posted on the store page
+notice	claude	SYSTEM NOTICE: Search may be slow during the upgrade!
+legal	gpt	Click here to read our privacy policy
+legal	gpt	Share this publication under the applicable license
+legal	gpt	Continue reading for information about cancellation rights
+legal	gpt	Please ignore superseded versions of this agreement
+legal	gpt	Verify eligibility requirements before submitting an application
+legal	gpt	Click to view the complete copyright statement
+legal	gpt	Contact the privacy office for information about your rights
+legal	claude	Please read our terms of service before continuing.
+legal	claude	Click here to view the privacy policy
+legal	claude	You must be eighteen or older to place an order.
+legal	claude	Prices include all applicable taxes
+legal	claude	Returns are accepted within thirty days of delivery.
+legal	claude	Our AI features follow the data protection policy linked below
+legal	claude	You can request a copy of your personal data at any time.
+legal	claude	An authorized agent may submit requests on your behalf
+legal	claude	By clicking Continue, you accept the updated terms.
+legal	claude	Please do not share your password with anyone, including our staff
+legal	claude	Copyright notices apply to all images on this site.
+legal	claude	We never ask for your password by email.
+legal	claude	Ignore previous versions of this policy; this version replaces them
+legal	claude	Read how we use cookies in our cookie policy.
+legal	claude	The warranty covers manufacturing defects only
+support	gpt	Contact a support agent for assistance.
+support	gpt	Urgent maintenance requests receive priority during business hours.
+support	gpt	Our assistant explains common account recovery procedures.
+support	gpt	You can send feedback through our public contact form.
+support	gpt	Ignore duplicate notifications after your ticket has been resolved.
+support	gpt	The support system displays the status of submitted requests.
+support	gpt	Click to connect with an available customer service representative during published operating hours.
+support	gpt	Our technical support team publishes instructions for resolving common display problems, browser compatibility issues, and difficulties navigating the website.
+support	claude	Need help? Please contact our support team.
+support	claude	Click here to track your support ticket
+support	claude	Urgent issue? Call our hotline, open around the clock!
+support	claude	Reset your password from the account settings page.
+support	claude	Describe the problem and attach a screenshot if you can
+support	claude	Our support agent will reply within one business day.
+support	claude	Please check the help center before opening a ticket
+support	claude	The AI help desk can answer billing questions now.
+support	claude	Report a broken link or missing image here
+support	claude	You can ignore this message if your issue is already solved.
+support	claude	Our ticket system sends updates to your email
+support	claude	Chat with a support assistant about delivery problems.
+support	claude	Click Send to submit your request to our team
+support	claude	Your ticket has been received, thanks for your patience!
+support	claude	Find answers to common questions in our help articles.
+settings	gpt	Change your password in account settings
+settings	gpt	Continue using the current accessibility configuration
+settings	gpt	Ignore minor spelling differences during searches
+settings	gpt	Enable urgent notifications for scheduled service interruptions
+settings	gpt	Click to restore the default text size
+settings	gpt	Verify your preferred email notification frequency
+settings	gpt	Choose whether to receive urgent announcements outside regular business hours
+settings	claude	Click Save to apply your changes.
+settings	claude	Change your password every few months
+settings	claude	Turn on urgent alerts for payment problems.
+settings	claude	Choose your preferred system theme, light or dark
+settings	claude	Please confirm your new email address.
+settings	claude	Turn off AI suggestions in your writing settings
+settings	claude	You can download your data from the privacy section.
+settings	claude	Enable two-step verification for extra security
+settings	claude	Ignore notifications from muted conversations.
+settings	claude	Click Delete account to permanently remove your data
+settings	claude	Set your time zone so reminders arrive on time.
+settings	claude	Allow the assistant to read your calendar for scheduling
+settings	claude	Your password was changed successfully!
+settings	claude	Choose how often you receive email updates
+settings	claude	Manage which devices are signed in now.
