@@ -6,7 +6,7 @@ Details for each step to be filled in.
 ## Steps
 
 - [x] **Step 0 — Repo setup.** Repo, agent rules, skills, PR workflow.
-- [ ] **Step 1 — Screenshot generator v0.** 50 matched clean/injected pairs (100 images) with labels. Spec: docs/specs/step-1-generator.md
+- [x] **Step 1 — Screenshot generator v0.** 50 matched clean/injected pairs (100 images) with labels. Spec: docs/specs/step-1-generator.md
 - [ ] **Step 2 — Generator v1 + splits.** ~15k images, more styles, real page backgrounds, fixed train/val/test splits by pair.
 - [ ] **Step 3 — Baselines.** OCR + rules, OCR + text classifier, small VLM judge.
 - [ ] **Step 4 — Training pipeline.** PyTorch dataset with tiling, two-head model (image + patch), ResNet-50 end to end.
