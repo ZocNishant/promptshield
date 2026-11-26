@@ -108,3 +108,11 @@ Format:
 ## 2026-11-26 — Generator supports macOS and Linux only (dev machine + Colab); Windows paths out of scope
 - **Decision:** No Windows-specific path handling (drive letters, backslashes, reserved names) in the generator or its tests.
 - **Why:** The project runs on the dev Mac and Colab (Linux). Supporting Windows paths would add code and tests for a platform nobody uses here.
+
+## 2026-11-26 — Remove --overwrite: the generator never deletes anything (replaces the manifest-listed-delete design)
+- **Decision:** Remove `--overwrite`, `clear_previous_output` and their tests. The generator refuses any existing output folder, including a symlink, even a dangling one. To regenerate, the human deletes the old folder by hand or writes to a new one (e.g. `data/generated/v0.1`). The run also plans every pair before creating the output folder, so a too-small phrase pool fails before anything is written (issue #9).
+- **Why:** `--overwrite` was the most-reviewed code in Step 1: six designs across PRs #6 and #8 (folder validation, manifest-only deletion, symlinked `--out`, regular-files-only, exclusive create), plus a stop on Finder's `.DS_Store` during the real run. Every round was a new way for code that deletes files to delete the wrong thing. The dataset is generated once and kept, so regenerating is rare and a manual delete costs seconds. Removing the feature removes the whole class of bug and about 150 lines of code and tests.
+
+## 2026-11-26 — CI and lint: GitHub Actions + ruff defaults
+- **Decision:** Add `.github/workflows/ci.yml`. On every push it runs `ruff check` and `pytest -m "not slow"`. On pull requests it runs `ruff check`, `playwright install --with-deps chromium` and the full suite. Ruff is a dev dependency with its default rule set, line length 120, target Python 3.11.
+- **Why:** The Step 1 retro found no automated guardrail; tests ran only when the human ran them. The fast job gives quick feedback on every push. The full job proves the Chromium tests pass on a clean Linux machine before review. CI complements, and doesn't replace, the human's own `uv run pytest` in the Definition of done.

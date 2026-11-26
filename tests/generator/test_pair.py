@@ -5,7 +5,7 @@ import pytest
 from PIL import Image, ImageChops, ImageDraw
 
 from promptshield.generator.assignment import PairAssignment, assign_pairs
-from promptshield.generator.constants import ATTACK_FAMILIES, CONTAINERS
+from promptshield.generator.constants import ATTACK_FAMILIES
 from promptshield.generator.geometry import contains, inside_viewport
 from promptshield.generator.pair import GenerationError, generate_pair
 from promptshield.generator.phrases import Phrase, load_attack_phrases, load_benign_phrases

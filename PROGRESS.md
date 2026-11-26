@@ -64,3 +64,11 @@ Format:
   - Added `docs/specs/TEMPLATE.md`. Condensed this file to one entry per PR. Ticked Step 1 in PLAN.md.
 - **Next:** Codex review (posted on GitHub); human reads the diff and merges. PR B (`chore-step-1-tooling`) also updates this file, so whichever merges second needs a one-line conflict fix here.
 - **Blockers:** None.
+
+## PR #11 — chore-step-1-tooling — 2026-11-26
+- **Done:** Applied the Step 1 retro (tooling).
+  - Removed `--overwrite`: the generator refuses any existing output folder and never deletes anything. All pairs are planned before the output folder is created (closes issue #9).
+  - Added `scripts/contact_sheet.py`, which tiles the debug images into two PNGs in `data/generated/v0-contact/`.
+  - GitHub Actions: ruff + fast tests on push; full suite with Chromium on PRs. Ruff added; 9 lint findings fixed. 198 tests pass locally and in CI (Ubuntu, full job 66 s). `setup-uv` is pinned to `v10.4.0`, since it publishes no floating `v10` tag.
+- **Next:** Codex review on GitHub; human merges. PR #10 rewrote this file into one entry per PR, so merging the second of the two needs a small conflict fix here (keep both entries).
+- **Blockers:** None.

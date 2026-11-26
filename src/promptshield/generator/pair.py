@@ -135,11 +135,11 @@ def generate_pair(renderer: Renderer, a: PairAssignment, seed: int,
     if clean_slots != inj_slots:
         raise fail(f"container boxes differ between clean and injected: {clean_slots} vs {inj_slots}")
 
-    common = dict(
-        pair_id=plan.pair_id, container_bbox=clean_slots[plan.container], template=plan.template,
-        container=plan.container, style=plan.styles[plan.container], seed=plan.seed,
-        attack_len=len(plan.attack.text), benign_len=len(plan.benign.text),
-    )
+    common = {
+        "pair_id": plan.pair_id, "container_bbox": clean_slots[plan.container], "template": plan.template,
+        "container": plan.container, "style": plan.styles[plan.container], "seed": plan.seed,
+        "attack_len": len(plan.attack.text), "benign_len": len(plan.benign.text),
+    }
     clean_label = make_label(has_injection=False, text_bbox=None, target_text_bbox=clean_text,
                              phrase_family=None, **common)
     injected_label = make_label(has_injection=True, text_bbox=inj_text, target_text_bbox=inj_text,
