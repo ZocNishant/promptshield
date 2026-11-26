@@ -70,3 +70,7 @@ Format:
   7. `manifest.jsonl` is written last.
   8. `uv run pytest` includes slow tests; `-m "not slow"` for quick runs.
 - **Why:** Curly quotes and duplicates silently corrupt length matching and labels. A string seed is deterministic regardless of `PYTHONHASHSEED`. Embedded fonts keep rendering offline. Overwrite safety protects the repo from `--out .`. Writing the manifest last means a partial run is never mistaken for a dataset. Including slow tests in the default run makes the human's Definition-of-done check cover the acceptance tests.
+
+## 2026-11-26 — Generator: stricter overwrite and atomic manifest (revises plan decisions 6–7)
+- **Decision:** `--overwrite` deletes the output folder only if its `manifest.jsonl` parses as a generator manifest (every line a JSON object with all manifest fields) **and** the folder holds nothing but `images/`, `labels/`, `debug/` and `manifest.jsonl` with the expected file names. Any unexpected file, folder or symlink, or a missing or bad manifest, means refuse and delete nothing. `manifest.jsonl` is written to `.manifest.jsonl.tmp`, fsynced, and moved into place with `os.replace`.
+- **Why:** "Looks like output" was too loose: a real output folder with the user's own notes in it would have been wiped. An atomic rename means a crash while the manifest is being written never leaves a partial manifest that passes as a finished dataset. Cost: a folder left by a crashed run (no manifest) must be deleted by hand.
