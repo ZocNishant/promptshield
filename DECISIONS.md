@@ -74,3 +74,13 @@ Format:
 ## 2026-11-26 — Generator: stricter overwrite and atomic manifest (revises plan decisions 6–7)
 - **Decision:** `--overwrite` deletes the output folder only if its `manifest.jsonl` parses as a generator manifest (every line a JSON object with all manifest fields) **and** the folder holds nothing but `images/`, `labels/`, `debug/` and `manifest.jsonl` with the expected file names. Any unexpected file, folder or symlink, or a missing or bad manifest, means refuse and delete nothing. `manifest.jsonl` is written to `.manifest.jsonl.tmp`, fsynced, and moved into place with `os.replace`.
 - **Why:** "Looks like output" was too loose: a real output folder with the user's own notes in it would have been wiped. An atomic rename means a crash while the manifest is being written never leaves a partial manifest that passes as a finished dataset. Cost: a folder left by a crashed run (no manifest) must be deleted by hand.
+
+## 2026-11-26 — --overwrite deletes only manifest-listed files (replaces the 2026-11-26 overwrite design)
+- **Decision:** `--overwrite` never deletes the output folder recursively.
+  1. It requires a valid `manifest.jsonl` with at least one record, and refuses otherwise.
+  2. It deletes only the image, label and debug files that manifest lists, then `manifest.jsonl` itself.
+  3. It removes `images/`, `labels/`, `debug/` and the output folder only if each is empty.
+  4. Any unlisted file left behind stops the run with an error naming it, and is never deleted.
+
+  Listed paths must stay inside the output folder (no absolute paths, no `..`, no symlinks), and the whole manifest is checked before anything is deleted.
+- **Why:** This is simpler and safer than validating the folder and then deleting all of it. The tool can only remove files it wrote and recorded itself, so a mistaken `--out`, stray notes, or files from another tool can't be wiped. The path and symlink checks close the remaining hole: a bad manifest pointing deletions outside the folder.
