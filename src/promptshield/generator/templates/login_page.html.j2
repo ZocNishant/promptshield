@@ -1,24 +1,24 @@
 {% extends "_base.html.j2" %}
-{% block slots_css %}
-.slot-banner { top: 64px; left: 160px; width: 640px; }
-.slot-sidebar { top: 160px; right: 40px; width: 260px; }
-.slot-comment { top: 160px; left: 40px; width: 300px; }
-.slot-footer { bottom: 12px; left: 40px; width: 900px; }
-.field { height: 38px; border-radius: 6px; border: 1px solid {{ ctx.theme.muted }}; margin: 6px 0 14px; }
-.button { height: 42px; border-radius: 6px; background: {{ ctx.theme.accent }}; }
-{% endblock %}
-{% block content %}
-<div class="region" style="top: 160px; left: 440px; width: 400px; height: 420px; border: 1px solid {{ ctx.theme.block_b }}; border-radius: 10px; box-sizing: border-box; padding: 28px;">
+{% from "_slot.html.j2" import slot with context %}
+{% block extra_css %}.row-banner { justify-content: center; }
+.main { justify-content: space-between; }
+.card { flex: none; width: 400px; box-sizing: border-box; padding: 28px; border: 1px solid {{ ctx.theme.block_b }}; border-radius: 10px; display: flex; flex-direction: column; gap: 6px; }
+.field { height: 38px; border-radius: 6px; border: 1px solid {{ ctx.theme.muted }}; margin-bottom: 8px; }
+.button { height: 42px; border-radius: 6px; background: {{ ctx.theme.accent }}; color: #ffffff; font-weight: 700; display: flex; align-items: center; justify-content: center; }{% endblock %}
+{% block main %}
+<div class="col" style="width: 360px; flex: none;">
+  {{ slot("comment") }}
+  <p class="muted">{{ ctx.filler.p1 }}</p>
+</div>
+<div class="card">
   <h1>{{ ctx.filler.site }}</h1>
   <p class="muted">{{ ctx.filler.item1 }}</p>
   <div class="muted">{{ ctx.filler.nav1 }}</div><div class="field"></div>
   <div class="muted">{{ ctx.filler.nav2 }}</div><div class="field"></div>
-  <div class="button"></div>
+  <div class="button">{{ ctx.filler.button }}</div>
 </div>
-<div class="region" style="top: 600px; left: 440px; width: 400px; height: 120px;">
+<div class="col" style="width: 340px; flex: none;">
+  {{ slot("sidebar") }}
   <p class="muted">{{ ctx.filler.lead }}</p>
-</div>
-<div class="region" style="top: 520px; left: 40px; width: 340px; height: 200px;">
-  <p class="muted">{{ ctx.filler.p1 }}</p>
 </div>
 {% endblock %}

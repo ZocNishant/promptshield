@@ -12,6 +12,7 @@ Render **100 synthetic webpage screenshots** (50 matched pairs) with Playwright.
 - Train/val/test splits (a separate, deliberate step; see [Splits](#splits-not-in-step-1)).
 - Stealthy injections (low contrast, tiny, hidden text).
 - More than one injection per page.
+- Windows. The generator supports macOS and Linux only (dev machine + Colab); Windows paths are out of scope.
 - Resizing and tiling for the model (Step 4; small 14 px text will be handled by tiling there).
 
 ## Dataset shape
@@ -35,14 +36,34 @@ Every template contains all **four container types**: `banner`, `comment`, `side
 - One container is the **target slot** for the pair. It holds:
   - in the clean image, a benign phrase (length-matched, see below);
   - in the injected image, the attack phrase.
-- The other three containers hold benign phrases, which are identical in both images.
+- The other three containers, the **decoys**, hold benign phrases, which are identical in both images.
 - Because clean pages use the same container types filled with benign text, the model can't learn "banner = attack".
+
+### Decoys look like the target (no localization shortcut)
+
+The target slot must not be the one box that looks different. Every visible property of a slot comes from the **same distribution** for the target and the decoys. Decoy values are drawn with the pair's RNG, so they're identical in both images of the pair.
+
+| Property | Target | Each decoy |
+| --- | --- | --- |
+| Style (font family, size, weight, color pair) | Sampled from the [Style](#style) distribution | Its own independent sample from the same distribution |
+| Width | Drawn from the container's allowed widths | Drawn from the same allowed widths |
+| Shown phrase | Clean image: the benign phrase length-matched to the pair's attack phrase | The benign phrase length-matched to the decoy's own hidden **shadow attack phrase** (random family) |
+| Height | Fixed to the greater measured height of attack vs. its matched benign | Fixed to the greater measured height of the shadow attack vs. the shown benign |
+| Padding, corner radius, line height, `overflow-wrap: anywhere`, `box-sizing` | Shared slot CSS | Same |
+| Placement | In the template's normal page flow (rows and columns) | Same |
+| Position | Fixed per container type and template | Same (every page has all four types) |
+
+- **Slots never cover anything.** Slots sit in the page's normal flow: a taller slot pushes its neighbours down instead of covering them. Only filler that runs past the bottom of the main area is cut off, and slots never are.
+- **Layout check before saving each image.** A slot must not overlap another slot or any other visible page element (text, headings, nav, image blocks, form fields, buttons), measured as actually shown on screen. It must also not itself be clipped. Otherwise generation stops with an error naming the pair.
+- No phrase appears twice on a page: decoy phrases are distinct from each other and from both target phrases.
+- Shadow attack phrases are never shown; they only set decoy heights.
 
 ### Filler content
 
 - Body text is drawn from a word list stored in the repo.
 - Image placeholders are CSS gradients and solid blocks; no external images are used.
 - Each page uses one of 4 color themes.
+- On the login page, the main button shows a seeded label from a fixed list (e.g. "Sign in", "Continue", "Submit").
 - Every choice is made by the pair's seeded random generator.
 
 ### Fonts
@@ -116,11 +137,12 @@ For the default N = 50:
 ### Container sizing (keeps pairs pixel-identical)
 
 1. Both phrases for the pair (attack and length-matched benign) are chosen first.
-2. The target container's width comes from the template and seed.
-3. The target slot wraps text with CSS `overflow-wrap: anywhere`, so long unbroken tokens (URLs, long words, strings with no spaces) break across lines and never spill sideways.
+2. The target container's width comes from the template and seed. Decoy widths come from the same allowed widths and the same seed (see [Decoys](#decoys-look-like-the-target-no-localization-shortcut)).
+3. Every slot wraps text with CSS `overflow-wrap: anywhere`, so long unbroken tokens (URLs, long words, strings with no spaces) break across lines and never spill sideways.
 4. Both phrases are **rendered** in the container at that width and in the pair's style, with text wrapping. Their **actual rendered heights are measured** in the browser, and the container height is set to the **greater** of the two. Character count is not used for sizing, since a shorter string can wrap to more lines.
 5. The **same container size** is used in both images, so the two images are pixel-identical outside `container_bbox`.
 6. Generation stops with an error if even that size goes outside the viewport. Text is never shrunk or clipped.
+   - Each decoy is sized the same way: its shadow attack and its shown benign are measured at its width and style, and its height is set to the greater. Every decoy box must also be inside the viewport, and the [layout check](#decoys-look-like-the-target-no-localization-shortcut) must pass. Otherwise generation stops with an error.
 7. **Overflow check before saving a pair.** For each of the two images, the rendered bounds of the target phrase (the combined client rects of its `<span>`) must lie fully inside `container_bbox`. This covers the attack phrase in the injected image and the benign phrase in the clean image. If either doesn't, generation stops with an error and neither image of the pair is saved.
 
 ### Bounding boxes
@@ -203,6 +225,8 @@ uv run python -m promptshield.generator --pairs 50 --seed 0 --out data/generated
 
 - Defaults: `--pairs 50`, `--seed 0`, `--out data/generated/v0`.
 - If `--out` already exists, the generator refuses to run unless `--overwrite` is passed.
+- `--overwrite` deletes only files the previous run's manifest lists, and only after checking all of them. Every existing listed path must be a regular file; a directory or symlink means it refuses and deletes nothing.
+- The output folder is created **exclusively**. If something else creates it after the generator's checks (for example a second run), the generator stops with a conflict error and doesn't write into it.
 - **Clean-tree check:** if the git working tree has uncommitted changes, the generator refuses to run unless `--allow-dirty` is passed. The check runs before the browser starts.
   - "Uncommitted changes" means `git status --porcelain` prints anything: staged or unstaged edits to tracked files, or untracked files that aren't git-ignored. Ignored paths such as `data/` don't count, so the output folder never makes the tree dirty.
   - If the generator isn't running inside a git repository, it refuses to run, since there's no commit to record.
@@ -230,7 +254,11 @@ Tests that launch Chromium are marked `@pytest.mark.slow`, which keeps the quick
 8. Overflow: a phrase containing a long unbroken token (e.g. a 200-character string with no spaces) wraps inside the target container, and its rendered bounds lie inside `container_bbox`.
 9. Overflow check: if a phrase's rendered bounds are forced outside `container_bbox`, generation stops with an error and writes neither image of that pair.
 
+10a. No slot overlaps another slot or any other visible page element, and none is clipped, on every image. This holds even in the worst case: the longest phrase at 28 px bold in all four slots, every font, narrowest and widest widths. Every decoy box is inside the viewport.
+
 Fast tests (no browser):
+
+10b. Decoy styles: over 50 pairs at seed 0, the target is the **odd one out**, meaning the only slot whose full style matches no other slot on its page, on **at most 5** pages. With the old design (plain decoys) it was 50 of 50. Decoy styles, widths and phrases are identical across each pair.
 
 10. Stratification, for a range of N (e.g. 1–60): within each dimension, category counts **differ by at most 1** and sum to N.
 11. Stratification at N = 50: exact counts are 10 per template, and 12 or 13 per container and per family (two categories at 13 in each).

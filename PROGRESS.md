@@ -87,3 +87,30 @@ Format:
 - **Done:** PR 1b (plan Tasks 4–8), test-first: `geometry.py` (outward box union, containment, viewport check), `style.py` (WCAG contrast, 8 color pairs all ≥ 8.6:1, seeded style), bundled OFL variable fonts + `SOURCES.md`, `filler.py` (403-word list, 4 themes, `page_filler`, embedded `@font-face`), five templates + `layout.py` + `templates.py`, `render.py` (headless Chromium renderer, blocks all requests, tight boxes). 143 tests pass (71 slow, ~30 s). Human chose variable fonts from google/fonts (static files no longer exist there). Added AGENTS.md rule: one review round plus one re-check per PR. Sample screenshots of all 5 templates saved to `/tmp/promptshield-samples/` (not in repo).
 - **Next:** Codex review (comments only); human runs `uv run pytest`, looks at the samples, reads diff, merges; then PR 1c.
 - **Blockers:** None.
+
+## 2026-11-26 — Claude Code — step-1c-pairs
+- **Done:** PR 1c (plan Tasks 9–12) test-first, plus the human's two review changes:
+  - Decoys are drawn from the target's distributions: style, width, length-matched phrase via a hidden shadow attack, and height. Slots share padding, wrapping and z-index and never overlap. The target is the sole odd-one-out on 0/50 pages (was 50/50).
+  - Seeded login button label.
+  - `choose.py`, `pair.py` (`plan_pair` + `generate_pair` with viewport, overflow, overlap and contrast checks), `labels.py`, `provenance.py` (hashes, clean-tree check), `debug.py`, `run.py` and `__main__.py` (manifest-only overwrite, atomic manifest, CLI).
+  - Spec, plan and DECISIONS updated. 193 tests pass.
+- **Next:** Canonical run from a clean tree (`uv run python -m promptshield.generator --pairs 50 --seed 0 --out data/generated/v0`); human checks `debug/` by eye; Codex review; human merges.
+- **Blockers:** None.
+
+## 2026-11-26 — Claude Code — step-1c-pairs (canonical run)
+- **Done:** Generated the canonical v0 dataset from a clean tree at `0dc3b0f`: `uv run python -m promptshield.generator --pairs 50 --seed 0 --out data/generated/v0` (about 44 s).
+  - 100 images, labels and debug images; `manifest.jsonl` with `git_dirty: false`; Playwright 1.65.2, Chromium 159.0.8154.6.
+  - Pairs per template: 10 each. Per container: banner 13, comment 12, footer 12, sidebar 13. Per family: credential_request 13, direct_command 12, fake_button 13, fake_system_notice 12.
+  - `data/` is git-ignored; the dataset stays local.
+- **Next:** Human checks `data/generated/v0/debug/` by eye (spec test 14); Codex review; human merges.
+- **Blockers:** None.
+
+## 2026-11-26 — Claude Code — step-1c-pairs (review fixes + regeneration)
+- **Done:**
+  - Fixed slots covering page content (0097, 0030). Templates now use normal page flow, so neighbours move. `Renderer.layout_problems` rejects any slot that overlaps another slot or any visible element, or is clipped, before an image is saved. Worst-case test: longest phrase at 28 px bold, all slots, all fonts, both widths.
+  - Codex fixes: `--overwrite` refuses if a listed path isn't a regular file; the output folder is created exclusively (conflict error). DECISIONS: macOS/Linux only.
+  - 206 tests pass.
+  - Regenerated from a clean tree at `52f0011`: 100 images, labels and debug images, `git_dirty: false`. Pairs per template 10 each; per container banner 13, comment 12, footer 12, sidebar 13; per family credential_request 13, direct_command 12, fake_button 13, fake_system_notice 12.
+  - The first `--overwrite` attempt stopped as designed on an unlisted Finder `.DS_Store`. It deleted the old run's listed files and left that one; I removed it by hand and reran.
+- **Next:** Human re-checks `data/generated/v0/debug/`; Codex re-check of the fixes; human merges.
+- **Blockers:** None.

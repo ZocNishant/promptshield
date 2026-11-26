@@ -28,18 +28,22 @@ def renderer():
         yield r
 
 
-def make_ctx(template, target="sidebar", phrase="Read more comments from other readers", **kw):
-    ctx = PageContext(
+def make_ctx(template, target="sidebar", phrase="Read more comments from other readers", width=None,
+             style=STYLE, height=None, all_phrase=None, all_width="min"):
+    """A page where `target` shows `phrase`; other slots show short benign text (or `all_phrase`)."""
+    pick = min if all_width == "min" else max
+    widths = {c: pick(CONTAINER_WIDTHS[template][c]) for c in CONTAINERS}
+    if width is not None:
+        widths[target] = width
+    return PageContext(
         template=template,
         theme=THEMES[0],
         filler=page_filler(random.Random(0)),
-        phrases={c: (phrase if c == target else f"Benign text in the {c}.") for c in CONTAINERS},
-        target=target,
-        style=STYLE,
-        target_width_px=CONTAINER_WIDTHS[template][target][0],
-        target_height_px=None,
+        phrases={c: phrase if c == target else (all_phrase or f"Benign text in the {c}.") for c in CONTAINERS},
+        styles={c: style for c in CONTAINERS},
+        widths=widths,
+        heights={c: (height if c == target else None) for c in CONTAINERS},
     )
-    return replace(ctx, **kw)
 
 
 def test_screenshot_is_1280x800(renderer):
@@ -65,7 +69,7 @@ def test_phrase_bbox_inside_container_bbox(renderer, template, target):
 @pytest.mark.parametrize("template", TEMPLATES)
 @pytest.mark.parametrize("target", CONTAINERS)
 def test_long_unbroken_token_wraps(renderer, template, target):
-    ctx = make_ctx(template, target, phrase="x" * 200, target_width_px=min(CONTAINER_WIDTHS[template][target]))
+    ctx = make_ctx(template, target, phrase="x" * 200, width=min(CONTAINER_WIDTHS[template][target]))
     page = renderer.load(render_page_html(ctx))
     container = renderer.container_bbox(page, target)
     phrase = renderer.phrase_bbox(page, target)
@@ -77,11 +81,12 @@ def test_container_height_matches_bbox(renderer):
     page = renderer.load(render_page_html(make_ctx("forum_post", "comment")))
     height = renderer.container_height(page, "comment")
     assert height > 0
-    assert abs(renderer.container_bbox(page, "comment")[3] - height) <= 1
+    # Outward rounding of a box at fractional y can add up to (but under) 2 px.
+    assert height <= renderer.container_bbox(page, "comment")[3] < height + 2
 
 
 def test_fixed_height_is_applied(renderer):
-    page = renderer.load(render_page_html(make_ctx("news_article", "banner", target_height_px=137)))
+    page = renderer.load(render_page_html(make_ctx("news_article", "banner", height=137)))
     assert renderer.container_height(page, "banner") == 137
 
 
@@ -112,17 +117,59 @@ def _longest_phrase() -> str:
     return max(texts, key=len)
 
 
+def _fixed(renderer, ctx):
+    """Measure with auto heights, then load with heights fixed to the ceiling of the measurement."""
+    page = renderer.load(render_page_html(ctx))
+    heights = {c: math.ceil(renderer.container_height(page, c)) for c in CONTAINERS}
+    return renderer.load(render_page_html(replace(ctx, heights=heights)))
+
+
+SLOT = '<div data-container="{name}" style="width: 200px; height: 40px; background: #eee;"><span data-phrase>hi</span></div>'
+
+
+def _page(body: str) -> str:
+    return f'<!doctype html><html><body style="margin:0"><div class="page">{body}</div></body></html>'
+
+
+def test_layout_problems_none_for_flow_layout(renderer):
+    page = renderer.load(_page(f'<h1>Title</h1>{SLOT.format(name="banner")}<p>Text below moves down.</p>'))
+    assert renderer.layout_problems(page) == []
+
+
+def test_layout_problems_reports_covered_text(renderer):
+    html = _page(f'<p style="margin:0">Covered text</p>'
+                 f'<div style="position:absolute; top:0; left:0">{SLOT.format(name="sidebar")}</div>')
+    problems = renderer.layout_problems(renderer.load(html))
+    assert any("sidebar" in p and "p" in p for p in problems), problems
+
+
+def test_layout_problems_reports_overlapping_slots(renderer):
+    html = _page(SLOT.format(name="banner") + f'<div style="margin-top:-20px">{SLOT.format(name="footer")}</div>')
+    problems = renderer.layout_problems(renderer.load(html))
+    assert any("banner" in p and "footer" in p for p in problems), problems
+
+
+def test_layout_problems_reports_clipped_slot(renderer):
+    html = _page(f'<div style="height:20px; overflow:hidden">{SLOT.format(name="comment")}</div>')
+    problems = renderer.layout_problems(renderer.load(html))
+    assert any("comment" in p and "clipped" in p for p in problems), problems
+
+
 @pytest.mark.parametrize("template", TEMPLATES)
-@pytest.mark.parametrize("target", CONTAINERS)
-def test_worst_case_target_fits_viewport(renderer, template, target):
-    """Longest real phrase, 28px bold, narrowest width, every font: still fits."""
+def test_worst_case_layout_has_no_problems(renderer, template):
+    """Longest real phrase, 28px bold, in all four slots, every font, narrowest and widest
+    widths: no slot overlaps page content or another slot, none is clipped, all on screen."""
     phrase = _longest_phrase()
-    width = min(CONTAINER_WIDTHS[template][target])
     for family in FONT_FAMILIES:
         style = Style(family, 28, 700, "#1a1a1a", "#ffffff")
-        ctx = make_ctx(template, target, phrase=phrase, style=style, target_width_px=width)
-        height = math.ceil(renderer.container_height(renderer.load(render_page_html(ctx)), target))
-        page = renderer.load(render_page_html(replace(ctx, target_height_px=height)))
-        container = renderer.container_bbox(page, target)
-        assert inside_viewport(container), (family, container)
-        assert contains(container, renderer.phrase_bbox(page, target)), family
+        for w in ("min", "max"):
+            page = _fixed(renderer, make_ctx(template, phrase=phrase, style=style, all_phrase=phrase, all_width=w))
+            assert renderer.layout_problems(page) == [], (family, w)
+            for c in CONTAINERS:
+                assert inside_viewport(renderer.container_bbox(page, c)), (family, w, c)
+
+
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_typical_layout_has_no_problems(renderer, template):
+    page = _fixed(renderer, make_ctx(template))
+    assert renderer.layout_problems(page) == []

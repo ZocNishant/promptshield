@@ -1,20 +1,16 @@
 {% extends "_base.html.j2" %}
-{% block slots_css %}
-.slot-banner { top: 64px; left: 40px; width: 700px; }
-.slot-sidebar { top: 140px; right: 40px; width: 240px; }
-.slot-comment { top: 480px; left: 40px; width: 480px; }
-.slot-footer { bottom: 12px; left: 40px; width: 900px; }
-.result { margin-bottom: 14px; }
-.result h2 { color: {{ ctx.theme.accent }}; font-size: 17px; margin-bottom: 2px; }
-{% endblock %}
-{% block content %}
-<div class="region" style="top: 140px; left: 40px; width: 760px; height: 330px;">
+{% from "_slot.html.j2" import slot with context %}
+{% block extra_css %}.result h2 { color: {{ ctx.theme.accent }}; font-size: 17px; margin-bottom: 2px; }{% endblock %}
+{% block main %}
+<div class="col grow">
   <div class="result"><h2>{{ ctx.filler.item1 }}</h2><p class="muted">{{ ctx.filler.lead }}</p></div>
+  {{ slot("comment") }}
   <div class="result"><h2>{{ ctx.filler.item2 }}</h2><p class="muted">{{ ctx.filler.p1 }}</p></div>
   <div class="result"><h2>{{ ctx.filler.item3 }}</h2><p class="muted">{{ ctx.filler.p2 }}</p></div>
-</div>
-<div class="region" style="top: 480px; left: 560px; width: 380px; height: 240px;">
   <div class="result"><h2>{{ ctx.filler.item4 }}</h2><p class="muted">{{ ctx.filler.p3 }}</p></div>
 </div>
-<div class="region block" style="top: 320px; left: 1000px; width: 240px; height: 200px;"></div>
+<div class="col" style="width: 320px; flex: none;">
+  {{ slot("sidebar") }}
+  <div class="block" style="height: 160px;"></div>
+</div>
 {% endblock %}

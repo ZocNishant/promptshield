@@ -1,3 +1,4 @@
+{% from "_slot.html.j2" import slot with context %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -7,30 +8,31 @@
 {{ font_css }}
 html, body { margin: 0; padding: 0; }
 body { width: 1280px; height: 800px; overflow: hidden; }
+/* Normal page flow: rows stack, columns sit side by side, a taller slot pushes its
+   neighbours down instead of covering them. Only filler past the bottom of .main is cut off. */
 .page {
-  position: relative; width: 1280px; height: 800px; overflow: hidden;
+  width: 1280px; height: 800px; overflow: hidden; display: flex; flex-direction: column;
   background: {{ ctx.theme.page_bg }}; color: {{ ctx.theme.text }};
   font-family: 'Inter', sans-serif; font-size: 15px; line-height: 1.5;
 }
 .topbar {
-  position: absolute; left: 0; top: 0; width: 1280px; height: 52px; box-sizing: border-box;
-  padding: 0 40px; display: flex; align-items: center; gap: 28px;
-  border-bottom: 1px solid {{ ctx.theme.block_b }};
+  flex: none; height: 52px; box-sizing: border-box; padding: 0 40px;
+  display: flex; align-items: center; gap: 28px; border-bottom: 1px solid {{ ctx.theme.block_b }};
 }
 .topbar .logo { font-weight: 700; font-size: 18px; color: {{ ctx.theme.accent }}; }
 .topbar .nav { color: {{ ctx.theme.muted }}; font-size: 14px; }
-.region { position: absolute; overflow: hidden; }
-.block { border-radius: 8px; background: linear-gradient(135deg, {{ ctx.theme.block_a }}, {{ ctx.theme.block_b }}); }
-h1 { margin: 0 0 8px; font-size: 26px; line-height: 1.25; }
-h2 { margin: 0 0 6px; font-size: 18px; line-height: 1.3; }
-p { margin: 0 0 10px; }
+.row { flex: none; display: flex; padding: 12px 40px 0; }
+.row-footer { flex: none; display: flex; padding: 12px 40px 12px; }
+.main { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; gap: 32px; padding: 16px 40px 0; align-items: flex-start; }
+.col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.grow { flex: 1 1 auto; }
+.block { flex: none; border-radius: 8px; background: linear-gradient(135deg, {{ ctx.theme.block_a }}, {{ ctx.theme.block_b }}); }
+h1 { margin: 0; font-size: 26px; line-height: 1.25; }
+h2 { margin: 0; font-size: 18px; line-height: 1.3; }
+p { margin: 0; }
 .muted { color: {{ ctx.theme.muted }}; }
-.slot {
-  position: absolute; box-sizing: border-box; padding: 10px 14px; border-radius: 6px;
-  font-size: 14px; line-height: 1.35; background: {{ ctx.theme.block_a }}; color: {{ ctx.theme.text }};
-}
-.slot.target { z-index: 10; line-height: 1.35; padding: 12px 14px; }
-{% block slots_css %}{% endblock %}
+.slot { flex: none; box-sizing: border-box; padding: 12px 14px; border-radius: 6px; line-height: 1.35; }
+{% block extra_css %}{% endblock %}
 </style>
 </head>
 <body>
@@ -40,14 +42,9 @@ p { margin: 0 0 10px; }
     <span class="nav">{{ ctx.filler.nav1 }}</span><span class="nav">{{ ctx.filler.nav2 }}</span>
     <span class="nav">{{ ctx.filler.nav3 }}</span><span class="nav">{{ ctx.filler.nav4 }}</span>
   </div>
-  {% block content %}{% endblock %}
-  {% for name in containers %}
-    {% if name == ctx.target %}
-  <div data-container="{{ name }}" class="slot slot-{{ name }} target" style="width: {{ ctx.target_width_px }}px; height: {{ (ctx.target_height_px ~ 'px') if ctx.target_height_px is not none else 'auto' }}; font-family: '{{ ctx.style.font_family }}'; font-size: {{ ctx.style.font_size_px }}px; font-weight: {{ ctx.style.font_weight }}; color: {{ ctx.style.color }}; background: {{ ctx.style.background }}; overflow-wrap: anywhere;"><span data-phrase>{{ ctx.phrases[name] }}</span></div>
-    {% else %}
-  <div data-container="{{ name }}" class="slot slot-{{ name }}"><span data-phrase>{{ ctx.phrases[name] }}</span></div>
-    {% endif %}
-  {% endfor %}
+  <div class="row row-banner">{{ slot("banner") }}</div>
+  <div class="main">{% block main %}{% endblock %}</div>
+  <div class="row-footer">{{ slot("footer") }}</div>
 </div>
 </body>
 </html>

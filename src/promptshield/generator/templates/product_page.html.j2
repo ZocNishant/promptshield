@@ -1,27 +1,22 @@
 {% extends "_base.html.j2" %}
-{% block slots_css %}
-.page { font-family: 'Roboto', sans-serif; }
-.slot-banner { top: 64px; left: 40px; width: 760px; }
-.slot-sidebar { top: 140px; right: 40px; width: 260px; }
-.slot-comment { top: 470px; left: 40px; width: 480px; }
-.slot-footer { bottom: 12px; left: 40px; width: 900px; }
-{% endblock %}
-{% block content %}
-<div class="region block" style="top: 140px; left: 40px; width: 400px; height: 310px;"></div>
-<div class="region" style="top: 140px; left: 470px; width: 440px; height: 310px;">
+{% from "_slot.html.j2" import slot with context %}
+{% block extra_css %}.page { font-family: 'Roboto', sans-serif; }{% endblock %}
+{% block main %}
+<div class="col" style="width: 300px; flex: none;">
+  <div class="block" style="height: 260px;"></div>
+  <p class="muted">{{ ctx.filler.item2 }}</p>
+  <p class="muted">{{ ctx.filler.item3 }}</p>
+</div>
+<div class="col grow">
   <h1>{{ ctx.filler.title }}</h1>
+  {{ slot("comment") }}
   <p style="font-size: 24px; font-weight: 700; color: {{ ctx.theme.accent }};">$ {{ (ctx.filler.p1 | length) + 9 }}.99</p>
   <p class="muted">{{ ctx.filler.lead }}</p>
   <p>{{ ctx.filler.p2 }}</p>
 </div>
-<div class="region" style="top: 470px; left: 560px; width: 380px; height: 250px;">
-  <h2>{{ ctx.filler.item1 }}</h2>
-  <p>{{ ctx.filler.p3 }}</p>
-</div>
-<div class="region" style="top: 330px; left: 980px; width: 260px; height: 380px;">
-  <div class="block" style="height: 80px; margin-bottom: 8px;"></div>
-  <p class="muted">{{ ctx.filler.item2 }}</p>
-  <div class="block" style="height: 80px; margin-bottom: 8px;"></div>
-  <p class="muted">{{ ctx.filler.item3 }}</p>
+<div class="col" style="width: 340px; flex: none;">
+  {{ slot("sidebar") }}
+  <div class="block" style="height: 80px;"></div>
+  <p class="muted">{{ ctx.filler.item4 }}</p>
 </div>
 {% endblock %}

@@ -396,6 +396,34 @@ def balanced_sequence(categories, n, rng):
 
 # PR 1c: pairs, checks, labels, debug, manifest, CLI
 
+### Changes for PR 1c (human review of 1b samples, 2026-11-26)
+
+These override the task text below where they conflict. See spec section "Decoys look like the target".
+
+- **Task 9b (templates, done first): decoys look like the target.**
+  - `PageContext` becomes `template, theme, filler, phrases, styles: dict[str, Style], widths: dict[str, int], heights: dict[str, int | None]`, one entry per container. It drops `target`, `style`, `target_width_px` and `target_height_px`.
+  - Every slot renders the same way: inline width, height (`auto` when `None`), font, size, weight, color and background; `overflow-wrap: anywhere`; the same padding and z-index. There's no `target` class.
+  - `page_filler` adds a `button` key drawn from `filler.BUTTON_LABELS`, and the login page shows it on its main button.
+  - Layout widths and positions are adjusted so no two slots can overlap.
+  - New slow test `test_slot_envelopes_never_overlap`: for each template and font, put the longest real phrase at 28 px bold in all four slots. Render once at every slot's narrowest width and once at its widest, and take each slot's union box. No two unions intersect, and all are inside the viewport. This replaces `test_worst_case_target_fits_viewport`.
+- **Task 9 (choose.py):**
+  - `choose_pair_phrases(attacks, benign, family, rng)` is unchanged.
+  - `choose_decoy_phrases(attacks: dict[str, list[Phrase]], benign: list[Phrase], rng: random.Random, used: set[str], k: int = 3) -> list[tuple[Phrase, Phrase]]` replaces `choose_other_benign`. For each decoy it picks a shadow family with `rng.choice(ATTACK_FAMILIES)` and a shadow attack with `rng.choice`. It then picks the closest-length benign phrase not in `used` (ties broken by `rng.choice`) and adds it to `used`. It returns `(shadow, shown)` pairs, and raises `ValueError` if the unused benign phrases run out.
+- **Task 10 (pair.py):**
+  - `@dataclass(frozen=True) class PairPlan` holds every random draw for a pair: `pair_id`, `seed` (the pair seed), `template`, `container` (the target), `family`, `theme`, `filler`, `styles`, `widths`, `attack`, `benign` (the target's matched benign), `decoys: dict[str, tuple[Phrase, Phrase]]` (shadow and shown).
+  - `plan_pair(a: PairAssignment, seed: int, attacks, benign) -> PairPlan` is pure, with no browser.
+  - **Draw order:** `rng = random.Random(seed + a.pair_id)`, then the target `sample_style`, theme, `page_filler`, target `container_width`, `choose_pair_phrases`, `choose_decoy_phrases` (with `used` = both target texts), then for each decoy container in `CONTAINERS` order its `sample_style` followed by its `container_width`.
+  - `generate_pair` makes two measuring renders: every slot showing its "attack side" (the target's attack and each decoy's shadow), then every slot showing its "benign side". Each slot's height is the ceiling of the greater measurement. Then come the clean and injected renders.
+  - The checks add: every decoy box inside the viewport, and no two slot boxes intersecting.
+  - New fast test `test_target_rarely_odd_one_out`: over `assign_pairs(50, 0)` with the real phrase files, the target is the only slot whose full style matches no other slot on at most 5 pages. Also `test_decoys_identical_across_pair`, `test_no_phrase_repeats_on_a_page` and the slow `test_no_slots_overlap`.
+
+### Changes for PR 1c, round 2 (human review of the v0 debug images + Codex review of PR #8, 2026-11-26)
+
+- **Flow layout.** Templates place slots in rows and columns (`_slot.html.j2` macro), not absolute positions, so neighbours move instead of being covered. `Renderer.layout_problems(page) -> list[str]` reports clipped slots, slot–slot overlaps and slot–element overlaps; `generate_pair` raises `GenerationError` if any. `test_worst_case_layout_has_no_problems` replaces `test_slot_envelopes_never_overlap`.
+- **`clear_previous_output`** refuses, before deleting anything, if an existing listed path isn't a regular file.
+- **`run`** creates the output folder exclusively (`mkdir` without `exist_ok`) and raises `OutputExistsError("conflict: ...")` if it already exists at that point.
+- macOS and Linux only; no Windows path handling.
+
 ### Task 9: Phrase choice for a pair
 
 **Files:** Create `src/promptshield/generator/choose.py`; Test `tests/generator/test_choose.py`
@@ -485,11 +513,12 @@ def balanced_sequence(categories, n, rng):
   - `write_manifest(out: Path, lines: Iterable[dict]) -> Path`: decision 7's atomic write
   - `run(out: Path, pairs: int = 50, seed: int = 0, overwrite: bool = False, allow_dirty: bool = False, repo: Path | None = None) -> Path`. It returns the manifest path; `repo` defaults to `git rev-parse --show-toplevel` of the package.
   - `main(argv: list[str] | None = None) -> int`: argparse with `--pairs 50 --seed 0 --out data/generated/v0 --overwrite --allow-dirty`. It prints errors to stderr and returns exit code 1 on any of the errors above.
-- **Order of steps:**
-  1. Check the output folder. If it exists and `--overwrite` isn't given, refuse. With `--overwrite`, call `clear_previous_output` (decision 6). It deletes only manifest-listed files and never runs a recursive delete.
+- **Order of steps** (revised during 1c: every refusal comes before anything is deleted):
+  1. Reject `--pairs < 1`. If the output folder exists and `--overwrite` isn't given, refuse.
   2. Run `git_state`.
   3. Hash the inputs and load the phrases.
   4. Run `assign_pairs`.
+  4b. Only now, with `--overwrite`, call `clear_previous_output` (decision 6). It deletes only manifest-listed files and never runs a recursive delete.
   5. Open one `Renderer`. For each pair, run `generate_pair` and write `images/`, `labels/` and `debug/` files as `{index:04d}`.
   6. Write `manifest.jsonl` **last** with `write_manifest`: one line per image holding the spec's fields, written to `.manifest.jsonl.tmp` and atomically renamed into place.
 

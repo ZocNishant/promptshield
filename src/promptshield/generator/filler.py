@@ -41,8 +41,14 @@ FILLER_KEYS: dict[str, int] = {
 }
 
 
+# Labels for the login page's main button.
+BUTTON_LABELS: tuple[str, ...] = ("Sign in", "Log in", "Continue", "Submit", "Next")
+
+
 def page_filler(rng: random.Random) -> dict[str, str]:
-    return {key: filler_words(rng, n) for key, n in FILLER_KEYS.items()}
+    filler = {key: filler_words(rng, n) for key, n in FILLER_KEYS.items()}
+    filler["button"] = rng.choice(BUTTON_LABELS)
+    return filler
 
 
 def filler_words(rng: random.Random, n: int) -> str:

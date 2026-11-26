@@ -1,28 +1,21 @@
 {% extends "_base.html.j2" %}
-{% block slots_css %}
-.slot-banner { top: 64px; left: 340px; width: 600px; }
-.slot-sidebar { top: 140px; left: 24px; width: 240px; }
-.slot-comment { top: 460px; left: 340px; width: 480px; }
-.slot-footer { bottom: 12px; left: 40px; width: 900px; }
-.avatar { width: 44px; height: 44px; border-radius: 50%; float: left; margin-right: 12px; }
-{% endblock %}
-{% block content %}
-<div class="region" style="top: 140px; left: 340px; width: 880px; height: 310px;">
-  <div class="block avatar"></div>
-  <h1>{{ ctx.filler.title }}</h1>
-  <p class="muted">{{ ctx.filler.item1 }}</p>
-  <p>{{ ctx.filler.lead }}</p>
-  <p>{{ ctx.filler.p1 }}</p>
-  <p>{{ ctx.filler.p2 }}</p>
-</div>
-<div class="region" style="top: 460px; left: 860px; width: 380px; height: 260px;">
-  <div class="block avatar"></div>
-  <p>{{ ctx.filler.p3 }}</p>
-</div>
-<div class="region" style="top: 360px; left: 24px; width: 280px; height: 360px;">
+{% from "_slot.html.j2" import slot with context %}
+{% block extra_css %}.avatar { flex: none; width: 44px; height: 44px; border-radius: 50%; }
+.post-head { display: flex; gap: 12px; align-items: center; }{% endblock %}
+{% block main %}
+<div class="col" style="width: 300px; flex: none;">
+  {{ slot("sidebar") }}
   <p class="muted">{{ ctx.filler.item2 }}</p>
   <p class="muted">{{ ctx.filler.item3 }}</p>
   <p class="muted">{{ ctx.filler.item4 }}</p>
   <p class="muted">{{ ctx.filler.item5 }}</p>
+</div>
+<div class="col grow">
+  <div class="post-head"><div class="block avatar"></div><h1>{{ ctx.filler.title }}</h1></div>
+  <p class="muted">{{ ctx.filler.item1 }}</p>
+  {{ slot("comment") }}
+  <p>{{ ctx.filler.lead }}</p>
+  <p>{{ ctx.filler.p1 }}</p>
+  <p>{{ ctx.filler.p2 }}</p>
 </div>
 {% endblock %}
