@@ -23,6 +23,8 @@ A PR is done only when all of these are true:
 
 Review findings: P1 and P2 must be fixed before merge; P3 is optional at the human's discretion.
 
+One review round per PR plus one re-check of the fixes. After that the human merges; later findings go to a follow-up issue if they matter.
+
 ## Project basics
 
 - Python 3.11, managed with [uv](https://docs.astral.sh/uv/). Install: `uv sync`. Run tests: `uv run pytest`.
