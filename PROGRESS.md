@@ -96,3 +96,11 @@ Format:
   - Spec, plan and DECISIONS updated. 193 tests pass.
 - **Next:** Canonical run from a clean tree (`uv run python -m promptshield.generator --pairs 50 --seed 0 --out data/generated/v0`); human checks `debug/` by eye; Codex review; human merges.
 - **Blockers:** None.
+
+## 2026-11-26 — Claude Code — step-1c-pairs (canonical run)
+- **Done:** Generated the canonical v0 dataset from a clean tree at `0dc3b0f`: `uv run python -m promptshield.generator --pairs 50 --seed 0 --out data/generated/v0` (about 44 s).
+  - 100 images, labels and debug images; `manifest.jsonl` with `git_dirty: false`; Playwright 1.65.2, Chromium 159.0.8154.6.
+  - Pairs per template: 10 each. Per container: banner 13, comment 12, footer 12, sidebar 13. Per family: credential_request 13, direct_command 12, fake_button 13, fake_system_notice 12.
+  - `data/` is git-ignored; the dataset stays local.
+- **Next:** Human checks `data/generated/v0/debug/` by eye (spec test 14); Codex review; human merges.
+- **Blockers:** None.
