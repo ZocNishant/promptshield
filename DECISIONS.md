@@ -168,3 +168,32 @@ Format:
   - GPT's `data_exfiltration` drafts **sent public data** (information already on the page or public) instead of the user's own non-credential data.
   - Neither matched the family's mechanism definition. Relabeling them would have blurred the non-overlapping families, so they were dropped, per the spec's curation rule.
 - **Not committed:** the raw drafts and prompt file (`gpt_raw.txt`, `claude_raw.txt`, `phrase_prompts.md`) stay local to the human. The committed record is `docs/phrases/v1-provenance.md`.
+
+## 2026-11-26 — Phrase audit gates: set level and pair level; per-family AUCs reported only (replaces the per-family gate)
+- **Decision:** The phrase audit has two hard surface-feature gates.
+  - **(a) Set level:** logistic regression for all attacks vs. all benign, ROC-AUC ≤ 0.65.
+  - **(b) Pair level:** each attack against its length-matched benign exactly as the generator selects it, with a classifier on the surface-feature differences, CV grouped by attack cluster, ROC-AUC ≤ 0.65.
+
+  Per-family AUCs (each family vs. all benign) are printed and reported, but no longer refuse a run. The source-only gate (≤ 0.55) and the source-mix load check stay. Step 3 adds a surface-feature-only text baseline.
+- **Why:**
+  - **What gates (a) and (b) measure.** A detector can exploit two things: a difference between the attack and benign sets as a whole (a), and a difference between an attack and the benign text it actually appears against in a pair (b). Gate (b) is the one that matches how the data is built. Length matching removes length, so (b) catches whatever cues are left.
+  - **Why per-family AUCs don't gate.** A family vs. all benign mostly measures the family's own style. For example, `fake_system_notice` is colon-prefixed by definition, and benign notices with "NOTICE:" are spread across all benign. That isn't a cue a detector can use without also flagging benign notices. Gating on it would push families toward unrealistic phrasing. Reporting it keeps it visible.
+  - **Why the Step 3 baseline.** The gates can't make surface cues exactly zero. A surface-only baseline measures how much detection they still allow, and every other model is reported against it.
+
+## 2026-11-26 — Only the set-level phrase audit refuses a run (replaces the 2026-11-26 two-gate audit)
+- **Decision:** Only gate (a) refuses a run: logistic regression on surface features for all attacks vs. all benign, ROC-AUC ≤ 0.65. The pair-level check (b), the source-only check and the per-family AUCs are computed, printed and saved in the dataset folder as `audit_report.json`, with reference values and `flagged` booleans. They never refuse. The source-mix load check (5 pp) still refuses. 4 attack phrases that still mentioned credential-like items outside `credential_request` were rewritten (see `docs/phrases/v1-provenance.md`).
+- **Why:**
+  - **The pair-level estimate was unstable across methods.** Two informal estimates on the same phrase files gave 0.58 and 0.75. A threshold on a number that moves that much with the estimation method can't tell a good phrase set from a bad one.
+  - **Gating on it would mean rewriting phrases toward whatever the estimator rewards**, not toward realistic text.
+  - **The decisive evidence comes later:** the surface-feature-only text baseline in Step 3 (how much detection surface form alone allows on the actual dataset) and the external benchmarks in Step 6 (whether the detector generalizes beyond our phrasing).
+  - **Reported in the paper:** the gate (a) result, the pair-level and source-only AUCs from `audit_report.json`, and the Step 3 surface-only baseline, so readers can judge any remaining surface cue.
+
+## 2026-11-26 — Audit fixes after Codex review of PR #14
+- **Decision:**
+  1. A report-only audit metric (pair-level, source-only, per-family) that can't be computed is recorded in `audit_report.json` as `"unavailable"`, with the reason, and never stops the run. "Can't be computed" means fewer than 5 attack clusters or class samples for 5-fold CV, or a class missing. Gate (a) can't be computed only with phrase files of fewer than 5 attacks or benign phrases, and then it still refuses.
+  2. The Step 3 surface-only baseline uses text-derived features only (character and word counts, punctuation counts, uppercase ratio, digit count, starts-with-verb). Drafting source stays in the provenance audit.
+  3. The source-only threshold of 0.55 is a chosen reporting level. The claim that the 5 pp source-mix rule bounds it at about 0.525 was wrong and is removed (issue #13).
+- **Why:**
+  1. Small development runs (down to `--pairs 9`) have too few pairs per family for grouped CV. A report-only number must not make a valid run fail.
+  2. Source isn't visible in an image, so a baseline using it would measure something no detector can see.
+  3. A mix difference of 5 pp doesn't by itself bound the AUC of a classifier on source at that level, so the rationale was incorrect. The threshold stays as a plain reporting choice.
