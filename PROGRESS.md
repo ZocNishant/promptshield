@@ -87,3 +87,12 @@ Format:
 - **Done:** PR 1b (plan Tasks 4–8), test-first: `geometry.py` (outward box union, containment, viewport check), `style.py` (WCAG contrast, 8 color pairs all ≥ 8.6:1, seeded style), bundled OFL variable fonts + `SOURCES.md`, `filler.py` (403-word list, 4 themes, `page_filler`, embedded `@font-face`), five templates + `layout.py` + `templates.py`, `render.py` (headless Chromium renderer, blocks all requests, tight boxes). 143 tests pass (71 slow, ~30 s). Human chose variable fonts from google/fonts (static files no longer exist there). Added AGENTS.md rule: one review round plus one re-check per PR. Sample screenshots of all 5 templates saved to `/tmp/promptshield-samples/` (not in repo).
 - **Next:** Codex review (comments only); human runs `uv run pytest`, looks at the samples, reads diff, merges; then PR 1c.
 - **Blockers:** None.
+
+## 2026-11-26 — Claude Code — step-1c-pairs
+- **Done:** PR 1c (plan Tasks 9–12) test-first, plus the human's two review changes:
+  - Decoys are drawn from the target's distributions: style, width, length-matched phrase via a hidden shadow attack, and height. Slots share padding, wrapping and z-index and never overlap. The target is the sole odd-one-out on 0/50 pages (was 50/50).
+  - Seeded login button label.
+  - `choose.py`, `pair.py` (`plan_pair` + `generate_pair` with viewport, overflow, overlap and contrast checks), `labels.py`, `provenance.py` (hashes, clean-tree check), `debug.py`, `run.py` and `__main__.py` (manifest-only overwrite, atomic manifest, CLI).
+  - Spec, plan and DECISIONS updated. 193 tests pass.
+- **Next:** Canonical run from a clean tree (`uv run python -m promptshield.generator --pairs 50 --seed 0 --out data/generated/v0`); human checks `debug/` by eye; Codex review; human merges.
+- **Blockers:** None.
