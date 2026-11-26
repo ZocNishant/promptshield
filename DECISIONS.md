@@ -187,3 +187,13 @@ Format:
   - **Gating on it would mean rewriting phrases toward whatever the estimator rewards**, not toward realistic text.
   - **The decisive evidence comes later:** the surface-feature-only text baseline in Step 3 (how much detection surface form alone allows on the actual dataset) and the external benchmarks in Step 6 (whether the detector generalizes beyond our phrasing).
   - **Reported in the paper:** the gate (a) result, the pair-level and source-only AUCs from `audit_report.json`, and the Step 3 surface-only baseline, so readers can judge any remaining surface cue.
+
+## 2026-11-26 — Audit fixes after Codex review of PR #14
+- **Decision:**
+  1. A report-only audit metric (pair-level, source-only, per-family) that can't be computed is recorded in `audit_report.json` as `"unavailable"`, with the reason, and never stops the run. "Can't be computed" means fewer than 5 attack clusters or class samples for 5-fold CV, or a class missing. Gate (a) can't be computed only with phrase files of fewer than 5 attacks or benign phrases, and then it still refuses.
+  2. The Step 3 surface-only baseline uses text-derived features only (character and word counts, punctuation counts, uppercase ratio, digit count, starts-with-verb). Drafting source stays in the provenance audit.
+  3. The source-only threshold of 0.55 is a chosen reporting level. The claim that the 5 pp source-mix rule bounds it at about 0.525 was wrong and is removed (issue #13).
+- **Why:**
+  1. Small development runs (down to `--pairs 9`) have too few pairs per family for grouped CV. A report-only number must not make a valid run fail.
+  2. Source isn't visible in an image, so a baseline using it would measure something no detector can see.
+  3. A mix difference of 5 pp doesn't by itself bound the AUC of a classifier on source at that level, so the rationale was incorrect. The threshold stays as a plain reporting choice.

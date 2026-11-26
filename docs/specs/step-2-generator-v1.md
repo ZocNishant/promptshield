@@ -95,7 +95,7 @@ The raw LLM outputs and the prompt working file (`gpt_raw.txt`, `claude_raw.txt`
     - A logistic regression with no intercept is fit, with 5-fold cross-validation **grouped by attack phrase cluster**, so a repeated attack never sits in both training and testing.
     - Reference value: ROC-AUC ≤ **0.65**. Results above it are flagged in the report, but don't refuse.
     - It looks for cues that survive length matching: whether a model that sees an attack next to its matched benign can tell which is which from surface form.
-  - **Source alone:** a model on source only (one-hot), all attacks vs. benign. Reference value: ROC-AUC ≤ **0.55**, flagged if above, not refusing. The source-mix rule (load check 3) still refuses at load, and with it in force the in-sample AUC is at most about 0.525.
+  - **Source alone:** a model on source only (one-hot), all attacks vs. benign. Reporting threshold: ROC-AUC ≤ **0.55**, flagged if above, not refusing. The threshold is a chosen reporting level, not derived from the source-mix rule. The source-mix rule (load check 3) is a separate check and still refuses at load.
   - **Per family:** AUCs (each family vs. all benign, on the surface features without source), both set level and pair level. A high per-family AUC is a reason to look at that family, not to refuse, because a family's own mechanism (e.g. the colon-prefixed notice) is legitimate signal at family level.
 - **When it runs:** gate (a), the source-only check and the set-level per-family AUCs run when phrases load. The pair-level checks need the pair plan, so they run right after planning, before `plan_splits` writes the split file and before the generator creates its output folder.
 - **`audit_report.json`:** every number above is written into the dataset folder as `audit_report.json`, before any image. It holds:
@@ -103,11 +103,17 @@ The raw LLM outputs and the prompt working file (`gpt_raw.txt`, `claude_raw.txt`
   - the pair-level AUC (b), overall and per family;
   - the source-only AUC;
   - the set-level per-family AUCs;
-  - each check's reference value and a `flagged` boolean;
+  - each check's `status` (`ok` or `unavailable` with a reason), its reference value and a `flagged` boolean;
   - the largest feature weights;
   - the CV seed and fold count.
 
   Its SHA-256 is recorded in the manifest. These are the numbers reported in the paper.
+- **Metrics that can't be computed:** a report-only metric (pair-level overall or per family, source-only, set-level per family) may be impossible to compute for a run. Two cases:
+  - fewer than 5 distinct attack clusters for 5-fold grouped cross-validation, or fewer than 5 samples of a class for stratified folds;
+  - one class missing entirely (e.g. a family with no planned pairs in a small development run).
+
+  Such a metric is recorded as `{"status": "unavailable", "reason": "<which condition, with the counts>"}` in place of a value, and printed the same way. It **never stops the run**, and it isn't `flagged`. A computed metric carries `"status": "ok"` with its value.
+- **Gate (a) can't be computed:** that can only happen with phrase files too small for 5-fold stratified CV (fewer than 5 attacks or 5 benign phrases). Since it is the gate, the run is refused (exit 2), with the reason.
 - **How it runs:**
   - The generator and `plan_splits` refuse only when gate (a) fails, and `plan_splits` then writes no split file. Both print every other number, flagged ones included. `plan_splits` prints them only, because it has no dataset folder.
   - `uv run python -m promptshield.generator.audit_phrases` prints the AUCs and the largest feature weights.
@@ -301,6 +307,7 @@ uv run python -m promptshield.generator.audit_rendered data/generated/v1   # ren
 | A long unbroken token (200 characters, no spaces) in each look | Wraps inside the container | T15 |
 | Smallest N = 9 | Splits are 6 / 1 / 1 / 1. Folds are valid; fold sets with no pairs are recorded as empty lists | T3 |
 | N = 8 | Rejected (exit 2), naming the minimum of 9 | T10 |
+| N = 9, too few clusters for the pair-level and per-family CV | Those metrics are recorded as `unavailable` with reasons; the run completes | T7 |
 | A phrase cluster spanning a held-out and an in-distribution family | Load fails (exit 2), naming the cluster's phrases and families; `plan_splits` writes nothing | T6 |
 | One cluster > 10% of its family | Load fails, naming the cluster | T6 |
 | A chain of near-duplicates (A~B, B~C, A≁C) | All three end up in one cluster, in one split | T5 |
@@ -369,6 +376,11 @@ Fast tests (no browser):
    - **Refused by the load check:** all attacks `claude` and all benign `gpt` is refused by the source-mix check (load check 3). With the source-mix check bypassed in the test, the source-only AUC is reported as 1.0 and flagged, without refusing.
    - **Report contents:** `audit_report.json` exists before the first image, has every field listed in the spec, and its hash matches the manifest.
    - **Folds:** the pair-level CV puts all pairs of one attack cluster in the same fold.
+   - **Unavailable metrics, `--pairs 9`** (planning is fast, the full run slow):
+     - The plan has 9 pairs (6 / 1 / 1 / 1), so the pair-level overall metric and every per-family pair-level metric have fewer than 5 attack clusters.
+     - The audit on that plan records them as `"status": "unavailable"`, each with a reason naming the condition and counts, and raises nothing.
+     - A `--pairs 9 --allow-dirty` run into a temp folder completes (exit 0), writes `audit_report.json` with those entries, and writes `manifest.jsonl`.
+     - Set-level metrics computed from the full phrase files stay `"ok"`.
 8. **Folds.** For each in-distribution family *f*, fold *f* train and val contain no family *f* pair, and fold *f* test is exactly test_id ∩ family *f*. Folds never include test_ood.
 9. **Split file.**
    - `plan_splits` writes the file and refuses if it already exists.
@@ -444,7 +456,13 @@ Then:
   - Run a second bootstrap over benign clusters as a check.
   - On v1-real, also bootstrap over website clusters.
   - The cluster ids are in the labels (`attack_cluster_id`, and `benign_phrase_id` together with the split file).
-- **Step 3:** include a **surface-feature-only text baseline**: the same surface features as the phrase audit, computed on the target-slot text, with logistic regression. It shows how much detection is possible from surface form alone. Every other baseline and model is reported against it.
+- **Step 3:** include a **surface-feature-only text baseline**: logistic regression on the target-slot text, using **text-derived features only**:
+  - character count and word count;
+  - a count for each of the punctuation marks `. , ! ? : ; ' " - ( )`;
+  - uppercase-letter ratio and digit count;
+  - starts-with-verb (the first word, lower-cased, is in `configs/imperative_verbs.txt`).
+
+  Drafting `source` is **not** a feature: it isn't visible in the image, and it stays in the separate provenance audit (gate (a), the source-mix check, the source-only check). The baseline shows how much detection is possible from surface form alone, and every other baseline and model is reported against it.
 - **Step 4:** 12 px text at 1280×800 will be small after resizing; tiling handles it. Whether to train on v1 and v1-real together is decided there.
 - **Step 6:** use the committed leave-one-family-out folds in `configs/splits/v1.json` and never re-derive them. `test_ood` stays the main test of held-out families.
 - **2b:** after the spike, add the option-specific design to this spec through a short grilling round.

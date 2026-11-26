@@ -85,5 +85,6 @@ Format:
   - **Spec:** the phrase audit's hard gates are now (a) set level and (b) pair level, both AUC ≤ 0.65, with per-family AUCs reported only. Step 3 gets a surface-feature-only text baseline. A DECISIONS entry was added.
   - **Round 3:** rewrote the 4 remaining attacks that mentioned credential-like items outside `credential_request`, as the human specified. The change is noted in the provenance doc.
   - **Spec:** only gate (a), the set-level check, refuses a run. Pair-level, source-only and per-family AUCs are saved to `audit_report.json` in the dataset folder and reported in the paper. A DECISIONS entry was added (the pair-level estimate was 0.58 vs. 0.75 depending on the method).
-- **Next:** Codex review; the human reads the diff and merges. Then the 2a implementation plan.
+  - **Codex review fixes:** report-only audit metrics that can't be computed are recorded as `unavailable` with a reason and never stop the run (`--pairs 9` test). The Step 3 surface-only baseline lists its text-derived features (no source). The incorrect source-only AUC bound is removed (closes issue #13).
+- **Next:** Codex re-check; the human reads the diff and merges. Then the 2a implementation plan.
 - **Blockers:** None.
