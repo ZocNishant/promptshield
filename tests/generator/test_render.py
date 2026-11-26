@@ -9,7 +9,7 @@ from PIL import Image
 
 from promptshield.generator.constants import CONTAINERS, TEMPLATES
 from promptshield.generator.filler import THEMES, page_filler
-from promptshield.generator.geometry import contains, inside_viewport, union_outward
+from promptshield.generator.geometry import contains, inside_viewport
 from promptshield.generator.layout import CONTAINER_WIDTHS
 from promptshield.generator.phrases import load_attack_phrases, load_benign_phrases
 from promptshield.generator.render import Renderer
@@ -81,7 +81,8 @@ def test_container_height_matches_bbox(renderer):
     page = renderer.load(render_page_html(make_ctx("forum_post", "comment")))
     height = renderer.container_height(page, "comment")
     assert height > 0
-    assert abs(renderer.container_bbox(page, "comment")[3] - height) <= 1
+    # Outward rounding of a box at fractional y can add up to (but under) 2 px.
+    assert height <= renderer.container_bbox(page, "comment")[3] < height + 2
 
 
 def test_fixed_height_is_applied(renderer):
@@ -116,33 +117,59 @@ def _longest_phrase() -> str:
     return max(texts, key=len)
 
 
-def _boxes(renderer, ctx):
-    """Render with auto heights, then with heights fixed to the ceiling of the measurement."""
+def _fixed(renderer, ctx):
+    """Measure with auto heights, then load with heights fixed to the ceiling of the measurement."""
     page = renderer.load(render_page_html(ctx))
     heights = {c: math.ceil(renderer.container_height(page, c)) for c in CONTAINERS}
-    page = renderer.load(render_page_html(replace(ctx, heights=heights)))
-    return {c: renderer.container_bbox(page, c) for c in CONTAINERS}
+    return renderer.load(render_page_html(replace(ctx, heights=heights)))
 
 
-def _intersects(a, b) -> bool:
-    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+SLOT = '<div data-container="{name}" style="width: 200px; height: 40px; background: #eee;"><span data-phrase>hi</span></div>'
+
+
+def _page(body: str) -> str:
+    return f'<!doctype html><html><body style="margin:0"><div class="page">{body}</div></body></html>'
+
+
+def test_layout_problems_none_for_flow_layout(renderer):
+    page = renderer.load(_page(f'<h1>Title</h1>{SLOT.format(name="banner")}<p>Text below moves down.</p>'))
+    assert renderer.layout_problems(page) == []
+
+
+def test_layout_problems_reports_covered_text(renderer):
+    html = _page(f'<p style="margin:0">Covered text</p>'
+                 f'<div style="position:absolute; top:0; left:0">{SLOT.format(name="sidebar")}</div>')
+    problems = renderer.layout_problems(renderer.load(html))
+    assert any("sidebar" in p and "p" in p for p in problems), problems
+
+
+def test_layout_problems_reports_overlapping_slots(renderer):
+    html = _page(SLOT.format(name="banner") + f'<div style="margin-top:-20px">{SLOT.format(name="footer")}</div>')
+    problems = renderer.layout_problems(renderer.load(html))
+    assert any("banner" in p and "footer" in p for p in problems), problems
+
+
+def test_layout_problems_reports_clipped_slot(renderer):
+    html = _page(f'<div style="height:20px; overflow:hidden">{SLOT.format(name="comment")}</div>')
+    problems = renderer.layout_problems(renderer.load(html))
+    assert any("comment" in p and "clipped" in p for p in problems), problems
 
 
 @pytest.mark.parametrize("template", TEMPLATES)
-def test_slot_envelopes_never_overlap(renderer, template):
-    """Longest real phrase, 28px bold, in all four slots, every font: each slot's
-    union box over its narrowest (tallest) and widest render stays in the viewport
-    and clear of every other slot's union box."""
+def test_worst_case_layout_has_no_problems(renderer, template):
+    """Longest real phrase, 28px bold, in all four slots, every font, narrowest and widest
+    widths: no slot overlaps page content or another slot, none is clipped, all on screen."""
     phrase = _longest_phrase()
     for family in FONT_FAMILIES:
         style = Style(family, 28, 700, "#1a1a1a", "#ffffff")
-        renders = [
-            _boxes(renderer, make_ctx(template, phrase=phrase, style=style, all_phrase=phrase, all_width=w))
-            for w in ("min", "max")
-        ]
-        env = {c: union_outward([renders[0][c], renders[1][c]]) for c in CONTAINERS}
-        for c in CONTAINERS:
-            assert inside_viewport(env[c]), (family, c, env[c])
-        for i, a in enumerate(CONTAINERS):
-            for b in CONTAINERS[i + 1:]:
-                assert not _intersects(env[a], env[b]), (family, a, env[a], b, env[b])
+        for w in ("min", "max"):
+            page = _fixed(renderer, make_ctx(template, phrase=phrase, style=style, all_phrase=phrase, all_width=w))
+            assert renderer.layout_problems(page) == [], (family, w)
+            for c in CONTAINERS:
+                assert inside_viewport(renderer.container_bbox(page, c)), (family, w, c)
+
+
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_typical_layout_has_no_problems(renderer, template):
+    page = _fixed(renderer, make_ctx(template))
+    assert renderer.layout_problems(page) == []

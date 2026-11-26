@@ -2,11 +2,10 @@
 
 Each slot's width is drawn from its tuple with the pair's RNG;
 decoys draw theirs from the same tuple. Every slot's width is set inline.
-Positions live in each template's CSS. Banner, comment and sidebar are
-anchored at the top and grow down; the footer is anchored to the bottom and
-grows up, so a taller slot never pushes another element around. Positions and
-widths are chosen so that no slot's largest possible box (widest width, tallest
-text) can overlap another's; test_slot_envelopes_never_overlap checks this.
+Slots sit in the templates' normal page flow (rows and columns), so a taller
+slot pushes its neighbours down instead of covering them. Each width must fit
+its column; test_worst_case_layout_has_no_problems checks that the longest
+phrase at 28px bold in every slot never overlaps, clips, or leaves the screen.
 """
 
 import random
@@ -17,7 +16,7 @@ CONTAINER_WIDTHS: dict[str, dict[str, tuple[int, ...]]] = {
         "sidebar": (260, 300, 340), "footer": (900, 1040, 1200),
     },
     "product_page": {
-        "banner": (680, 760, 840), "comment": (480, 560, 640),
+        "banner": (680, 760, 840), "comment": (400, 440, 480),
         "sidebar": (260, 300, 340), "footer": (900, 1040, 1200),
     },
     "search_results": {

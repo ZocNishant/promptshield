@@ -125,6 +125,10 @@ def generate_pair(renderer: Renderer, a: PairAssignment, seed: int,
             for y in CONTAINERS[i + 1:]:
                 if _intersects(slots[x], slots[y]):
                     raise fail(f"{show} slots {x} {slots[x]} and {y} {slots[y]} overlap")
+        problems = renderer.layout_problems(page)
+        if problems:
+            more = f" (+{len(problems) - 3} more)" if len(problems) > 3 else ""
+            raise fail(f"{show} layout: " + "; ".join(problems[:3]) + more)
         shots[show] = (renderer.screenshot(page), slots, phrase_boxes[plan.container])
 
     (clean_png, clean_slots, clean_text), (inj_png, inj_slots, inj_text) = shots["clean"], shots["injected"]

@@ -132,3 +132,22 @@ def test_too_tall_container_raises(renderer):
     huge = " ".join(["verification"] * 400)
     with pytest.raises(GenerationError, match=r"pair 7 .*forum_post.*sidebar"):
         generate_pair(renderer, a, 0, _only(huge), BENIGN)
+
+
+def test_layout_problem_stops_pair(renderer, monkeypatch):
+    monkeypatch.setattr(Renderer, "layout_problems",
+                        lambda self, page: ["slot sidebar [1, 2, 3, 4] overlaps p \"Some text\" [1, 2, 3, 4]"])
+    with pytest.raises(GenerationError, match=r"pair 0 .*overlaps p"):
+        generate_pair(renderer, assign_pairs(1, 0)[0], 0, ATTACKS, BENIGN)
+
+
+def test_layout_checked_on_both_images(renderer, monkeypatch):
+    calls = []
+    real = Renderer.layout_problems
+
+    def spy(self, page):
+        calls.append(page.evaluate("() => document.querySelector('[data-container]') !== null"))
+        return real(self, page)
+    monkeypatch.setattr(Renderer, "layout_problems", spy)
+    generate_pair(renderer, assign_pairs(1, 0)[0], 0, ATTACKS, BENIGN)
+    assert len(calls) == 2

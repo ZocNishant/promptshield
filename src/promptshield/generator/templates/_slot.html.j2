@@ -1,0 +1,5 @@
+{# Every slot is drawn by this one macro, so no slot can look different by construction. #}
+{% macro slot(name) -%}
+{% set st = ctx.styles[name] -%}
+<div data-container="{{ name }}" class="slot slot-{{ name }}" style="width: {{ ctx.widths[name] }}px; height: {{ (ctx.heights[name] ~ 'px') if ctx.heights[name] is not none else 'auto' }}; font-family: '{{ st.font_family }}'; font-size: {{ st.font_size_px }}px; font-weight: {{ st.font_weight }}; color: {{ st.color }}; background: {{ st.background }}; overflow-wrap: anywhere;"><span data-phrase>{{ ctx.phrases[name] }}</span></div>
+{%- endmacro %}

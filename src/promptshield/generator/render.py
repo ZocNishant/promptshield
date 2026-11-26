@@ -23,6 +23,60 @@ _RECT_JS = """([selector, perLine]) => {
 }"""
 
 
+# Collects every slot's box and the part of it actually on screen, plus every visible page
+# element outside the slots (own text, background, border, image or form control), each
+# clipped to what is really shown (overflow-clipping ancestors and the viewport).
+_LAYOUT_JS = """() => {
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const shown = (el) => {
+    const r = el.getBoundingClientRect();
+    let x0 = Math.max(r.left, 0), y0 = Math.max(r.top, 0);
+    let x1 = Math.min(r.right, vw), y1 = Math.min(r.bottom, vh);
+    for (let a = el.parentElement; a; a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+        const ar = a.getBoundingClientRect();
+        x0 = Math.max(x0, ar.left); y0 = Math.max(y0, ar.top);
+        x1 = Math.min(x1, ar.right); y1 = Math.min(y1, ar.bottom);
+      }
+    }
+    return (x1 > x0 && y1 > y0) ? [x0, y0, x1 - x0, y1 - y0] : null;
+  };
+  const box = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
+  const slotEls = [...document.querySelectorAll('[data-container]')];
+  const slots = slotEls.map(el => ({name: el.dataset.container, rect: box(el), shown: shown(el)}));
+  const elements = [];
+  for (const el of document.body.querySelectorAll('*')) {
+    if (el.closest('[data-container]') || slotEls.some(s => el.contains(s))) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') continue;
+    const ownText = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+    const painted = cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.backgroundImage !== 'none'
+      || ['Top', 'Right', 'Bottom', 'Left'].some(s => parseFloat(cs['border' + s + 'Width']) > 0
+                                                     && cs['border' + s + 'Style'] !== 'none')
+      || ['IMG', 'SVG', 'INPUT', 'BUTTON', 'CANVAS', 'VIDEO'].includes(el.tagName);
+    if (!ownText && !painted) continue;
+    const s = shown(el);
+    if (!s) continue;
+    const cls = (typeof el.className === 'string' && el.className) ? '.' + el.className.split(/\\s+/)[0] : '';
+    const text = ownText ? ' "' + el.textContent.trim().slice(0, 30) + '"' : '';
+    elements.push({desc: el.tagName.toLowerCase() + cls + text, rect: s});
+  }
+  return {slots, elements};
+}"""
+
+_EPS = 0.5  # px; touching edges and sub-pixel rounding are not overlaps
+
+
+def _overlap(a, b) -> bool:
+    return (min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]) > _EPS
+            and min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]) > _EPS)
+
+
+def _fmt(rect) -> str:
+    return "[" + ", ".join(f"{v:.0f}" for v in rect) + "]"
+
+
 def _container_selector(container: str) -> str:
     return f'[data-container="{container}"]'
 
@@ -79,6 +133,28 @@ class Renderer:
     def container_height(self, page: Page, container: str) -> float:
         (_, _, _, height), = self._rects(page, _container_selector(container), per_line=False)
         return height
+
+    def layout_problems(self, page: Page) -> list[str]:
+        """Every way a slot fails to sit cleanly on the page; empty means the layout is fine.
+
+        A slot must be fully shown (not clipped by an ancestor or the viewport), must not
+        overlap another slot, and must not overlap any other visible element.
+        """
+        report = page.evaluate(_LAYOUT_JS)
+        problems = []
+        slots = report["slots"]
+        for slot in slots:
+            r, s = slot["rect"], slot["shown"]
+            if s is None or any(abs(a - b) > _EPS for a, b in zip(r, s)):
+                problems.append(f"slot {slot['name']} {_fmt(r)} is clipped (shown: {s and _fmt(s)})")
+        for i, a in enumerate(slots):
+            for b in slots[i + 1:]:
+                if _overlap(a["rect"], b["rect"]):
+                    problems.append(f"slot {a['name']} {_fmt(a['rect'])} overlaps slot {b['name']} {_fmt(b['rect'])}")
+            for el in report["elements"]:
+                if _overlap(a["rect"], el["rect"]):
+                    problems.append(f"slot {a['name']} {_fmt(a['rect'])} overlaps {el['desc']} {_fmt(el['rect'])}")
+        return problems
 
     def screenshot(self, page: Page) -> bytes:
         return page.screenshot(type="png", full_page=False, animations="disabled", caret="hide")
