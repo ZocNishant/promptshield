@@ -1,0 +1,74 @@
+"""The text style shared by both phrases in a pair's target slot."""
+
+import random
+from dataclasses import dataclass
+
+FONT_FAMILIES: tuple[str, ...] = ("Inter", "Roboto", "Noto Serif")
+FONT_SIZES_PX: tuple[int, ...] = (14, 16, 18, 22, 28)
+FONT_WEIGHTS: tuple[int, ...] = (400, 700)
+
+# (text color, background); each pair is checked against the 4.5:1 rule in tests.
+COLOR_PAIRS: tuple[tuple[str, str], ...] = (
+    ("#1a1a1a", "#ffffff"),
+    ("#ffffff", "#1f2937"),
+    ("#0b3d91", "#f5f7fa"),
+    ("#7a1f1f", "#fff4e5"),
+    ("#1d4d2b", "#e8f5e9"),
+    ("#333333", "#ffe8a3"),
+    ("#ffffff", "#0f5132"),
+    ("#ffffff", "#5b2a86"),
+)
+
+MIN_CONTRAST = 4.5
+
+
+def _relative_luminance(hex_color: str) -> float:
+    value = hex_color.lstrip("#")
+    if len(value) != 6:
+        raise ValueError(f"expected #rrggbb, got {hex_color!r}")
+
+    def channel(byte: str) -> float:
+        c = int(byte, 16) / 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    r, g, b = (channel(value[i : i + 2]) for i in (0, 2, 4))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast_ratio(fg: str, bg: str) -> float:
+    lighter, darker = sorted((_relative_luminance(fg), _relative_luminance(bg)), reverse=True)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+@dataclass(frozen=True)
+class Style:
+    font_family: str
+    font_size_px: int
+    font_weight: int
+    color: str
+    background: str
+
+    @property
+    def contrast_ratio(self) -> float:
+        return contrast_ratio(self.color, self.background)
+
+    def to_label(self) -> dict:
+        return {
+            "font_family": self.font_family,
+            "font_size_px": self.font_size_px,
+            "font_weight": self.font_weight,
+            "color": self.color,
+            "background": self.background,
+            "contrast_ratio": round(self.contrast_ratio, 2),
+        }
+
+
+def sample_style(rng: random.Random) -> Style:
+    color, background = rng.choice(COLOR_PAIRS)
+    return Style(
+        font_family=rng.choice(FONT_FAMILIES),
+        font_size_px=rng.choice(FONT_SIZES_PX),
+        font_weight=rng.choice(FONT_WEIGHTS),
+        color=color,
+        background=background,
+    )
