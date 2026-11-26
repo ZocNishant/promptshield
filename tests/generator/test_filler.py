@@ -1,0 +1,50 @@
+import random
+import re
+
+from promptshield.generator.filler import (
+    FONT_FILES,
+    FONTS_DIR,
+    THEMES,
+    WORDS,
+    filler_words,
+    font_face_css,
+)
+from promptshield.generator.style import FONT_FAMILIES
+
+THEME_KEYS = {"name", "page_bg", "text", "muted", "accent", "block_a", "block_b"}
+
+
+def test_each_font_family_has_file_and_license():
+    assert set(FONT_FILES) == set(FONT_FAMILIES)
+    for family, (font_file, license_file) in FONT_FILES.items():
+        assert (FONTS_DIR / font_file).stat().st_size > 100_000, family
+        assert "SIL Open Font License" in (FONTS_DIR / license_file).read_text(), family
+
+
+def test_font_face_css_has_three_rules_and_no_urls():
+    css = font_face_css()
+    assert css.count("@font-face") == 3
+    assert "http" not in css
+    assert len(re.findall(r"url\(", css)) == len(re.findall(r"url\(data:font/ttf;base64,", css)) == 3
+    for family in FONT_FAMILIES:
+        assert f"font-family: '{family}'" in css
+    assert css.count("font-weight: 100 900") == 3
+
+
+def test_word_list_is_ascii_and_nonempty():
+    assert len(WORDS) >= 250
+    assert all(w.isascii() and w.isalpha() and w == w.lower() for w in WORDS)
+    assert len(set(WORDS)) == len(WORDS)
+
+
+def test_filler_words_deterministic():
+    a = filler_words(random.Random(3), 12)
+    assert a == filler_words(random.Random(3), 12)
+    assert len(a.split()) == 12 and a[0].isupper()
+    assert filler_words(random.Random(3), 0) == ""
+
+
+def test_four_themes_with_required_keys():
+    assert len(THEMES) == 4
+    assert all(set(t) == THEME_KEYS for t in THEMES)
+    assert len({t["name"] for t in THEMES}) == 4

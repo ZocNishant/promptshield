@@ -39,7 +39,7 @@
 2. **Phrase validation is stricter than the spec.** Non-ASCII characters (e.g. curly apostrophes) and duplicate phrases within a file are errors, reported with the file and line number.
 3. **Surrounding whitespace is stripped** from family and phrase, so character counts aren't skewed by an editor's trailing spaces.
 4. **Assignment seeding:** each dimension uses `random.Random(f"promptshield-assign:{dimension}:{seed}")`. Seeding with a string is deterministic in Python and doesn't depend on `PYTHONHASHSEED`.
-5. **Fonts are embedded in the HTML** as base64 `@font-face` data URIs, so `page.set_content` needs no file or network access.
+5. **Fonts are embedded in the HTML** as base64 `@font-face` data URIs, so `page.set_content` needs no file or network access. They are the three unmodified variable fonts from `google/fonts` (human's choice, 2026-11-26).
 6. **`--overwrite` deletes only the files the manifest lists.** It never deletes a folder recursively.
    0. **If `--out` itself is a symlink, refuse immediately**, before reading anything inside it. The check uses `Path.is_symlink()`, which doesn't follow the link, so a dangling link is refused too.
    1. **Validate first; delete nothing until all of this passes.**
@@ -299,7 +299,7 @@ def balanced_sequence(categories, n, rng):
 ### Task 6: Bundled fonts, word list, themes
 
 **Files:**
-- Create: `src/promptshield/generator/assets/fonts/{Inter,Roboto,NotoSerif}-{Regular,Bold}.ttf`, `assets/fonts/OFL-{Inter,Roboto,NotoSerif}.txt`, `assets/fonts/SOURCES.md` (source URL, upstream commit and SHA-256 of each file)
+- Create: `src/promptshield/generator/assets/fonts/{Inter[opsz,wght],Roboto[wdth,wght],NotoSerif[wdth,wght]}.ttf` (variable fonts; human's choice 2026-11-26, because google/fonts no longer ships static files for these families), `assets/fonts/OFL-{Inter,Roboto,NotoSerif}.txt`, `assets/fonts/SOURCES.md` (source URL, upstream commit and SHA-256 of each file)
 - Create: `src/promptshield/generator/assets/words.txt` (about 300 common ASCII English words, one per line)
 - Create: `src/promptshield/generator/filler.py`
 - Test: `tests/generator/test_filler.py`
@@ -309,17 +309,18 @@ def balanced_sequence(categories, n, rng):
 - Produces:
   - `THEMES: tuple[dict[str, str], ...]`: 4 themes, each with keys `name`, `page_bg`, `text`, `muted`, `accent`, `block_a`, `block_b`
   - `filler_words(rng: random.Random, n: int) -> str`
-  - `font_face_css() -> str`: six base64 `@font-face` rules, cached
+  - `FONTS_DIR: Path`, `FONT_FILES: dict[str, tuple[str, str]]` (family → font file, license file), `WORDS: tuple[str, ...]`
+  - `font_face_css() -> str`: three base64 `@font-face` rules (one per variable font, `font-weight: 100 900`), cached
 
 - [ ] **Step 1: Failing tests:**
-  - `test_each_font_family_has_regular_bold_and_license`
-  - `test_font_face_css_has_six_rules_and_no_urls`: 6 `@font-face` rules; no `http`, no `url(` except `url(data:`
+  - `test_each_font_family_has_file_and_license`
+  - `test_font_face_css_has_three_rules_and_no_urls`: 3 `@font-face` rules; no `http`, no `url(` except `url(data:`
   - `test_word_list_is_ascii_and_nonempty`
   - `test_filler_words_deterministic`
   - `test_four_themes_with_required_keys`
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3: Add the files.**
-  - Download the fonts from the `google/fonts` GitHub repo at one pinned commit (`ofl/inter`, `ofl/roboto`, `ofl/notoserif`), static Regular (400) and Bold (700) TTFs, plus each folder's `OFL.txt`.
+  - Download the fonts from the `google/fonts` GitHub repo at one pinned commit (`ofl/inter`, `ofl/roboto`, `ofl/notoserif`): the variable TTF from each folder, unmodified, plus each folder's `OFL.txt`.
   - Record URLs and hashes in `SOURCES.md`.
   - Implement `filler.py`.
 - [ ] **Step 4:** Run. Expected: PASS.
