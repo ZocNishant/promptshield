@@ -58,7 +58,7 @@ Format:
 - **Next:** —
 - **Blockers:** None.
 
-## PR #9 — chore-step-1-rules — 2026-11-26
+## PR #10 — chore-step-1-rules — 2026-11-26
 - **Done:** Applied the Step 1 retro (docs only).
   - AGENTS.md: one PROGRESS entry per PR; Codex posts GitHub reviews tagged P1/P2/P3 and edits nothing; Codex is the only independent reviewer; `git pull --ff-only` before editing a branch; plans frozen once merged; new specs use the template; no "cosmetic" visual flaws.
   - Added `docs/specs/TEMPLATE.md`. Condensed this file to one entry per PR. Ticked Step 1 in PLAN.md.
