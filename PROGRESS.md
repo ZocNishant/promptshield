@@ -82,3 +82,8 @@ Format:
 - **Done:** Plan: `--overwrite` refuses immediately if `--out` itself is a symlink (including a dangling one), before reading anything; added `test_overwrite_refuses_symlinked_out` to Task 12.
 - **Next:** Codex re-review (comments only); human runs `uv run pytest`, reads diff, merges; then PR 1b.
 - **Blockers:** None.
+
+## 2026-11-26 — Claude Code — step-1b-render
+- **Done:** PR 1b (plan Tasks 4–8), test-first: `geometry.py` (outward box union, containment, viewport check), `style.py` (WCAG contrast, 8 color pairs all ≥ 8.6:1, seeded style), bundled OFL variable fonts + `SOURCES.md`, `filler.py` (403-word list, 4 themes, `page_filler`, embedded `@font-face`), five templates + `layout.py` + `templates.py`, `render.py` (headless Chromium renderer, blocks all requests, tight boxes). 143 tests pass (71 slow, ~30 s). Human chose variable fonts from google/fonts (static files no longer exist there). Added AGENTS.md rule: one review round plus one re-check per PR. Sample screenshots of all 5 templates saved to `/tmp/promptshield-samples/` (not in repo).
+- **Next:** Codex review (comments only); human runs `uv run pytest`, looks at the samples, reads diff, merges; then PR 1c.
+- **Blockers:** None.

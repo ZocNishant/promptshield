@@ -340,6 +340,7 @@ def balanced_sequence(categories, n, rng):
   - `layout.container_width(template: str, container: str, rng: random.Random) -> int`
   - `@dataclass(frozen=True) class PageContext: template: str; theme: dict[str, str]; filler: dict[str, str]; phrases: dict[str, str]; target: str; style: Style; target_width_px: int; target_height_px: int | None` (`None` means `height: auto`, used when measuring)
   - `templates.TEMPLATES_DIR: Path`
+  - `filler.FILLER_KEYS: dict[str, int]` (text slot → word count) and `filler.page_filler(rng: random.Random) -> dict[str, str]`, the `filler` value for `PageContext` (added during 1b; Task 10 calls it for the "filler text" draw)
   - `render_page_html(ctx: PageContext) -> str`
 - **Markup contract:**
   - Each container is `<div data-container="<name>">` holding exactly one `<span data-phrase>`.
@@ -385,6 +386,7 @@ def balanced_sequence(categories, n, rng):
   - `test_no_requests_made`: `blocked_requests == []` after loading every template
   - `test_bundled_fonts_loaded`: `document.fonts.check('16px "Noto Serif"')` is true
   - `test_versions_nonempty`
+  - `test_worst_case_target_fits_viewport` (added during 1b): the longest real phrase at 28 px bold in every font, at each container's narrowest width, measured then fixed in height, stays inside the viewport and its container
 - [ ] **Step 2:** `uv run playwright install chromium`, then run. Expected: FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run `uv run pytest`. Expected: all PASS.
