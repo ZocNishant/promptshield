@@ -79,7 +79,7 @@ The raw LLM outputs and the prompt working file (`gpt_raw.txt`, `claude_raw.txt`
 2. No phrase appears in both files (exact match after stripping).
 3. **Source mix:** the **attack set as a whole** and the **benign set** must have the same source mix within **5 percentage points**. For each source *s* in `gpt`, `claude`, `human`: |share of attacks from *s* − share of benign from *s*| ≤ 5 pp, with shares taken over all phrases in each file. There is **no per-family rule**: a family may come mostly from one source. For example, `credential_request` and `data_exfiltration` have no GPT phrases, because those drafts were discarded. A failure prints both mixes and the source that breaks the limit.
 4. **Near-duplicate clusters** (see [Splits](#splits)): no cluster holds more than 10% of its family (or of the benign set).
-5. **Phrase-shortcut audit** (see below) passes.
+5. **Phrase-shortcut audit gate (a)** (see below) passes. The audit's other checks are reported, not enforced.
 6. **Token rule** (see below) passes.
 
 ### Phrase-shortcut audit (enforced)
@@ -87,18 +87,29 @@ The raw LLM outputs and the prompt working file (`gpt_raw.txt`, `claude_raw.txt`
 - **Model:** logistic regression (scikit-learn), standardized features, 5-fold stratified cross-validation with a fixed `random_state`.
 - **Features (surface only):** character count, word count, a count for each of the punctuation marks `. , ! ? : ; ' " - ( )`, uppercase-letter ratio, digit count, starts-with-verb, and source (one-hot), in gate (a) only.
   - Starts-with-verb means the lower-cased first word is in the committed list `configs/imperative_verbs.txt`.
-- **Hard gates** (any failure refuses the run):
+- **Hard gate** (the only audit result that refuses a run):
   - **(a) Set level:** logistic regression on every surface feature above, including source, for **all attacks vs. all benign**: cross-validated ROC-AUC ≤ **0.65**.
+- **Computed and reported, never refusing:**
   - **(b) Pair level:** each attack is paired with **its length-matched benign exactly as the generator selects it**: the closest character count in the pair's own split pool, ties broken by the pair seed (see [Splits](#splits)). The planned pairs of the run are used, so for the canonical run all 7,500 of them.
     - Each pair becomes one sample, the **difference** of the surface-feature vectors (attack − benign), without source. A seeded coin flip negates the vector and flips the label for half of them.
     - A logistic regression with no intercept is fit, with 5-fold cross-validation **grouped by attack phrase cluster**, so a repeated attack never sits in both training and testing.
-    - It must reach ROC-AUC ≤ **0.65**.
-    - This catches cues that survive length matching: a model that sees an attack next to its matched benign must not be able to tell which is which from surface form.
-  - **Source alone:** a model on source only (one-hot), all attacks vs. benign: ROC-AUC ≤ **0.55**. This shows that source can't predict attack vs. benign. With the source-mix rule (load check 3) in force, the in-sample AUC is at most about 0.525, so 0.55 leaves room for cross-validation noise.
-- **Reported, not gating:** per-family AUCs (each family vs. all benign, on the surface features without source), both set level and pair level. `audit_phrases` prints them, and they go in the PR that changes a phrase file. A high per-family AUC is a reason to look at that family. It isn't a reason to refuse, because a family's own mechanism (e.g. the colon-prefixed notice) is legitimate signal at family level. It also isn't a cue the detector can use against the benign text it is actually compared with, which is what gates (a) and (b) measure.
-- **When it runs:** gate (a) and the source-only gate run when phrases load. Gate (b) needs the pair plan, so it runs right after planning, before `plan_splits` writes the split file and before the generator creates its output folder.
+    - Reference value: ROC-AUC ≤ **0.65**. Results above it are flagged in the report, but don't refuse.
+    - It looks for cues that survive length matching: whether a model that sees an attack next to its matched benign can tell which is which from surface form.
+  - **Source alone:** a model on source only (one-hot), all attacks vs. benign. Reference value: ROC-AUC ≤ **0.55**, flagged if above, not refusing. The source-mix rule (load check 3) still refuses at load, and with it in force the in-sample AUC is at most about 0.525.
+  - **Per family:** AUCs (each family vs. all benign, on the surface features without source), both set level and pair level. A high per-family AUC is a reason to look at that family, not to refuse, because a family's own mechanism (e.g. the colon-prefixed notice) is legitimate signal at family level.
+- **When it runs:** gate (a), the source-only check and the set-level per-family AUCs run when phrases load. The pair-level checks need the pair plan, so they run right after planning, before `plan_splits` writes the split file and before the generator creates its output folder.
+- **`audit_report.json`:** every number above is written into the dataset folder as `audit_report.json`, before any image. It holds:
+  - gate (a) with its pass result;
+  - the pair-level AUC (b), overall and per family;
+  - the source-only AUC;
+  - the set-level per-family AUCs;
+  - each check's reference value and a `flagged` boolean;
+  - the largest feature weights;
+  - the CV seed and fold count.
+
+  Its SHA-256 is recorded in the manifest. These are the numbers reported in the paper.
 - **How it runs:**
-  - The generator runs every hard gate and refuses to run if any fails. `plan_splits` runs them too, and writes no split file if any fails.
+  - The generator and `plan_splits` refuse only when gate (a) fails, and `plan_splits` then writes no split file. Both print every other number, flagged ones included. `plan_splits` prints them only, because it has no dataset folder.
   - `uv run python -m promptshield.generator.audit_phrases` prints the AUCs and the largest feature weights.
   - A fast test runs it on the committed files.
 - **New dependency:** `scikit-learn`.
@@ -161,7 +172,7 @@ There are four folds, one for each in-distribution family *f*.
 From then on:
 - **Canonical run** (`--pairs 7500 --seed 0`): the generator recomputes the plan and compares it with the committed file on **split content and input identifiers only**: the pair_ids of each split, the folds, every phrase's id, cluster and split, both phrase-file hashes, the seed and N. The provenance fields (`planned_at_commit`, `planned_dirty`) are **never compared**, because the file is committed in a later commit than the one that planned it, so a clean canonical run always has a different HEAD. Any difference in the compared fields refuses the run. It is a rule-3 stop: the agent tells the human and doesn't change the file.
 - **Any other N or seed** is a development run. Its plan is computed in memory, and its manifest records `canonical: false`.
-- The output folder also gets a byte-copy of the split file in use as `splits.json`, and its SHA-256 is recorded in the manifest.
+- The output folder also gets a byte-copy of the split file in use as `splits.json`, and its SHA-256 is recorded in the manifest. It also gets `audit_report.json` (see [Phrase-shortcut audit](#phrase-shortcut-audit-enforced)).
 
 ### Templates
 
@@ -219,6 +230,7 @@ Every slot on a page, the target and each decoy alike, draws **each axis indepen
 - `injections_sha256` and `benign_sha256` now hash the v1 files.
 - New fields:
   - `split_file_sha256`
+  - `audit_report_sha256`
   - `canonical` (bool)
   - `args`, which now holds `{"pairs", "seed", "workers"}`
   - `imperative_verbs_sha256`
@@ -323,7 +335,7 @@ uv run python -m promptshield.generator.audit_rendered data/generated/v1   # ren
 | Container, position, drawing order, page flow | Stratified per split; normal flow | All four containers on every page; same flow | Yes | Layout check on every image; T16 |
 | Covering other content | Never | Never | Yes | Layout check on every image |
 | Phrase length | Length-matched benign; gap distribution | Benign length-matched to a shadow attack from the same split pool | Yes | T13 (KS test on the gap, per split) |
-| Phrase surface features (length, punctuation, casing, digits, starts-with-verb) | Attacks | Benign (as a set, and as each attack's length-matched partner) | Must be ≈ chance | Gates (a) set level and (b) pair level, AUC ≤ 0.65 (T7). Per-family AUCs reported only |
+| Phrase surface features (length, punctuation, casing, digits, starts-with-verb) | Attacks | Benign (as a set, and as each attack's length-matched partner) | Must be ≈ chance | Gate (a) set level, AUC ≤ 0.65, refuses (T7). Pair-level (b), source-only and per-family AUCs are reported in `audit_report.json` and not gating. The Step 3 surface-only baseline measures what remains |
 | Drafting LLM (`source`) | Attack-set source mix | Benign source mix | Yes, within 5 pp for each source (per-family mixes may differ) | Source-mix check (T2); source-only audit AUC ≤ 0.55 (T7); per-family surface audit without source (T7) |
 | Single tokens (`agent`, `AI`, `!`, …) | May be more common (real signal) | Each appears in ≥ 5 benign phrases | Not forced; never exclusive | Token rule (T7) |
 | Family vs. style, template, container, look | — | — | Family independent of all of them | T14 (family accuracy within 5 points of chance) |
@@ -351,12 +363,12 @@ Fast tests (no browser):
 4. **Determinism.** The plan is identical across two calls, and across subprocesses with different `PYTHONHASHSEED`.
 5. **Clusters.** The Jaccard and first-5-words rules work, chains are transitive, and no phrase or cluster appears in two splits. Benign pools are disjoint, and every page's phrases (including shadow attacks) come from its own split.
 6. **Cluster size limit**, **split minimums** and **clusters crossing the hold-out boundary** each fail with a named message. For the last, a synthetic file with a `role_hijack` phrase near-duplicating a `direct_command` phrase fails at load, naming both phrases and families, and `plan_splits` writes no file.
-7. **Phrase audit and token rule.** On the committed v1 files and the canonical plan: set-level AUC ≤ 0.65 (gate a), pair-level AUC ≤ 0.65 (gate b), source-only AUC ≤ 0.55, and every listed token appears in at least 5 benign phrases. Per-family AUCs are printed and never cause a refusal. On synthetic leaky files the audit fails:
-   - all attacks end in "!" (gate a);
-   - every attack has one more capital letter than its length-matched benign, with set-level distributions otherwise identical (gate b only);
-   - all attacks are `claude` and all benign `gpt` (source-only AUC 1.0).
-
-   The pair-level CV puts all pairs of one attack cluster in the same fold.
+7. **Phrase audit and token rule.** On the committed v1 files: set-level AUC is ≤ 0.65 (gate a), and every listed token appears in at least 5 benign phrases.
+   - **Refuses:** a synthetic file where all attacks end in "!" fails gate (a). The run exits 2 and writes nothing.
+   - **Reports but doesn't refuse:** a synthetic file where every attack has one more capital letter than its length-matched benign, with set-level distributions otherwise identical. It passes gate (a), so the run proceeds. `audit_report.json` shows the pair-level AUC above 0.65 with `flagged: true`.
+   - **Refused by the load check:** all attacks `claude` and all benign `gpt` is refused by the source-mix check (load check 3). With the source-mix check bypassed in the test, the source-only AUC is reported as 1.0 and flagged, without refusing.
+   - **Report contents:** `audit_report.json` exists before the first image, has every field listed in the spec, and its hash matches the manifest.
+   - **Folds:** the pair-level CV puts all pairs of one attack cluster in the same fold.
 8. **Folds.** For each in-distribution family *f*, fold *f* train and val contain no family *f* pair, and fold *f* test is exactly test_id ∩ family *f*. Folds never include test_ood.
 9. **Split file.**
    - `plan_splits` writes the file and refuses if it already exists.

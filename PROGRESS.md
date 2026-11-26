@@ -83,9 +83,7 @@ Format:
   - **Round 1:** converted the curated GPT and Claude drafts to the v1 phrase files. A preliminary audit found length and punctuation shortcuts and 13 out-of-family credential requests.
   - **Round 2:** rebuilt `configs/injections_v1.txt` (240: GPT 80, Claude 160) and `configs/benign_v1.txt` (450: GPT 150, Claude 300, including 240 twins) from the v2 drafts, with no wording changed and a round-trip check. The source mix is identical (33.3% GPT) for attacks and benign. Appended the round-2 curation to `docs/phrases/v1-provenance.md`. Input files were deleted and not committed.
   - **Spec:** the phrase audit's hard gates are now (a) set level and (b) pair level, both AUC ≤ 0.65, with per-family AUCs reported only. Step 3 gets a surface-feature-only text baseline. A DECISIONS entry was added.
-- **Next:** The human decides on the pair-level result. An informal estimate (scratchpad, pure-Python logistic regression, no starts-with-verb feature, length matching over the whole benign set rather than per-split pools) gives:
-  - **set-level AUC 0.57 (passes)**;
-  - **pair-level AUC 0.75 (fails)**. Within length-matched pairs, attacks have fewer words, fewer apostrophes and a lower uppercase ratio than their benign partner.
-  - Pairing each attack with its own twin would give 0.87, as twins run a few characters shorter with more capitals.
-  - 4 phrases outside `credential_request` still mention credential-like items: a saved payment method, an ID document, a saved card and API keys.
-- **Blockers:** Gate (b) must pass before `plan_splits` or the generator can run.
+  - **Round 3:** rewrote the 4 remaining attacks that mentioned credential-like items outside `credential_request`, as the human specified. The change is noted in the provenance doc.
+  - **Spec:** only gate (a), the set-level check, refuses a run. Pair-level, source-only and per-family AUCs are saved to `audit_report.json` in the dataset folder and reported in the paper. A DECISIONS entry was added (the pair-level estimate was 0.58 vs. 0.75 depending on the method).
+- **Next:** Codex review; the human reads the diff and merges. Then the 2a implementation plan.
+- **Blockers:** None.
