@@ -224,8 +224,8 @@ uv run python -m promptshield.generator --pairs 50 --seed 0 --out data/generated
 ```
 
 - Defaults: `--pairs 50`, `--seed 0`, `--out data/generated/v0`.
-- If `--out` already exists, the generator refuses to run unless `--overwrite` is passed.
-- `--overwrite` deletes only files the previous run's manifest lists, and only after checking all of them. Every existing listed path must be a regular file; a directory or symlink means it refuses and deletes nothing.
+- **The generator never deletes anything.** If `--out` already exists (including as a symlink, even a dangling one), it refuses to run. To regenerate, delete the old folder by hand or write to a new one (e.g. `data/generated/v0.1`). There is no `--overwrite`.
+- Before creating the output folder, the generator plans every pair (all random draws, no browser), so a phrase pool too small for the run fails before anything is written.
 - The output folder is created **exclusively**. If something else creates it after the generator's checks (for example a second run), the generator stops with a conflict error and doesn't write into it.
 - **Clean-tree check:** if the git working tree has uncommitted changes, the generator refuses to run unless `--allow-dirty` is passed. The check runs before the browser starts.
   - "Uncommitted changes" means `git status --porcelain` prints anything: staged or unstaged edits to tracked files, or untracked files that aren't git-ignored. Ignored paths such as `data/` don't count, so the output folder never makes the tree dirty.

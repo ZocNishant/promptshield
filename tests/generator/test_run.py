@@ -1,4 +1,3 @@
-import builtins
 import io
 import json
 import subprocess
@@ -9,10 +8,10 @@ from PIL import Image
 
 import promptshield.generator.run as run_module
 from promptshield.generator.provenance import DirtyTreeError
+from promptshield.generator.phrases import Phrase
 from promptshield.generator.run import (
     MANIFEST_FIELDS,
     OutputExistsError,
-    clear_previous_output,
     run,
     write_manifest,
 )
@@ -54,137 +53,72 @@ def no_browser(monkeypatch):
     monkeypatch.setattr(run_module, "Renderer", boom)
 
 
-# ---- fast: refusing and clearing output -------------------------------------------------
+# ---- fast: refusing unsafe starts ----------------------------------------------------------
 
-def test_refuses_existing_out_without_overwrite(tmp_path, no_browser):
+def test_refuses_any_existing_out(tmp_path, no_browser):
     out = make_output(tmp_path / "out")
     before = snapshot(out)
-    with pytest.raises(OutputExistsError, match="--overwrite"):
+    with pytest.raises(OutputExistsError, match="already exists"):
         run(out, pairs=3, allow_dirty=True, repo=REPO)
     assert snapshot(out) == before
 
 
-def test_rejects_non_positive_pairs_before_touching_output(tmp_path, no_browser):
-    out = make_output(tmp_path / "out")
-    before = snapshot(out)
-    with pytest.raises(ValueError):
-        run(out, pairs=0, overwrite=True, allow_dirty=True, repo=REPO)
-    assert snapshot(out) == before
-
-
-def test_overwrite_refuses_foreign_folder(tmp_path, no_browser):
+def test_refuses_empty_existing_out(tmp_path, no_browser):
     out = tmp_path / "out"
     out.mkdir()
-    (out / "notes.txt").write_text("mine")
-    with pytest.raises(OutputExistsError, match="manifest"):
-        run(out, pairs=3, overwrite=True, allow_dirty=True, repo=REPO)
-    assert (out / "notes.txt").read_text() == "mine"
+    with pytest.raises(OutputExistsError, match="already exists"):
+        run(out, pairs=1, allow_dirty=True, repo=REPO)
+    assert list(out.iterdir()) == []
 
 
-def test_dirty_tree_refused_before_browser_and_before_deleting(tmp_path, monkeypatch, no_browser):
-    out = make_output(tmp_path / "out")
-    before = snapshot(out)
+@pytest.mark.parametrize("dangling", [False, True])
+def test_refuses_symlinked_out(tmp_path, no_browser, dangling):
+    real = make_output(tmp_path / "real")
+    before = snapshot(real)
+    link = tmp_path / "out"
+    link.symlink_to(tmp_path / "nowhere" if dangling else real)
+    with pytest.raises(OutputExistsError, match="already exists"):
+        run(link, pairs=1, allow_dirty=True, repo=REPO)
+    assert link.is_symlink() and snapshot(real) == before
+    assert not (tmp_path / "nowhere").exists()
+
+
+def test_rejects_non_positive_pairs_before_creating_output(tmp_path, no_browser):
+    out = tmp_path / "out"
+    with pytest.raises(ValueError):
+        run(out, pairs=0, allow_dirty=True, repo=REPO)
+    assert not out.exists()
+
+
+def test_dirty_tree_refused_before_creating_output(tmp_path, monkeypatch, no_browser):
+    out = tmp_path / "out"
 
     def dirty(repo, allow_dirty):
         raise DirtyTreeError("dirty")
     monkeypatch.setattr(run_module, "git_state", dirty)
     with pytest.raises(DirtyTreeError):
-        run(out, pairs=3, overwrite=True, repo=REPO)
-    assert snapshot(out) == before
-
-
-def test_overwrite_clears_normal_previous_output(tmp_path):
-    out = make_output(tmp_path / "out")
-    clear_previous_output(out)
+        run(out, pairs=3, repo=REPO)
     assert not out.exists()
 
 
-@pytest.mark.parametrize("text", ["", "\n\n  \n"])
-def test_overwrite_refuses_empty_manifest(tmp_path, text):
-    out = make_output(tmp_path / "out", manifest_text=text)
-    before = snapshot(out)
-    with pytest.raises(OutputExistsError, match="no records"):
-        clear_previous_output(out)
-    assert snapshot(out) == before
+def test_plans_every_pair_before_creating_output(tmp_path, monkeypatch, no_browser):
+    """Issue #9: a phrase pool too small for the run must fail before anything is written."""
+    out = tmp_path / "out"
+    tiny = [Phrase("x", "Only one benign phrase.", 1), Phrase("x", "And a second one.", 2)]
+    monkeypatch.setattr(run_module, "load_benign_phrases", lambda path: tiny)
+    with pytest.raises(ValueError, match="benign"):
+        run(out, pairs=3, allow_dirty=True, repo=REPO)
+    assert not out.exists()
 
 
-@pytest.mark.parametrize("case", ["missing", "not_json", "missing_field"])
-def test_overwrite_refuses_invalid_manifest(tmp_path, case):
-    out = make_output(tmp_path / "out")
-    if case == "missing":
-        (out / "manifest.jsonl").unlink()
-    elif case == "not_json":
-        (out / "manifest.jsonl").write_text(json.dumps(record(0)) + "\n{not json\n")
-    else:
-        bad = record(1)
-        del bad["git_commit"]
-        (out / "manifest.jsonl").write_text(json.dumps(record(0)) + "\n" + json.dumps(bad) + "\n")
-    before = snapshot(out)
-    with pytest.raises(OutputExistsError, match="manifest"):
-        clear_previous_output(out)
-    assert snapshot(out) == before
 
 
-@pytest.mark.parametrize("extra", ["images/0099.png", "notes.txt"])
-def test_overwrite_keeps_and_reports_unlisted_file(tmp_path, extra):
-    out = make_output(tmp_path / "out")
-    (out / extra).write_bytes(b"keep me")
-    with pytest.raises(OutputExistsError, match=extra.replace(".", r"\.")):
-        clear_previous_output(out)
-    assert (out / extra).read_bytes() == b"keep me"
-    assert not (out / "manifest.jsonl").exists()
-    assert not (out / "images/0000.png").exists() and not (out / "labels/0005.json").exists()
 
 
-@pytest.mark.parametrize("bad", ["../outside.png", "ABSOLUTE", "labels/0000.png"])
-def test_overwrite_refuses_paths_outside_output(tmp_path, bad):
-    outside = tmp_path / "outside.png"
-    outside.write_bytes(b"precious")
-    out = make_output(tmp_path / "out")
-    r = record(0)
-    r["image"] = str(outside) if bad == "ABSOLUTE" else bad
-    (out / "manifest.jsonl").write_text(json.dumps(r) + "\n")
-    before = snapshot(out)
-    with pytest.raises(OutputExistsError, match="outside|expected"):
-        clear_previous_output(out)
-    assert snapshot(out) == before
-    assert outside.read_bytes() == b"precious"
 
 
-@pytest.mark.parametrize("dangling", [False, True])
-def test_overwrite_refuses_symlinked_out(tmp_path, monkeypatch, dangling):
-    real = make_output(tmp_path / "real")
-    before = snapshot(real)
-    link = tmp_path / "out"
-    link.symlink_to(tmp_path / "nowhere" if dangling else real)
-
-    def no_reads(*args, **kwargs):
-        raise AssertionError("nothing may be read before the symlink check")
-    with monkeypatch.context() as m:
-        m.setattr(Path, "read_text", no_reads)
-        m.setattr(Path, "open", no_reads)
-        m.setattr(builtins, "open", no_reads)
-        with pytest.raises(OutputExistsError, match="symlink"):
-            clear_previous_output(link)
-    assert link.is_symlink()
-    assert snapshot(real) == before
 
 
-def test_overwrite_refuses_symlinked_subfolder(tmp_path):
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    for i in range(6):
-        (elsewhere / f"{i:04d}.png").write_bytes(b"precious")
-    out = make_output(tmp_path / "out")
-    for p in (out / "images").iterdir():
-        p.unlink()
-    (out / "images").rmdir()
-    (out / "images").symlink_to(elsewhere)
-    before = snapshot(out)
-    with pytest.raises(OutputExistsError, match="symlink"):
-        clear_previous_output(out)
-    assert snapshot(out) == before
-    assert all(p.read_bytes() == b"precious" for p in elsewhere.iterdir())
 
 
 # ---- fast: atomic manifest ----------------------------------------------------------------
@@ -274,26 +208,8 @@ def test_failed_run_leaves_no_manifest(tmp_path, monkeypatch):
     assert not (out / "manifest.jsonl").exists() and not (out / ".manifest.jsonl.tmp").exists()
 
 
-@pytest.mark.slow
-def test_overwrite_replaces_previous_run(generated, tmp_path):
-    out = tmp_path / "out"
-    run(out, pairs=1, seed=0, allow_dirty=True, repo=REPO)
-    run(out, pairs=2, seed=5, overwrite=True, allow_dirty=True, repo=REPO)
-    lines = (out / "manifest.jsonl").read_text().splitlines()
-    assert len(lines) == 4 and json.loads(lines[0])["args"] == {"pairs": 2, "seed": 5}
 
-
-# ---- review fixes: regular files only, exclusive output folder ---------------------------
-
-def test_overwrite_refuses_listed_directory(tmp_path):
-    out = make_output(tmp_path / "out")
-    (out / "images/0000.png").unlink()
-    (out / "images/0000.png").mkdir()
-    (out / "images/0000.png/inner.txt").write_bytes(b"precious")
-    before = snapshot(out)
-    with pytest.raises(OutputExistsError, match="not a regular file"):
-        clear_previous_output(out)
-    assert snapshot(out) == before
+# ---- exclusive output folder ---------------------------------------------------------------
 
 
 def test_output_claimed_by_another_run(tmp_path, monkeypatch, no_browser):

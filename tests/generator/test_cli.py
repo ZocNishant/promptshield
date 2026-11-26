@@ -8,8 +8,15 @@ def test_cli_help(capsys):
         main(["--help"])
     assert exc.value.code == 0
     out = capsys.readouterr().out
-    for flag in ("--pairs", "--seed", "--out", "--overwrite", "--allow-dirty"):
+    for flag in ("--pairs", "--seed", "--out", "--allow-dirty"):
         assert flag in out
+    assert "--overwrite" not in out
+
+
+def test_cli_has_no_overwrite_option(capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(["--overwrite"])
+    assert exc.value.code == 2
 
 
 def test_cli_reports_errors_with_exit_code_1(tmp_path, capsys):
