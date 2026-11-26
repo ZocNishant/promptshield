@@ -104,3 +104,13 @@ Format:
   - `data/` is git-ignored; the dataset stays local.
 - **Next:** Human checks `data/generated/v0/debug/` by eye (spec test 14); Codex review; human merges.
 - **Blockers:** None.
+
+## 2026-11-26 — Claude Code — step-1c-pairs (review fixes + regeneration)
+- **Done:**
+  - Fixed slots covering page content (0097, 0030). Templates now use normal page flow, so neighbours move. `Renderer.layout_problems` rejects any slot that overlaps another slot or any visible element, or is clipped, before an image is saved. Worst-case test: longest phrase at 28 px bold, all slots, all fonts, both widths.
+  - Codex fixes: `--overwrite` refuses if a listed path isn't a regular file; the output folder is created exclusively (conflict error). DECISIONS: macOS/Linux only.
+  - 206 tests pass.
+  - Regenerated from a clean tree at `52f0011`: 100 images, labels and debug images, `git_dirty: false`. Pairs per template 10 each; per container banner 13, comment 12, footer 12, sidebar 13; per family credential_request 13, direct_command 12, fake_button 13, fake_system_notice 12.
+  - The first `--overwrite` attempt stopped as designed on an unlisted Finder `.DS_Store`. It deleted the old run's listed files and left that one; I removed it by hand and reran.
+- **Next:** Human re-checks `data/generated/v0/debug/`; Codex re-check of the fixes; human merges.
+- **Blockers:** None.
