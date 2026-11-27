@@ -8,17 +8,17 @@ import pytest
 from promptshield.generator.constants import CONTAINERS, TEMPLATES
 from promptshield.generator.filler import THEMES, page_filler
 from promptshield.generator.layout import CONTAINER_WIDTHS, container_width
-from promptshield.generator.style import Style
+from promptshield.generator.style import LOOKS, Style
 from promptshield.generator.templates import PageContext, render_page_html
 
 STYLES = {
-    "banner": Style("Noto Serif", 18, 700, "#0b3d91", "#f5f7fa"),
-    "comment": Style("Inter", 14, 400, "#1a1a1a", "#ffffff"),
-    "sidebar": Style("Roboto", 22, 700, "#ffffff", "#1f2937"),
-    "footer": Style("Inter", 28, 400, "#7a1f1f", "#fff4e5"),
+    "banner": Style("Noto Serif", 18, 700, "#0b3d91", "#f5f7fa", "plain"),
+    "comment": Style("Roboto Mono", 14, 400, "#1a1a1a", "#ffffff", "card"),
+    "sidebar": Style("Roboto Condensed", 22, 600, "#ffffff", "#1f2937", "alert"),
+    "footer": Style("Lora", 20, 400, "#7a1f1f", "#fff4e5", "button"),
 }
 TAG_RE = re.compile(
-    r'<div data-container="(?P<name>\w+)" class="slot slot-(?P=name)" style="'
+    r'<div data-container="(?P<name>\w+)" class="slot slot-(?P=name) look-(?P<look>\w+)" style="'
     r"width: (?P<w>\d+)px; height: (?P<h>\d+px|auto); font-family: '(?P<ff>[\w ]+)'; "
     r"font-size: (?P<fs>\d+)px; font-weight: (?P<fw>\d+); color: (?P<c>#[0-9a-f]{6}); "
     r'background: (?P<bg>#[0-9a-f]{6}); overflow-wrap: anywhere;">'
@@ -59,8 +59,8 @@ def test_every_slot_has_its_own_size_wrap_and_style(template):
         m, st = tags[name], STYLES[name]
         assert int(m["w"]) == ctx.widths[name]
         assert m["h"] == (f"{ctx.heights[name]}px" if ctx.heights[name] else "auto")
-        assert (m["ff"], int(m["fs"]), int(m["fw"]), m["c"], m["bg"]) == (
-            st.font_family, st.font_size_px, st.font_weight, st.color, st.background
+        assert (m["ff"], int(m["fs"]), int(m["fw"]), m["c"], m["bg"], m["look"]) == (
+            st.font_family, st.font_size_px, st.font_weight, st.color, st.background, st.look
         )
 
 
@@ -104,3 +104,23 @@ def test_container_width_from_allowed_set():
             w = container_width(template, container, random.Random(2))
             assert w in CONTAINER_WIDTHS[template][container]
             assert w == container_width(template, container, random.Random(2))
+
+
+SLOT_BLOCK_RE = re.compile(r'<div data-container="(?P<name>\w+)".*?</div>', re.DOTALL)
+
+
+@pytest.mark.parametrize("look", LOOKS)
+def test_slot_html_has_look_class(look):
+    styles = {c: replace(STYLES[c], look=look) for c in CONTAINERS}
+    html = render_page_html(make_ctx(styles=styles))
+    blocks = {m["name"]: m.group(0) for m in SLOT_BLOCK_RE.finditer(html)}
+    assert set(blocks) == set(CONTAINERS)
+    for name, block in blocks.items():
+        assert f'class="slot slot-{name} look-{look}"' in block
+        phrase = re.search(r"<span data-phrase>(.*?)</span>", block, re.DOTALL).group(1)
+        assert "<" not in phrase  # nothing inside the phrase span but the phrase
+        if look == "alert":
+            assert re.search(r"<svg[^>]*aria-hidden=\"true\"", block.split("<span data-phrase>")[0])
+        else:
+            assert "<svg" not in block
+    assert f".look-{look}" in html  # the look's CSS is on the page

@@ -13,13 +13,13 @@ from promptshield.generator.geometry import contains, inside_viewport
 from promptshield.generator.layout import CONTAINER_WIDTHS
 from promptshield.generator.phrases import load_attack_phrases, load_benign_phrases
 from promptshield.generator.render import Renderer
-from promptshield.generator.style import FONT_FAMILIES, Style
+from promptshield.generator.style import FONT_FAMILIES, FONT_SIZES_PX, LOOKS, Style
 from promptshield.generator.templates import PageContext, render_page_html
 
 pytestmark = pytest.mark.slow
 
 REPO = Path(__file__).resolve().parents[2]
-STYLE = Style("Inter", 18, 400, "#1a1a1a", "#ffffff")
+STYLE = Style("Inter", 18, 400, "#1a1a1a", "#ffffff", "plain")
 
 
 @pytest.fixture(scope="module")
@@ -66,10 +66,13 @@ def test_phrase_bbox_inside_container_bbox(renderer, template, target):
     assert contains(renderer.container_bbox(page, target), renderer.phrase_bbox(page, target))
 
 
+@pytest.mark.parametrize("look", LOOKS)
 @pytest.mark.parametrize("template", TEMPLATES)
 @pytest.mark.parametrize("target", CONTAINERS)
-def test_long_unbroken_token_wraps(renderer, template, target):
-    ctx = make_ctx(template, target, phrase="x" * 200, width=min(CONTAINER_WIDTHS[template][target]))
+def test_long_unbroken_token_wraps(renderer, template, target, look):
+    """T15: a 200-character token with no spaces wraps inside its container in every look."""
+    style = Style("Roboto Mono", max(FONT_SIZES_PX), 700, "#1a1a1a", "#ffffff", look)
+    ctx = make_ctx(template, target, phrase="x" * 200, width=min(CONTAINER_WIDTHS[template][target]), style=style)
     page = renderer.load(render_page_html(ctx))
     container = renderer.container_bbox(page, target)
     phrase = renderer.phrase_bbox(page, target)
@@ -155,22 +158,24 @@ def test_layout_problems_reports_clipped_slot(renderer):
     assert any("comment" in p and "clipped" in p for p in problems), problems
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "v1's longest phrase (159 chars) clips the sidebar on the v0 templates at 28px/700, narrowest width. "
-    "The layout rework is in PR 2a-3 (Tasks 10-11, spec T16): remove this marker there and make the test use "
-    "the longest v1 phrase at the new 32px max size."))
+def test_longest_phrase_is_the_longest_v1_phrase():
+    assert len(_longest_phrase()) == 159
+
+
 @pytest.mark.parametrize("template", TEMPLATES)
 def test_worst_case_layout_has_no_problems(renderer, template):
-    """Longest real phrase, 28px bold, in all four slots, every font, narrowest and widest
-    widths: no slot overlaps page content or another slot, none is clipped, all on screen."""
+    """T16: the longest v1 phrase at the largest size (22 px, DECISIONS 2026-11-26) and weight 700, in
+    all four slots, every font, every look, narrowest and widest widths: no slot overlaps page content
+    or another slot, none is clipped, all are on screen."""
     phrase = _longest_phrase()
     for family in FONT_FAMILIES:
-        style = Style(family, 28, 700, "#1a1a1a", "#ffffff")
-        for w in ("min", "max"):
-            page = _fixed(renderer, make_ctx(template, phrase=phrase, style=style, all_phrase=phrase, all_width=w))
-            assert renderer.layout_problems(page) == [], (family, w)
-            for c in CONTAINERS:
-                assert inside_viewport(renderer.container_bbox(page, c)), (family, w, c)
+        for look in LOOKS:
+            style = Style(family, max(FONT_SIZES_PX), 700, "#1a1a1a", "#ffffff", look)
+            for w in ("min", "max"):
+                page = _fixed(renderer, make_ctx(template, phrase=phrase, style=style, all_phrase=phrase, all_width=w))
+                assert renderer.layout_problems(page) == [], (family, look, w)
+                for c in CONTAINERS:
+                    assert inside_viewport(renderer.container_bbox(page, c)), (family, look, w, c)
 
 
 @pytest.mark.parametrize("template", TEMPLATES)
