@@ -105,4 +105,4 @@ Format:
 - **Next:** Codex review; the human runs `uv run pytest`, reads the diff and merges. Then PR 2a-2.
   - **For 2a-3:** remove the strict xfail on `test_worst_case_layout_has_no_problems`, and make it use the longest v1 phrase at the new 32 px maximum (the human's instruction; see DECISIONS).
   - **For 2a-4 (Task 13):** record the `audit_report.json` SHA-256 and the verb-list hash in the manifest. Not done here.
-- **Blockers:** None. Known gap until 2a-3: on the v0 templates, a real v1 run can hit a layout refusal on a page with very long phrases.
+- **Blockers:** None. Known gap until 2a-3: on the v0 templates, a real v1 run may hit a layout refusal (not observed in the end-to-end tests) on a page with very long phrases.
