@@ -1,17 +1,23 @@
 """Print the phrase-shortcut audit for the phrase files: ``python -m promptshield.generator.audit_phrases``.
 
-Exit codes: 0 gate (a) passes; 1 gate (a) fails; 2 bad input (a malformed file, or gate (a) can't be computed).
+Prints gate (a), the other set-level numbers and the token counts; when gate (a) passes it also
+plans the canonical 7,500 pairs at seed 0 and prints the pair level (b).
+
+Exit codes: 0 gate (a) passes; 1 gate (a) fails; 2 bad input (a malformed file, gate (a) can't be
+computed, or the phrase pools miss a split minimum).
 """
 
 import argparse
 import sys
 from pathlib import Path
 
-from .audit import set_level_audit
+from .audit import pair_level_audit, set_level_audit
 from .phrases import PhraseFileError, all_attacks, load_attack_phrases, load_benign_phrases
+from .planning import make_plan
 from .surface import AUDIT_TOKENS, load_verbs, token_counts
 
 REPO = Path(__file__).resolve().parents[3]
+CANONICAL_PAIRS, CANONICAL_SEED = 7500, 0  # the pair level is reported for the canonical plan
 
 
 def format_metric(metric: dict) -> str:
@@ -34,6 +40,13 @@ def format_report(report: dict) -> str:
         (f"cv: {report['cv']['folds']} folds, random_state {report['cv']['random_state']}, "
          f"{report['cv']['score']}"),
     ]
+    if "pair_level" in report:
+        pair = report["pair_level"]
+        lines += [
+            f"pair level overall (no source, grouped by attack cluster): {format_metric(pair['overall'])}",
+            "pair level per family:",
+            *(f"  {family:<20} {format_metric(m)}" for family, m in pair["per_family"].items()),
+        ]
     return "\n".join(lines)
 
 
@@ -59,6 +72,14 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     report = set_level_audit(attacks, benign, verbs)
+    if report["gate_a"]["passed"]:  # the pair level needs a plan; plan only when gate (a) lets a run start
+        try:
+            plan = make_plan(CANONICAL_PAIRS, CANONICAL_SEED, attacks, benign)
+        except PhraseFileError as exc:
+            print(format_report(report))
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        report["pair_level"] = pair_level_audit(plan, verbs)
     print(format_report(report))
     print(format_tokens(token_counts(all_attacks(attacks)), token_counts(benign)))
     if report["gate_a"]["status"] != "ok":

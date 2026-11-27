@@ -12,7 +12,7 @@ import sys
 from collections.abc import Iterable
 from pathlib import Path
 
-from .audit import AuditGateError, enforce_gate_a, set_level_audit, write_audit_report
+from .audit import AuditGateError, enforce_gate_a, pair_level_audit, set_level_audit, write_audit_report
 from .audit_phrases import format_report
 from .clusters import check_cluster_sizes, check_holdout_boundary, cluster_phrases
 from .debug import draw_debug
@@ -99,8 +99,10 @@ def run(out: Path, pairs: int = 50, seed: int = 0, allow_dirty: bool = False, re
     attacks = load_attack_phrases(repo / INJECTIONS_FILE)
     benign = load_benign_phrases(repo / BENIGN_FILE)
     check_phrase_sets(attacks, benign)
-    audit = set_level_audit(attacks, benign, load_verbs(repo / VERBS_FILE))
-    print(format_report(audit))
+    verbs = load_verbs(repo / VERBS_FILE)
+    audit = set_level_audit(attacks, benign, verbs)
+    if not audit["gate_a"]["passed"]:
+        print(format_report(audit))  # every number is printed, even on a refusal
     enforce_gate_a(audit)  # the only audit result that refuses a run
     run_fields = {
         "git_commit": git.commit,
@@ -111,6 +113,8 @@ def run(out: Path, pairs: int = 50, seed: int = 0, allow_dirty: bool = False, re
         "templates_sha256": templates_sha256(TEMPLATES_DIR),
     }
     plan = make_plan(pairs, seed, attacks, benign)  # every random draw, no browser: a too-small pool fails here
+    audit["pair_level"] = pair_level_audit(plan, verbs)  # report only
+    print(format_report(audit))
 
     # 2. Claim the output folder exclusively: if anything created it since the checks above
     # (another run, another tool), stop instead of writing into someone else's folder.
