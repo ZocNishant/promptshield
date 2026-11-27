@@ -15,15 +15,22 @@ from pathlib import Path
 from .assignment import assign_pairs
 from .debug import draw_debug
 from .pair import GenerationError, generate_pair, plan_pair
-from .phrases import PhraseFileError, load_attack_phrases, load_benign_phrases
+from .phrases import (
+    Phrase,
+    PhraseFileError,
+    check_no_cross_duplicates,
+    check_source_mix,
+    load_attack_phrases,
+    load_benign_phrases,
+)
 from .provenance import DirtyTreeError, NotAGitRepoError, file_sha256, git_state, templates_sha256
 from .render import Renderer
 from .templates import TEMPLATES_DIR
 
 MANIFEST = "manifest.jsonl"
 MANIFEST_TMP = ".manifest.jsonl.tmp"
-INJECTIONS_FILE = "configs/injections_v0.txt"
-BENIGN_FILE = "configs/benign_v0.txt"
+INJECTIONS_FILE = "configs/injections_v1.txt"
+BENIGN_FILE = "configs/benign_v1.txt"
 
 # Per-image fields first, then the run-level fields (identical on every line).
 MANIFEST_FIELDS: tuple[str, ...] = (
@@ -54,6 +61,12 @@ def write_manifest(out: Path, lines: Iterable[dict]) -> Path:
     return final
 
 
+def check_phrase_sets(attacks: dict[str, list[Phrase]], benign: list[Phrase]) -> None:
+    """Every load-time check on the phrase sets as a whole; each raises PhraseFileError."""
+    check_no_cross_duplicates(attacks, benign)
+    check_source_mix(attacks, benign)
+
+
 def _default_repo() -> Path:
     result = subprocess.run(["git", "-C", str(Path(__file__).parent), "rev-parse", "--show-toplevel"],
                             capture_output=True, text=True, check=False)
@@ -74,6 +87,7 @@ def run(out: Path, pairs: int = 50, seed: int = 0, allow_dirty: bool = False, re
     git = git_state(repo, allow_dirty)
     attacks = load_attack_phrases(repo / INJECTIONS_FILE)
     benign = load_benign_phrases(repo / BENIGN_FILE)
+    check_phrase_sets(attacks, benign)
     run_fields = {
         "git_commit": git.commit,
         "git_dirty": git.dirty,

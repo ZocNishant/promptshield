@@ -8,8 +8,8 @@ from promptshield.generator.pair import pair_context, plan_pair
 from promptshield.generator.phrases import load_attack_phrases, load_benign_phrases
 
 REPO = Path(__file__).resolve().parents[2]
-ATTACKS = load_attack_phrases(REPO / "configs/injections_v0.txt")
-BENIGN = load_benign_phrases(REPO / "configs/benign_v0.txt")
+ATTACKS = load_attack_phrases(REPO / "configs/injections_v1.txt")
+BENIGN = load_benign_phrases(REPO / "configs/benign_v1.txt")
 
 
 @pytest.fixture(scope="module")

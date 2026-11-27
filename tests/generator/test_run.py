@@ -103,9 +103,10 @@ def test_dirty_tree_refused_before_creating_output(tmp_path, monkeypatch, no_bro
 def test_plans_every_pair_before_creating_output(tmp_path, monkeypatch, no_browser):
     """Issue #9: a phrase pool too small for the run must fail before anything is written."""
     out = tmp_path / "out"
-    tiny = [Phrase("x", "Only one benign phrase.", 1), Phrase("x", "And a second one.", 2)]
+    tiny = [Phrase("x", "gpt", "Only one benign phrase.", 1, "t"), Phrase("x", "gpt", "And a second one.", 2, "t")]
     monkeypatch.setattr(run_module, "load_benign_phrases", lambda path: tiny)
-    with pytest.raises(ValueError, match="benign"):
+    monkeypatch.setattr(run_module, "check_phrase_sets", lambda attacks, benign: None)  # tiny fails them on purpose
+    with pytest.raises(ValueError, match="no unused benign phrase left"):
         run(out, pairs=3, allow_dirty=True, repo=REPO)
     assert not out.exists()
 

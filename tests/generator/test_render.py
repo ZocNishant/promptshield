@@ -111,8 +111,8 @@ def test_versions_nonempty(renderer):
 
 
 def _longest_phrase() -> str:
-    attacks = load_attack_phrases(REPO / "configs/injections_v0.txt")
-    benign = load_benign_phrases(REPO / "configs/benign_v0.txt")
+    attacks = load_attack_phrases(REPO / "configs/injections_v1.txt")
+    benign = load_benign_phrases(REPO / "configs/benign_v1.txt")
     texts = [p.text for group in attacks.values() for p in group] + [p.text for p in benign]
     return max(texts, key=len)
 
