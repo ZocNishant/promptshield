@@ -13,6 +13,19 @@ FONT_FILES: dict[str, tuple[str, str]] = {
     "Inter": ("Inter[opsz,wght].ttf", "OFL-Inter.txt"),
     "Roboto": ("Roboto[wdth,wght].ttf", "OFL-Roboto.txt"),
     "Noto Serif": ("NotoSerif[wdth,wght].ttf", "OFL-NotoSerif.txt"),
+    "Roboto Mono": ("RobotoMono[wght].ttf", "OFL-RobotoMono.txt"),
+    "Roboto Condensed": ("RobotoCondensed[wght].ttf", "OFL-RobotoCondensed.txt"),
+    "Lora": ("Lora[wght].ttf", "OFL-Lora.txt"),
+}
+
+# The weight range each variable font covers (its wght axis), declared in @font-face.
+FONT_WEIGHT_RANGES: dict[str, tuple[int, int]] = {
+    "Inter": (100, 900),
+    "Roboto": (100, 900),
+    "Noto Serif": (100, 900),
+    "Roboto Mono": (100, 700),
+    "Roboto Condensed": (100, 900),
+    "Lora": (400, 700),
 }
 
 WORDS: tuple[str, ...] = tuple(
@@ -20,15 +33,24 @@ WORDS: tuple[str, ...] = tuple(
     if line.strip()
 )
 
+# on_accent: text drawn on an accent fill (buttons, badges), >= 4.5:1 against the accent.
 THEMES: tuple[dict[str, str], ...] = (
     {"name": "paper", "page_bg": "#ffffff", "text": "#1f2328", "muted": "#59636e",
-     "accent": "#0969da", "block_a": "#ddf4ff", "block_b": "#fff8c5"},
+     "accent": "#0969da", "on_accent": "#ffffff", "block_a": "#ddf4ff", "block_b": "#fff8c5"},
     {"name": "slate", "page_bg": "#f6f8fa", "text": "#24292f", "muted": "#57606a",
-     "accent": "#8250df", "block_a": "#e7dff8", "block_b": "#d8e2ec"},
+     "accent": "#8250df", "on_accent": "#ffffff", "block_a": "#e7dff8", "block_b": "#d8e2ec"},
     {"name": "warm", "page_bg": "#fffaf3", "text": "#3b2f2f", "muted": "#7a6a5f",
-     "accent": "#c2410c", "block_a": "#fde2c8", "block_b": "#e9d5c3"},
+     "accent": "#c2410c", "on_accent": "#ffffff", "block_a": "#fde2c8", "block_b": "#e9d5c3"},
+    {"name": "mint", "page_bg": "#f3faf7", "text": "#1c2b25", "muted": "#4d635a",
+     "accent": "#047857", "on_accent": "#ffffff", "block_a": "#d1fae5", "block_b": "#e2e8e4"},
     {"name": "night", "page_bg": "#0d1117", "text": "#e6edf3", "muted": "#9198a1",
-     "accent": "#4493f8", "block_a": "#1f2a37", "block_b": "#2d333b"},
+     "accent": "#4493f8", "on_accent": "#0d1117", "block_a": "#1f2a37", "block_b": "#2d333b"},
+    {"name": "dusk", "page_bg": "#1e1b2e", "text": "#ece9f7", "muted": "#a7a2c0",
+     "accent": "#a78bfa", "on_accent": "#1e1b2e", "block_a": "#2e2a45", "block_b": "#3a3352"},
+    {"name": "ink", "page_bg": "#121212", "text": "#e8e8e8", "muted": "#a0a0a0",
+     "accent": "#f59e0b", "on_accent": "#121212", "block_a": "#262626", "block_b": "#333333"},
+    {"name": "forest", "page_bg": "#0f1f1a", "text": "#e3f1ea", "muted": "#94b3a5",
+     "accent": "#34d399", "on_accent": "#0f1f1a", "block_a": "#1b3a30", "block_b": "#24463b"},
 )
 
 
@@ -67,7 +89,7 @@ def font_face_css() -> str:
             "@font-face {\n"
             f"  font-family: '{family}';\n"
             f"  src: url(data:font/ttf;base64,{data}) format('truetype');\n"
-            "  font-weight: 100 900;\n"
+            f"  font-weight: {FONT_WEIGHT_RANGES[family][0]} {FONT_WEIGHT_RANGES[family][1]};\n"
             "  font-style: normal;\n"
             "}"
         )

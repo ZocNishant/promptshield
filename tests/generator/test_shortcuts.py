@@ -18,11 +18,11 @@ from promptshield.generator.shortcuts import (
     predictability,
     target_top1,
 )
-from promptshield.generator.style import Style
+from promptshield.generator.style import LOOKS, Style
 
-A = Style("Inter", 16, 400, "#1a1a1a", "#ffffff")
-B = Style("Roboto", 22, 700, "#ffffff", "#1f2937")
-C = Style("Noto Serif", 14, 400, "#0b3d91", "#f5f7fa")
+A = Style("Inter", 16, 400, "#1a1a1a", "#ffffff", "plain")
+B = Style("Roboto", 22, 700, "#ffffff", "#1f2937", "card")
+C = Style("Noto Serif", 14, 400, "#0b3d91", "#f5f7fa", "alert")
 
 
 def phrase(n: int, family: str = "x") -> Phrase:
@@ -90,7 +90,7 @@ def test_plan_slot_features_has_nothing_measured():
     for name in PLAN_SLOT_FEATURES:
         assert not any(word in name for word in ("height", "lines", "slack")), name
     assert "width" in PLAN_SLOT_FEATURES
-    for prefix in ("font_family=", "font_size_px=", "font_weight=", "colors=", "container=", "template="):
+    for prefix in ("font_family=", "font_size_px=", "font_weight=", "colors=", "look=", "container=", "template="):
         assert any(name.startswith(prefix) for name in PLAN_SLOT_FEATURES), prefix
 
 
@@ -107,6 +107,17 @@ def test_plan_slot_features_rows():
     assert [r[col["width"]] for r in rows[:4]] == [700, 500, 260, 1000]
     assert rows[0][col["font_family=Roboto"]] == 1 and rows[0][col["font_family=Inter"]] == 0
     assert rows[2][col["container=sidebar"]] == 1 and rows[4][col["template=login_page"]] == 1
+    assert rows[0][col["look=card"]] == 1 and rows[1][col["look=plain"]] == 1 and rows[2][col["look=alert"]] == 1
+    assert sum(rows[0][col[f"look={look}"]] for look in LOOKS) == 1
+
+
+def test_odd_one_out_counts_look():
+    """Two slots differing only in look are different styles (spec T11: style + look)."""
+    from dataclasses import replace
+
+    other_look = replace(A, look="button")
+    styles = {"banner": other_look, "comment": A, "sidebar": A, "footer": A}
+    assert odd_one_out_rate(plan_of([pair(container="banner", styles=styles)])) == 1.0
 
 
 def test_length_gap_ks_returns_every_split_pair():

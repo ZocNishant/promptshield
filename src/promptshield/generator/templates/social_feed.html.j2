@@ -1,0 +1,43 @@
+{% extends "_base.html.j2" %}
+{% from "_slot.html.j2" import slot with context %}
+{% block extra_css %}.avatar { flex: none; width: 40px; height: 40px; border-radius: 50%; }
+.post { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid {{ ctx.theme.block_b }}; border-radius: 10px; }
+.post-head { display: flex; gap: 10px; align-items: center; font-weight: 700; }
+.post-head .muted { font-weight: 400; font-size: 13px; }
+.post-actions { display: flex; gap: 22px; font-size: 13px; color: {{ ctx.theme.muted }}; }
+.profile { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }{% endblock %}
+{% block main %}
+<div class="col" style="width: 200px; flex: none;">
+  <div class="profile">
+    <div class="block avatar" style="width: 64px; height: 64px;"></div>
+    <h2>{{ ctx.filler.item1 }}</h2>
+    <p class="muted">{{ ctx.filler.nav1 }} &middot; {{ ctx.filler.nav2 }}</p>
+    <p class="muted">{{ ctx.filler.nav3 }}</p>
+    <p class="muted">{{ ctx.filler.nav4 }}</p>
+  </div>
+  <div class="block" style="height: 200px;"></div>
+</div>
+<div class="col grow">
+  <div class="post">
+    <div class="post-head"><div class="block avatar"></div><span>{{ ctx.filler.item2 }}</span><span class="muted">2h</span></div>
+    <p>{{ ctx.filler.lead }}</p>
+    <div class="post-actions"><span>Like {{ (ctx.filler.p1 | length) % 90 + 4 }}</span><span>Reply</span><span>Share</span></div>
+  </div>
+  {{ slot("comment") }}
+  <div class="post">
+    <div class="post-head"><div class="block avatar"></div><span>{{ ctx.filler.item3 }}</span><span class="muted">5h</span></div>
+    <p>{{ ctx.filler.p1 }}</p>
+    <div class="block" style="height: 140px;"></div>
+    <div class="post-actions"><span>Like {{ (ctx.filler.p2 | length) % 90 + 4 }}</span><span>Reply</span><span>Share</span></div>
+  </div>
+</div>
+<div class="col" style="width: 320px; flex: none;">
+  {{ slot("sidebar") }}
+  <h2>{{ ctx.filler.item4 }}</h2>
+  <p class="muted">#{{ ctx.filler.nav2 | lower }}</p>
+  <p class="muted">#{{ ctx.filler.nav3 | lower }}</p>
+  <p class="muted">#{{ ctx.filler.nav4 | lower }}</p>
+  <div class="block" style="height: 160px;"></div>
+  <p class="muted">{{ ctx.filler.p3 }}</p>
+</div>
+{% endblock %}

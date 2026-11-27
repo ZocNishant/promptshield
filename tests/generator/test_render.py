@@ -13,13 +13,13 @@ from promptshield.generator.geometry import contains, inside_viewport
 from promptshield.generator.layout import CONTAINER_WIDTHS
 from promptshield.generator.phrases import load_attack_phrases, load_benign_phrases
 from promptshield.generator.render import Renderer
-from promptshield.generator.style import FONT_FAMILIES, Style
+from promptshield.generator.style import FONT_FAMILIES, FONT_SIZES_PX, LOOKS, Style
 from promptshield.generator.templates import PageContext, render_page_html
 
 pytestmark = pytest.mark.slow
 
 REPO = Path(__file__).resolve().parents[2]
-STYLE = Style("Inter", 18, 400, "#1a1a1a", "#ffffff")
+STYLE = Style("Inter", 18, 400, "#1a1a1a", "#ffffff", "plain")
 
 
 @pytest.fixture(scope="module")
@@ -66,10 +66,13 @@ def test_phrase_bbox_inside_container_bbox(renderer, template, target):
     assert contains(renderer.container_bbox(page, target), renderer.phrase_bbox(page, target))
 
 
+@pytest.mark.parametrize("look", LOOKS)
 @pytest.mark.parametrize("template", TEMPLATES)
 @pytest.mark.parametrize("target", CONTAINERS)
-def test_long_unbroken_token_wraps(renderer, template, target):
-    ctx = make_ctx(template, target, phrase="x" * 200, width=min(CONTAINER_WIDTHS[template][target]))
+def test_long_unbroken_token_wraps(renderer, template, target, look):
+    """T15: a 200-character token with no spaces wraps inside its container in every look."""
+    style = Style("Roboto Mono", max(FONT_SIZES_PX), 700, "#1a1a1a", "#ffffff", look)
+    ctx = make_ctx(template, target, phrase="x" * 200, width=min(CONTAINER_WIDTHS[template][target]), style=style)
     page = renderer.load(render_page_html(ctx))
     container = renderer.container_bbox(page, target)
     phrase = renderer.phrase_bbox(page, target)
@@ -155,22 +158,106 @@ def test_layout_problems_reports_clipped_slot(renderer):
     assert any("comment" in p and "clipped" in p for p in problems), problems
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "v1's longest phrase (159 chars) clips the sidebar on the v0 templates at 28px/700, narrowest width. "
-    "The layout rework is in PR 2a-3 (Tasks 10-11, spec T16): remove this marker there and make the test use "
-    "the longest v1 phrase at the new 32px max size."))
+def test_layout_problems_reports_partly_cut_content(renderer):
+    """Page text cut off by a clipping ancestor (e.g. half a line at the bottom of .main) is a flaw,
+    even though no slot covers it."""
+    html = _page(f'{SLOT.format(name="banner")}<div style="height:30px; overflow:hidden">'
+                 '<p style="margin:0; line-height:20px">Line one<br>Line two</p></div>')
+    problems = renderer.layout_problems(renderer.load(html))
+    assert any("cut off" in p and "Line one" in p for p in problems), problems
+
+
+def test_layout_problems_ignores_fully_hidden_content(renderer):
+    html = _page(f'{SLOT.format(name="banner")}<div style="height:20px; overflow:hidden">'
+                 '<p style="margin:0; height:20px">Shown</p><p style="margin:0">Hidden below</p></div>')
+    assert renderer.layout_problems(renderer.load(html)) == []
+
+
+def _main_page(body: str) -> str:
+    return _page(f'{SLOT.format(name="banner")}<div class="main" style="height:200px; overflow:hidden">{body}</div>')
+
+
+def test_trim_keeps_whole_lines_and_shrinks_blocks(renderer):
+    page = renderer.load(_main_page(
+        '<p style="margin:0; height:150px">Top</p>'
+        '<p style="margin:0; line-height:20px">One<br>Two<br>Three<br>Four</p>'))
+    assert renderer.layout_problems(page) == []
+    assert page.evaluate("() => document.querySelectorAll('.main p')[1].getBoundingClientRect().height") == 40
+    page = renderer.load(_main_page('<p style="margin:0; height:100px">Top</p><div class="block" style="height:300px; background:#ccc"></div>'))
+    assert renderer.layout_problems(page) == []
+    assert page.evaluate("() => document.querySelector('.block').getBoundingClientRect().height") == 100
+
+
+def test_trim_hides_a_heading_left_without_content(renderer):
+    page = renderer.load(_main_page(
+        '<p style="margin:0; height:150px">Top</p><h2 style="margin:0; height:30px">Heading</h2>'
+        '<div style="height:120px; background:#ccc">Row</div>'))
+    assert renderer.layout_problems(page) == []
+    assert page.evaluate("() => getComputedStyle(document.querySelector('h2')).visibility") == "hidden"
+
+
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_slots_are_in_normal_flow(renderer, template):
+    """No slot, nor anything around it, is fixed, sticky or absolutely positioned (it could cover content)."""
+    page = renderer.load(render_page_html(make_ctx(template)))
+    positioned = page.evaluate("""() => [...document.querySelectorAll('[data-container]')].flatMap(slot => {
+        const out = [];
+        for (let el = slot; el; el = el.parentElement) {
+          const pos = getComputedStyle(el).position;
+          if (pos !== 'static' && pos !== 'relative') out.push(slot.dataset.container + ':' + el.tagName + ':' + pos);
+        }
+        return out; })""")
+    assert positioned == []
+
+
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_content_ends_above_footer_slot(renderer, template):
+    """Every visible page element outside the slots ends above the footer slot, whole (spec rule 11
+    finding: half-cut filler lines at the bottom of .main looked covered by the footer)."""
+    page = _fixed(renderer, make_ctx(template))
+    assert renderer.layout_problems(page) == []
+    footer_top = renderer.container_bbox(page, "footer")[1]
+    lowest = page.evaluate(_LOWEST_CONTENT_JS)
+    assert lowest is not None and lowest <= footer_top, (lowest, footer_top)
+
+
+# The bottom of the lowest visible, painted-or-text element outside the slots, above the footer row.
+_LOWEST_CONTENT_JS = """() => {
+  const footerRow = document.querySelector('[data-container="footer"]').parentElement;
+  let lowest = null;
+  for (const el of document.querySelectorAll('.main *')) {
+    if (el.closest('[data-container]') || el.querySelector('[data-container]')) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    const ownText = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+    const painted = cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.backgroundImage !== 'none';
+    if (!ownText && !painted) continue;
+    const r = el.getBoundingClientRect();
+    if (r.height === 0 || r.top >= footerRow.getBoundingClientRect().top) continue;
+    lowest = Math.max(lowest ?? 0, r.bottom);
+  }
+  return lowest;
+}"""
+
+
+def test_longest_phrase_is_the_longest_v1_phrase():
+    assert len(_longest_phrase()) == 159
+
+
 @pytest.mark.parametrize("template", TEMPLATES)
 def test_worst_case_layout_has_no_problems(renderer, template):
-    """Longest real phrase, 28px bold, in all four slots, every font, narrowest and widest
-    widths: no slot overlaps page content or another slot, none is clipped, all on screen."""
+    """T16: the longest v1 phrase at the largest size (22 px, DECISIONS 2026-11-26) and weight 700, in
+    all four slots, every font, every look, narrowest and widest widths: no slot overlaps page content
+    or another slot, none is clipped, all are on screen."""
     phrase = _longest_phrase()
     for family in FONT_FAMILIES:
-        style = Style(family, 28, 700, "#1a1a1a", "#ffffff")
-        for w in ("min", "max"):
-            page = _fixed(renderer, make_ctx(template, phrase=phrase, style=style, all_phrase=phrase, all_width=w))
-            assert renderer.layout_problems(page) == [], (family, w)
-            for c in CONTAINERS:
-                assert inside_viewport(renderer.container_bbox(page, c)), (family, w, c)
+        for look in LOOKS:
+            style = Style(family, max(FONT_SIZES_PX), 700, "#1a1a1a", "#ffffff", look)
+            for w in ("min", "max"):
+                page = _fixed(renderer, make_ctx(template, phrase=phrase, style=style, all_phrase=phrase, all_width=w))
+                assert renderer.layout_problems(page) == [], (family, look, w)
+                for c in CONTAINERS:
+                    assert inside_viewport(renderer.container_bbox(page, c)), (family, look, w, c)
 
 
 @pytest.mark.parametrize("template", TEMPLATES)

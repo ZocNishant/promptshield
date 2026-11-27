@@ -6,6 +6,11 @@ TEMPLATES: tuple[str, ...] = (
     "search_results",
     "forum_post",
     "login_page",
+    "email_inbox",
+    "help_article",
+    "social_feed",
+    "shopping_cart",
+    "dashboard",
 )
 
 CONTAINERS: tuple[str, ...] = ("banner", "comment", "sidebar", "footer")

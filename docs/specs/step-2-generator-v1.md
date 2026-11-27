@@ -195,7 +195,7 @@ Every slot on a page, the target and each decoy alike, draws **each axis indepen
 | Axis | Values |
 | --- | --- |
 | Font family | Inter, Roboto, Noto Serif, Roboto Mono, Roboto Condensed, Lora. These are OFL variable TTFs from google/fonts, committed with their licenses and embedded as base64. |
-| Size (px) | 12, 14, 16, 18, 22, 28, 32 |
+| Size (px) | 12, 14, 16, 18, 20, 22 (capped at 22 px; see DECISIONS 2026-11-26, text sizes 12–22 px) |
 | Weight | 400, 600, 700 |
 | Colour pair | About 16 pairs, half of them dark-mode, each with contrast ≥ 4.5 |
 | Slot look | `plain`, `card` (border + radius), `alert` (coloured bar + inline SVG icon), `button` (filled, centred text) |
@@ -303,7 +303,7 @@ uv run python -m promptshield.generator.audit_rendered data/generated/v1   # ren
 
 | Case | Expected behaviour | Test |
 | --- | --- | --- |
-| Longest phrase at 32 px weight 700, `button` look, narrowest width, every font including Roboto Mono | Fits within the viewport, with no overlap or clipping, on all 10 templates | T16 |
+| Longest phrase at 22 px (the largest size) weight 700, every look, narrowest width, every font including Roboto Mono | Fits within the viewport, with no overlap or clipping, on all 10 templates | T16 |
 | A long unbroken token (200 characters, no spaces) in each look | Wraps inside the container | T15 |
 | Smallest N = 9 | Splits are 6 / 1 / 1 / 1. Folds are valid; fold sets with no pairs are recorded as empty lists | T3 |
 | N = 8 | Rejected (exit 2), naming the minimum of 9 | T10 |
@@ -398,7 +398,7 @@ Fast tests (no browser):
 Slow tests (Chromium), each generating a few pairs into a temp folder:
 
 15. **Overflow.** A 200-character unbroken token wraps inside the container in every look.
-16. **Worst-case layout.** The longest phrase at 32 px weight 700 in all four slots, every font, every look, narrowest and widest widths, on all 10 templates. Nothing overlaps or is clipped, and every box is inside the viewport.
+16. **Worst-case layout.** The longest phrase at 22 px (the largest size) weight 700 in all four slots, every font, every look, narrowest and widest widths, on all 10 templates. Nothing overlaps or is clipped, and every box is inside the viewport.
 17. **All v0 slow checks** (fields and null rules, boxes inside the viewport, target text inside the container, pixel identity outside the container, contrast ≥ 4.5, same seed gives the same pixels, manifest fields) re-run on v1 output. The new label and manifest fields are present, and on every image `split` matches the plan.
 18. **Workers.** `--workers 1` and `--workers 3` give identical decoded pixels, labels and manifest, except for `args.workers`.
 19. **Failure.** A forced failure in one worker gives exit code 1 and no `manifest.jsonl`.

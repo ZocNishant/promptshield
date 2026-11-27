@@ -19,15 +19,15 @@ from threadpoolctl import threadpool_limits
 from .audit import cv_folds, linear_model
 from .constants import CONTAINERS, SPLITS, TEMPLATES
 from .planning import DatasetPlan
-from .style import COLOR_PAIRS, FONT_FAMILIES, FONT_SIZES_PX, FONT_WEIGHTS, Style
+from .style import COLOR_PAIRS, FONT_FAMILIES, FONT_SIZES_PX, FONT_WEIGHTS, LOOKS, Style
 
-# One-hot style axes, then width (px), then one-hot container and template.
-# The slot look joins the style axes in Task 10.
+# One-hot style axes (including the slot look), then width (px), then one-hot container and template.
 STYLE_FEATURES: tuple[str, ...] = (
     *(f"font_family={f}" for f in FONT_FAMILIES),
     *(f"font_size_px={s}" for s in FONT_SIZES_PX),
     *(f"font_weight={w}" for w in FONT_WEIGHTS),
     *(f"colors={fg}/{bg}" for fg, bg in COLOR_PAIRS),
+    *(f"look={look}" for look in LOOKS),
 )
 PLAN_SLOT_FEATURES: tuple[str, ...] = (
     *STYLE_FEATURES,
@@ -53,6 +53,7 @@ def _style_row(style: Style) -> list[float]:
         *(float(style.font_size_px == s) for s in FONT_SIZES_PX),
         *(float(style.font_weight == w) for w in FONT_WEIGHTS),
         *(float((style.color, style.background) == pair) for pair in COLOR_PAIRS),
+        *(float(style.look == look) for look in LOOKS),
     ]
 
 

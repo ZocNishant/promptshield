@@ -1,0 +1,38 @@
+{% extends "_base.html.j2" %}
+{% from "_slot.html.j2" import slot with context %}
+{% block extra_css %}.page { font-family: 'Roboto', sans-serif; }
+.toc { display: flex; flex-direction: column; gap: 6px; padding-left: 12px; border-left: 2px solid {{ ctx.theme.muted }}; font-size: 14px; }
+.toc .here { color: {{ ctx.theme.accent }}; font-weight: 700; }
+.crumbs { font-size: 13px; color: {{ ctx.theme.muted }}; }
+.step { display: flex; gap: 10px; align-items: flex-start; }
+.step .num { flex: none; width: 24px; height: 24px; border-radius: 50%; background: {{ ctx.theme.accent }}; color: {{ ctx.theme.on_accent }}; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; }{% endblock %}
+{% block main %}
+<div class="col" style="width: 190px; flex: none;">
+  <h2>{{ ctx.filler.site }}</h2>
+  <div class="toc">
+    <span class="here">{{ ctx.filler.nav1 }}</span><span>{{ ctx.filler.nav2 }}</span>
+    <span>{{ ctx.filler.nav3 }}</span><span>{{ ctx.filler.nav4 }}</span>
+    <span>{{ ctx.filler.item5 }}</span><span>{{ ctx.filler.item6 }}</span>
+  </div>
+</div>
+<div class="col grow">
+  <div class="crumbs">{{ ctx.filler.nav1 }} / {{ ctx.filler.nav2 }}</div>
+  <h1>{{ ctx.filler.title }}</h1>
+  {{ slot("comment") }}
+  <div class="step"><span class="num">1</span><p>{{ ctx.filler.lead }}</p></div>
+  <div class="step"><span class="num">2</span><p>{{ ctx.filler.p1 }}</p></div>
+  <div class="step"><span class="num">3</span><p>{{ ctx.filler.p2 }}</p></div>
+  <p>{{ ctx.filler.p3 }}</p>
+  <div class="block" style="height: 120px;"></div>
+  <p>{{ ctx.filler.p4 }}</p>
+</div>
+<div class="col" style="width: 320px; flex: none;">
+  {{ slot("sidebar") }}
+  <h2>{{ ctx.filler.item1 }}</h2>
+  <p class="muted">{{ ctx.filler.item2 }}</p>
+  <p class="muted">{{ ctx.filler.item3 }}</p>
+  <p class="muted">{{ ctx.filler.item4 }}</p>
+  <div class="block" style="height: 140px;"></div>
+  <p class="muted">{{ ctx.filler.p1 }}</p>
+</div>
+{% endblock %}

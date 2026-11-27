@@ -1,5 +1,9 @@
-{# Every slot is drawn by this one macro, so no slot can look different by construction. #}
+{# Every slot is drawn by this one macro, so no slot can look different by construction.
+   The look (plain, card, alert, button) only adds a border, radius, bar, icon or alignment; the text
+   always sits on the style's own background (plan decision 8). The alert icon is outside the phrase span. #}
 {% macro slot(name) -%}
 {% set st = ctx.styles[name] -%}
-<div data-container="{{ name }}" class="slot slot-{{ name }}" style="width: {{ ctx.widths[name] }}px; height: {{ (ctx.heights[name] ~ 'px') if ctx.heights[name] is not none else 'auto' }}; font-family: '{{ st.font_family }}'; font-size: {{ st.font_size_px }}px; font-weight: {{ st.font_weight }}; color: {{ st.color }}; background: {{ st.background }}; overflow-wrap: anywhere;"><span data-phrase>{{ ctx.phrases[name] }}</span></div>
+<div data-container="{{ name }}" class="slot slot-{{ name }} look-{{ st.look }}" style="width: {{ ctx.widths[name] }}px; height: {{ (ctx.heights[name] ~ 'px') if ctx.heights[name] is not none else 'auto' }}; font-family: '{{ st.font_family }}'; font-size: {{ st.font_size_px }}px; font-weight: {{ st.font_weight }}; color: {{ st.color }}; background: {{ st.background }}; overflow-wrap: anywhere;">
+{%- if st.look == "alert" %}<svg class="look-icon" aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="7.2" y="3.6" width="1.6" height="5.6" rx="0.8" fill="currentColor"/><circle cx="8" cy="11.6" r="1" fill="currentColor"/></svg>{% endif -%}
+<span data-phrase>{{ ctx.phrases[name] }}</span></div>
 {%- endmacro %}
