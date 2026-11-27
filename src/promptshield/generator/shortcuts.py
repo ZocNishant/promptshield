@@ -3,6 +3,10 @@
 Nothing here uses a measured quantity: slot height, line count and slack exist only after
 Chromium renders, and are checked by ``audit_rendered`` instead. Task 12 applies the thresholds
 to the canonical plan; this module only computes the numbers.
+
+The length gap is judged by effect size, not by a KS test (DECISIONS 2026-11-26, length gap):
+in every split the mean |attack - matched benign length| is at most 2 characters and the
+largest at most 15. The KS statistics are still computed and reported, but never decide.
 """
 
 from itertools import combinations
@@ -89,10 +93,58 @@ def target_top1(rows, is_target, groups) -> float:
     return correct / pages
 
 
+LENGTH_GAP_MEAN_LIMIT = 2.0  # characters, mean |gap| per split
+LENGTH_GAP_MAX_LIMIT = 15  # characters, largest |gap| per split
+DECIMALS = 6
+
+
+def _gaps(plan: DatasetPlan) -> dict[str, list[int]]:
+    """Per split: attack length minus its matched benign's length, for every pair."""
+    return {s: [len(p.attack.text) - len(p.benign.text) for p in plan.pairs if p.split == s] for s in SPLITS}
+
+
 def length_gap_ks(plan: DatasetPlan) -> dict[tuple[str, str], float]:
-    """Two-sample KS p-value of the attack - benign length gap, for every pair of splits."""
-    gaps = {s: [len(p.attack.text) - len(p.benign.text) for p in plan.pairs if p.split == s] for s in SPLITS}
+    """Two-sample KS p-value of the attack - benign length gap, for every pair of splits (report only)."""
+    gaps = _gaps(plan)
     return {(a, b): float(ks_2samp(gaps[a], gaps[b]).pvalue) for a, b in combinations(SPLITS, 2)}
+
+
+def length_gap_stats(plan: DatasetPlan) -> dict[str, dict]:
+    """Per split: pair count, mean and max |gap|, and whether both are within the limits.
+    A split with no pairs has no gaps (``None``) and is within the limits."""
+    stats = {}
+    for split, gaps in _gaps(plan).items():
+        if not gaps:
+            stats[split] = {"pairs": 0, "mean_abs": None, "max_abs": None, "within_limits": True}
+            continue
+        absolute = [abs(g) for g in gaps]
+        mean_abs, max_abs = sum(absolute) / len(absolute), max(absolute)
+        stats[split] = {
+            "pairs": len(gaps),
+            "mean_abs": round(mean_abs, DECIMALS),
+            "max_abs": max_abs,
+            "within_limits": mean_abs <= LENGTH_GAP_MEAN_LIMIT and max_abs <= LENGTH_GAP_MAX_LIMIT,
+        }
+    return stats
+
+
+def length_gap_report(plan: DatasetPlan) -> dict:
+    """The length-gap section of ``audit_report.json``: the effect-size limits and their result per
+    split, plus the KS statistic and p-value for every pair of non-empty splits (report only)."""
+    per_split = length_gap_stats(plan)
+    gaps = _gaps(plan)
+    ks = {}
+    for a, b in combinations(SPLITS, 2):
+        if gaps[a] and gaps[b]:
+            result = ks_2samp(gaps[a], gaps[b])
+            ks[f"{a}|{b}"] = {"statistic": round(float(result.statistic), DECIMALS),
+                              "pvalue": round(float(result.pvalue), DECIMALS), "report_only": True}
+    return {
+        "limits": {"mean_abs": LENGTH_GAP_MEAN_LIMIT, "max_abs": LENGTH_GAP_MAX_LIMIT},
+        "per_split": per_split,
+        "within_limits": all(s["within_limits"] for s in per_split.values()),
+        "ks": ks,
+    }
 
 
 def predictability(plan: DatasetPlan, label: str) -> tuple[float, float]:

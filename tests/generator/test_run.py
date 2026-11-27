@@ -107,7 +107,8 @@ def test_audit_report_written_before_any_image(tmp_path, no_browser):
         run(out, pairs=9, allow_dirty=True, repo=REPO)
     report = json.loads((out / "audit_report.json").read_text())
     assert report["gate_a"]["passed"] is True
-    assert {"gate_a", "source_only", "per_family_set", "top_weights", "cv", "pair_level"} <= set(report)
+    assert {"gate_a", "source_only", "per_family_set", "top_weights", "cv", "pair_level", "length_gap"} <= set(report)
+    assert set(report["length_gap"]["per_split"]) == {"train", "val", "test_id", "test_ood"}
     assert report["pair_level"]["overall"]["status"] == "unavailable"  # 9 pairs: too few for 5-fold CV
     assert not any((out / "images").iterdir())
 

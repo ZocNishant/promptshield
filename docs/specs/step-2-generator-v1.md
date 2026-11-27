@@ -341,7 +341,7 @@ uv run python -m promptshield.generator.audit_rendered data/generated/v1   # ren
 | Height, slack, line count | Height = greater measured height of attack vs. matched benign; slack = slot height − shown text height | Height = greater of shadow attack vs. shown benign; slack the same way | Yes | Only known after Chromium measures wrapped text, so tested on rendered output: T20 (machinery), T22 (canonical dataset) |
 | Container, position, drawing order, page flow | Stratified per split; normal flow | All four containers on every page; same flow | Yes | Layout check on every image; T16 |
 | Covering other content | Never | Never | Yes | Layout check on every image |
-| Phrase length | Length-matched benign; gap distribution | Benign length-matched to a shadow attack from the same split pool | Yes | T13 (KS test on the gap, per split) |
+| Phrase length | Length-matched benign; gap distribution | Benign length-matched to a shadow attack from the same split pool | Yes | T13 (effect-size limits on the gap, per split; KS report-only) |
 | Phrase surface features (length, punctuation, casing, digits, starts-with-verb) | Attacks | Benign (as a set, and as each attack's length-matched partner) | Must be ≈ chance | Gate (a) set level, AUC ≤ 0.65, refuses (T7). Pair-level (b), source-only and per-family AUCs are reported in `audit_report.json` and not gating. The Step 3 surface-only baseline measures what remains |
 | Drafting LLM (`source`) | Attack-set source mix | Benign source mix | Yes, within 5 pp for each source (per-family mixes may differ) | Source-mix check (T2); source-only audit AUC ≤ 0.55 (T7); per-family surface audit without source (T7) |
 | Single tokens (`agent`, `AI`, `!`, …) | May be more common (real signal) | Each appears in ≥ 5 benign phrases | Not forced; never exclusive | Token rule (T7) |
@@ -391,7 +391,7 @@ Fast tests (no browser):
 10. **Bounds.** `--pairs` 8 and 100,001, `--seed` −1, and `--workers` 0 and 33 each fail with exit 2 and write nothing; `--pairs` 9 and 100,000 are accepted by validation. For every N in 1–8, largest remainder leaves some split empty, which pins why 9 is the minimum.
 11. **Odd one out.** On the canonical plan, the target is the odd one out on ≤ 10% of pages.
 12. **Plan metadata classifier.** With no height (and no other feature that needs a browser), target top-1 accuracy on the canonical plan is ≤ 30%. The test asserts that the feature set contains no measured quantity.
-13. **Length gap.** The attack−benign length gap has the same distribution in every split (each pairwise two-sample KS test, p > 0.01).
+13. **Length gap.** In every split, the mean |attack length − matched benign length| is **≤ 2 characters** and the largest is **≤ 15 characters**. The pairwise two-sample KS statistics and p-values are still computed and written to `audit_report.json` under `length_gap`, but they are report-only and never fail a test. *(Changed 2026-11-26 from "each pairwise KS test, p > 0.01"; see DECISIONS.md.)*
 14. **Family and split independence.** Family can't be predicted from style, look, template or container: accuracy within 5 points of chance, under cross-validation. The same holds with split as the label.
 
 Slow tests (Chromium), each generating a few pairs into a temp folder:

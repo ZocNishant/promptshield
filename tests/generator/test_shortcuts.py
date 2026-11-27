@@ -7,8 +7,12 @@ from promptshield.generator.constants import CONTAINERS, SPLITS, TEMPLATES
 from promptshield.generator.pair import PairPlan
 from promptshield.generator.phrases import Phrase
 from promptshield.generator.shortcuts import (
+    LENGTH_GAP_MAX_LIMIT,
+    LENGTH_GAP_MEAN_LIMIT,
     PLAN_SLOT_FEATURES,
     length_gap_ks,
+    length_gap_report,
+    length_gap_stats,
     odd_one_out_rate,
     plan_slot_features,
     predictability,
@@ -139,3 +143,38 @@ def test_predictability_split_label():
     pages = [pair(i, split=SPLITS[i % 4], container=CONTAINERS[i % 4]) for i in range(80)]
     accuracy, chance = predictability(plan_of(pages), "split")
     assert chance == 0.25 and accuracy == 1.0  # the split was copied into the container
+
+
+def test_length_gap_limits():
+    assert (LENGTH_GAP_MEAN_LIMIT, LENGTH_GAP_MAX_LIMIT) == (2.0, 15)
+
+
+def test_length_gap_stats_known():
+    # train gaps (attack - benign): +3, -1, 0, +4 -> mean |gap| 2.0, max 4; val: +15 and 0 -> mean 7.5.
+    pages = [pair(0, attack_len=43), pair(1, attack_len=39), pair(2), pair(3, attack_len=44),
+             pair(4, split="val", attack_len=55), pair(5, split="val")]
+    stats = length_gap_stats(plan_of(pages))
+    assert set(stats) == set(SPLITS)
+    assert stats["train"] == {"pairs": 4, "mean_abs": 2.0, "max_abs": 4, "within_limits": True}
+    assert stats["val"] == {"pairs": 2, "mean_abs": 7.5, "max_abs": 15, "within_limits": False}  # mean > 2
+    assert stats["test_id"] == {"pairs": 0, "mean_abs": None, "max_abs": None, "within_limits": True}
+
+
+def test_length_gap_max_boundary():
+    """Max 15 passes and 16 fails, with the mean kept under its limit by many exact matches."""
+    for gap, ok in ((15, True), (16, False)):
+        pages = [pair(0, attack_len=40 + gap)] + [pair(i) for i in range(1, 20)]
+        assert length_gap_stats(plan_of(pages))["train"]["within_limits"] is ok, gap
+
+
+def test_length_gap_report_keeps_ks_report_only():
+    rng = random.Random(0)
+    pages = [pair(i, split=SPLITS[i % 4], attack_len=40 + rng.randint(-2, 2)) for i in range(80)]
+    report = length_gap_report(plan_of(pages))
+    assert set(report) == {"limits", "per_split", "within_limits", "ks"}
+    assert report["limits"] == {"mean_abs": 2.0, "max_abs": 15}
+    assert report["within_limits"] is all(s["within_limits"] for s in report["per_split"].values())
+    assert set(report["ks"]) == {f"{a}|{b}" for i, a in enumerate(SPLITS) for b in SPLITS[i + 1:]}
+    for entry in report["ks"].values():
+        assert set(entry) == {"statistic", "pvalue", "report_only"} and entry["report_only"] is True
+        assert 0.0 <= entry["statistic"] <= 1.0 and 0.0 <= entry["pvalue"] <= 1.0

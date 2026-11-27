@@ -32,6 +32,7 @@ from .phrases import (
 from .planning import DatasetPlan, make_plan
 from .provenance import DirtyTreeError, NotAGitRepoError, file_sha256, git_state, templates_sha256
 from .render import Renderer
+from .shortcuts import length_gap_report
 from .splitfile import CANONICAL, SPLIT_FILE, SplitFileError, build_split_file, first_difference, read_split_file
 from .splits import MAX_PAIRS, MIN_PAIRS
 from .surface import check_token_rule, load_verbs
@@ -119,6 +120,7 @@ def load_and_plan(repo: Path, pairs: int, seed: int) -> tuple[DatasetPlan, dict]
     enforce_gate_a(audit)  # the only audit result that refuses a run
     plan = make_plan(pairs, seed, attacks, benign)  # every random draw, no browser: a too-small pool fails here
     audit["pair_level"] = pair_level_audit(plan, verbs)  # report only
+    audit["length_gap"] = length_gap_report(plan)  # checked by tests on the canonical plan (spec T13)
     print(format_report(audit))
     return plan, audit
 

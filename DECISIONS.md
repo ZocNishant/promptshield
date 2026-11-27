@@ -267,3 +267,11 @@ Format:
   6. The plan's test asked for the cluster count, which the true condition wouldn't otherwise name.
   7. The spec says "seeded coin flip". The generator also plans only after gate (a).
   8. Task 13 records `split_file_sha256: null` on development runs; the defaults are the plan's Global Constraints.
+
+## 2026-11-26 — Length gap: effect-size limits replace the KS hard check (human)
+- **Decision:** Spec T13 no longer requires each pairwise two-sample KS test on the attack − matched-benign length gap to give p > 0.01. Instead, in every split:
+  - the mean |attack length − matched benign length| is **≤ 2 characters**;
+  - the largest is **≤ 15 characters**.
+
+  The KS statistic and p-value for every pair of splits are still computed and written to `audit_report.json` under `length_gap`, along with the per-split mean, max and limit result. They are report-only. The check is `test_length_gap_within_limits` on `make_plan(7500, 0)` (`tests/generator/test_shortcuts_canonical.py`, which Task 12 extends). It overrides the plan's Global Constraints and Task 12 `test_length_gap_ks_all_pairs_p_gt_001`; the plan is frozen (AGENTS.md rule 9), so the change is recorded here and in the spec.
+- **Why:** With thousands of pairs, KS flags differences that don't matter in practice. On the canonical plan most gaps are exactly 0, yet train vs. test_id gives p = 0.0006. A gap of ≤ 15 characters is small next to the 12–32 px font-size variation already in the generator. Current values (mean / max characters): train 0.08 / 2, val 0.04 / 1, test_id 0.40 / 5, test_ood 0.48 / 11.
