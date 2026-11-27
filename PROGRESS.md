@@ -88,3 +88,8 @@ Format:
   - **Codex review fixes:** report-only audit metrics that can't be computed are recorded as `unavailable` with a reason and never stop the run (`--pairs 9` test). The Step 3 surface-only baseline lists its text-derived features (no source). The incorrect source-only AUC bound is removed (closes issue #13).
 - **Next:** Codex re-check; the human reads the diff and merges. Then the 2a implementation plan.
 - **Blockers:** None.
+
+## PR #TBD — step-2-plan — 2026-11-26
+- **Done:** Wrote `docs/plans/step-2a-plan.md`: 15 test-first tasks across PRs 2a-1 to 2a-4, a review focus of 5 cases and 13 decisions beyond the spec, all approved by the human. Logged in DECISIONS.md. Docs only.
+- **Next:** Codex review; the human merges. Then PR 2a-1 (`step-2a-1-phrases`) from the updated `main`, implemented in-session.
+- **Blockers:** None.
