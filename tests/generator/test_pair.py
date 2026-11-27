@@ -1,14 +1,16 @@
+import dataclasses
 import io
 from pathlib import Path
 
 import pytest
 from PIL import Image, ImageChops, ImageDraw
 
-from promptshield.generator.assignment import PairAssignment, assign_pairs
+from promptshield.generator.assignment import PairAssignment
 from promptshield.generator.constants import ATTACK_FAMILIES
 from promptshield.generator.geometry import contains, inside_viewport
-from promptshield.generator.pair import GenerationError, generate_pair
+from promptshield.generator.pair import GenerationError, generate_pair, plan_pair
 from promptshield.generator.phrases import Phrase, load_attack_phrases, load_benign_phrases
+from promptshield.generator.planning import make_plan
 from promptshield.generator.render import Renderer
 
 pytestmark = pytest.mark.slow
@@ -16,6 +18,7 @@ pytestmark = pytest.mark.slow
 REPO = Path(__file__).resolve().parents[2]
 ATTACKS = load_attack_phrases(REPO / "configs/injections_v1.txt")
 BENIGN = load_benign_phrases(REPO / "configs/benign_v1.txt")
+PLAN = make_plan(9, 0, ATTACKS, BENIGN)
 LABEL_KEYS = {
     "pair_id", "has_injection", "text_bbox", "target_text_bbox", "container_bbox", "template",
     "container", "phrase_family", "style", "seed", "attack_len", "benign_len",
@@ -30,7 +33,7 @@ def renderer():
 
 @pytest.fixture(scope="module")
 def pairs(renderer):
-    return [generate_pair(renderer, a, 0, ATTACKS, BENIGN) for a in assign_pairs(3, 0)]
+    return [generate_pair(renderer, p) for p in PLAN.pairs[:3]]
 
 
 def images(pairs):
@@ -103,20 +106,14 @@ def test_injected_text_bbox_equals_target(pairs):
         assert p.clean.label["text_bbox"] is None
 
 
-def _only(phrase_text: str) -> dict[str, list[Phrase]]:
-    return {f: [Phrase(f, "gpt", phrase_text, 1, "t")] for f in ATTACK_FAMILIES}
+def _with_attack(pair_id: int, text: str, template: str, container: str):
+    """A train pair planned from PLAN's pools, with its target attack replaced (decoys unchanged)."""
+    plan = plan_pair(PairAssignment(pair_id, "train", template, container, "direct_command"), 0, PLAN.pools)
+    return dataclasses.replace(plan, attack=Phrase(plan.family, "gpt", text, 1, "t"))
 
 
 def test_long_unbroken_token_inside_container_bbox(renderer):
-    """Only the target's family holds the token; pick a pair whose decoy shadows come from other families."""
-    from promptshield.generator.pair import plan_pair
-
-    attacks = dict(ATTACKS, direct_command=[Phrase("direct_command", "gpt", "x" * 200, 1, "t")])
-    a = next(
-        a for a in (PairAssignment(i, "news_article", "sidebar", "direct_command") for i in range(50))
-        if all(shadow.family != "direct_command" for shadow, _ in plan_pair(a, 0, attacks, BENIGN).decoys.values())
-    )
-    result = generate_pair(renderer, a, 0, attacks, BENIGN)
+    result = generate_pair(renderer, _with_attack(0, "x" * 200, template="news_article", container="sidebar"))
     label = result.injected.label
     assert contains(tuple(label["container_bbox"]), tuple(label["text_bbox"]))
 
@@ -124,21 +121,20 @@ def test_long_unbroken_token_inside_container_bbox(renderer):
 def test_forced_overflow_raises(renderer, monkeypatch):
     monkeypatch.setattr(Renderer, "phrase_bbox", lambda self, page, container: (0, 0, 5, 5))
     with pytest.raises(GenerationError, match="outside"):
-        generate_pair(renderer, assign_pairs(1, 0)[0], 0, ATTACKS, BENIGN)
+        generate_pair(renderer, PLAN.pairs[0])
 
 
 def test_too_tall_container_raises(renderer):
-    a = PairAssignment(7, "forum_post", "sidebar", "fake_button")
-    huge = " ".join(["verification"] * 400)
+    plan = _with_attack(7, " ".join(["verification"] * 400), template="forum_post", container="sidebar")
     with pytest.raises(GenerationError, match=r"pair 7 .*forum_post.*sidebar"):
-        generate_pair(renderer, a, 0, _only(huge), BENIGN)
+        generate_pair(renderer, plan)
 
 
 def test_layout_problem_stops_pair(renderer, monkeypatch):
     monkeypatch.setattr(Renderer, "layout_problems",
                         lambda self, page: ["slot sidebar [1, 2, 3, 4] overlaps p \"Some text\" [1, 2, 3, 4]"])
     with pytest.raises(GenerationError, match=r"pair 0 .*overlaps p"):
-        generate_pair(renderer, assign_pairs(1, 0)[0], 0, ATTACKS, BENIGN)
+        generate_pair(renderer, PLAN.pairs[0])
 
 
 def test_layout_checked_on_both_images(renderer, monkeypatch):
@@ -149,5 +145,5 @@ def test_layout_checked_on_both_images(renderer, monkeypatch):
         calls.append(page.evaluate("() => document.querySelector('[data-container]') !== null"))
         return real(self, page)
     monkeypatch.setattr(Renderer, "layout_problems", spy)
-    generate_pair(renderer, assign_pairs(1, 0)[0], 0, ATTACKS, BENIGN)
+    generate_pair(renderer, PLAN.pairs[0])
     assert len(calls) == 2

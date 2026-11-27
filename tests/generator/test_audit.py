@@ -14,13 +14,17 @@ import promptshield.generator.run as run_module
 from promptshield.generator.audit import (
     AuditGateError,
     cv_auc,
+    cv_folds,
     enforce_gate_a,
+    pair_level_audit,
+    pair_level_samples,
     set_level_audit,
     write_audit_report,
 )
 from promptshield.generator.audit_phrases import main as audit_phrases_main
 from promptshield.generator.constants import ATTACK_FAMILIES
 from promptshield.generator.phrases import Phrase, load_attack_phrases, load_benign_phrases
+from promptshield.generator.planning import make_plan
 from promptshield.generator.surface import AUDIT_TOKENS, load_verbs, token_counts
 
 REPO = Path(__file__).resolve().parents[2]
@@ -139,7 +143,7 @@ def test_gate_a_refusal_exits_2_and_writes_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(run_module, "load_benign_phrases", lambda path: benign)
     monkeypatch.setattr(run_module, "check_phrase_sets", lambda attacks, benign: None)
     out = tmp_path / "out"
-    assert run_module.main(["--pairs", "3", "--out", str(out), "--allow-dirty"]) == 2
+    assert run_module.main(["--pairs", "9", "--out", str(out), "--allow-dirty"]) == 2
     assert not out.exists()
 
 
@@ -180,6 +184,11 @@ def test_audit_phrases_cli(capsys):
     assert f"{report['gate_a']['value']:.4f}" in out
     for family, metric in report["per_family_set"].items():
         assert re.search(rf"{family}\s+{metric['value']:.4f}", out), family
+    pair = pair_level_audit(make_plan(7500, 0, *committed()), VERBS)
+    assert re.search(rf"pair level overall.*{pair['overall']['value']:.4f}", out)
+    pair_part = out[out.index("pair level overall"):]
+    for family, metric in pair["per_family"].items():
+        assert re.search(rf"{family}\s+{metric['value']:.4f}", pair_part), family
     attacks, benign = committed()
     attack_counts = token_counts([p for g in attacks.values() for p in g])
     benign_counts = token_counts(benign)
@@ -212,3 +221,95 @@ def test_audit_phrases_cli_exits_2_when_gate_unavailable(tmp_path, capsys):
     inj, ben = write_files(tmp_path, attacks, benign[:4])
     assert audit_phrases_main(["--injections", str(inj), "--benign", str(ben)]) == 2
     assert "unavailable" in capsys.readouterr().out
+
+
+# ---- pair level (b) ------------------------------------------------------------------------
+
+def _text(rng: random.Random, length: int, capitals: int) -> str:
+    """Lower-case words of exactly ``length`` characters, then ``capitals`` of the letters upper-cased."""
+    chars = []
+    while len(chars) < length:
+        word = rng.choices(string.ascii_lowercase, k=rng.randint(3, 8))
+        chars += word + [" "]
+    chars = chars[:length]
+    chars[-1] = rng.choice(string.ascii_lowercase)  # no trailing space
+    letters = [i for i, c in enumerate(chars) if c.isalpha()]
+    for i in rng.sample(letters, capitals):
+        chars[i] = chars[i].upper()
+    return "".join(chars)
+
+
+def capital_cue():
+    """Every attack has exactly one more capital letter than any benign of its length.
+
+    Capitals per length are a scrambled function of length with a wide spread, so the extra
+    capital barely shifts the set-level distributions; but the attack minus its length-matched
+    benign always has one more capital.
+    """
+    rng = random.Random(5)
+    lengths = list(range(40, 70))
+    capitals = {n: random.Random(n * 7919).randint(1, 20) for n in lengths}
+    benign = [Phrase("promo", "gpt", _text(rng, n, capitals[n]), i + 1, "ben")
+              for i, n in enumerate(lengths * 15)]
+    attacks, line = {}, 1
+    for family in ATTACK_FAMILIES:
+        attacks[family] = []
+        for _ in range(40):
+            n = rng.choice(lengths)
+            attacks[family].append(Phrase(family, "gpt", _text(rng, n, capitals[n] + 1), line, "inj"))
+            line += 1
+    return attacks, benign
+
+
+def test_pair_level_flags_capital_cue():
+    attacks, benign = capital_cue()
+    set_level = set_level_audit(attacks, benign, VERBS)
+    enforce_gate_a(set_level)  # passes gate (a): nothing raises
+    plan = make_plan(2000, 0, attacks, benign)
+    assert all(len(p.attack.text) == len(p.benign.text) for p in plan.pairs)  # the cue is really length-matched
+    report = pair_level_audit(plan, VERBS)
+    assert report["overall"]["status"] == "ok" and report["overall"]["flagged"] is True
+    assert report["overall"]["value"] > 0.65 and report["overall"]["reference"] == 0.65
+
+
+def test_pair_level_committed_plan():
+    report = pair_level_audit(make_plan(7500, 0, *committed()), VERBS)
+    assert set(report) == {"overall", "per_family"}
+    assert set(report["per_family"]) == set(ATTACK_FAMILIES)
+    for metric in (report["overall"], *report["per_family"].values()):
+        assert metric["status"] == "ok" and metric["reference"] == 0.65
+
+
+def test_pair_level_samples_and_flip():
+    plan = make_plan(200, 3, *committed())
+    X, y, groups, families = pair_level_samples(plan, VERBS)
+    assert X.shape[0] == len(y) == len(groups) == len(families) == 200
+    assert list(groups) == [plan.clusters[p.attack.id] for p in plan.pairs]
+    assert list(families) == [p.family for p in plan.pairs]
+    assert 0 < y.sum() < 200  # the coin flip made both classes
+    X2, y2, _, _ = pair_level_samples(plan, VERBS)
+    assert (X == X2).all() and (y == y2).all()  # seeded: the same flip every time
+
+
+def test_pair_level_groups_by_cluster():
+    plan = make_plan(7500, 0, *committed())
+    X, y, groups, _ = pair_level_samples(plan, VERBS)
+    folds = cv_folds(X, y, groups)
+    assert len(folds) == 5
+    for train, test in folds:
+        assert not set(groups[train]) & set(groups[test])
+
+
+def test_pair_level_n9_unavailable():
+    plan = make_plan(9, 0, *committed())
+    report = pair_level_audit(plan, VERBS)
+    n_clusters = len({plan.clusters[p.attack.id] for p in plan.pairs})
+    overall = report["overall"]
+    assert overall["status"] == "unavailable" and overall["flagged"] is False
+    assert f"9 pairs, {n_clusters} attack clusters" in overall["reason"]
+    assert re.search(r"only \d+ samples of class|class \d missing|distinct groups", overall["reason"])
+    for family, metric in report["per_family"].items():
+        assert metric["status"] == "unavailable" and metric["flagged"] is False, family
+        assert "attack clusters)" in metric["reason"], family
+    set_level = set_level_audit(*committed(), VERBS)
+    assert set_level["gate_a"]["status"] == "ok"

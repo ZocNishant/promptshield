@@ -249,3 +249,37 @@ Format:
   5. Results are byte-identical across runs and processes, and the report agrees with itself.
   6. Exit codes follow the spec.
   7. The layout rework belongs to 2a-3, and a strict xfail makes 2a-3 notice when it's fixed.
+
+## 2026-11-26 — PR 2a-2: splits, pair plans, folds, split file and shortcut machinery
+- **Decision:**
+  1. **Phrase-to-split dealing (plan decision 3).** Shares are exact fractions: attacks 70 / 15 / 15; benign 60 / 13.3 / 13.3 / 13.3 %, read as 3/5 and 2/15 each (the spec's 180 / 40 / 40 / 40 for 300). Clusters are sorted by (mean length, cluster id). Each goes, as a whole, to the split with the largest summed deficit. Ties go to the earliest split in an order shuffled once per pass. With the committed files at seed 0 the pools are 28 / 6 / 6 per in-distribution family and 270 / 60 / 60 / 60 benign.
+  2. **Pair-to-split (plan decision 4).** The split labels are shuffled across pair_ids. Within each split, template, container and family are stratified with per-split seeds. test_ood uses only the held-out families. `PairPlan` gains `split`. Shadow attacks come from the split's own families.
+  3. **Plan target top-1 (plan decision 7).** A binary logistic regression scores every slot. The page's guess is its highest-scoring slot, and ties go to the first slot in `CONTAINERS` order. Folds are 5-fold, grouped by page. Family and split predictability use the target's style, the template and the container, with no width.
+  4. **`plan_splits` runs after 2a-4 merges (plan decision 12).** This PR adds the tool but commits no split file.
+  5. **Exit codes (human).** Every refusal before the output folder is created exits 2: arguments, an existing `--out`, the git state, a missing or bad input file, the phrase-set checks, gate (a) and the split file. Only a failure while rendering exits 1. `run()` is now `prepare()` (all refusals) plus `render()`.
+  6. **Pair-level `unavailable` reasons (human)** end with `(<N> pairs, <K> attack clusters)`. At `--pairs 9` the overall metric has about 9 clusters, so it is really unavailable for the class count; the suffix keeps the cluster count visible.
+  7. **Pair-level coin flip.** One `rng.random() < 0.5` per pair, in pair_id order, from `Random("promptshield-pair-audit:<seed>")`. The report key is `pair_level`, with `overall` and `per_family` (all six families). `audit_phrases` plans 7,500 pairs at seed 0 and prints the pair level, but only once gate (a) passes.
+  8. **Development runs** don't read the split file and write no `splits.json`. CLI defaults are now `--pairs 7500 --seed 0 --workers 1 --out data/generated/v1`; `--workers` is validated (1–32) but unused until Task 14.
+- **Why:**
+  1–2. They follow the spec's split rules, with integer arithmetic so the plan is the same on every machine.
+  3. The spec gives no tie rule; a fixed one is deterministic, and a tied page is right only by chance.
+  5. The spec says 2 for "bad arguments or inputs found before writing"; the human chose the broad reading.
+  6. The plan's test asked for the cluster count, which the true condition wouldn't otherwise name.
+  7. The spec says "seeded coin flip". The generator also plans only after gate (a).
+  8. Task 13 records `split_file_sha256: null` on development runs; the defaults are the plan's Global Constraints.
+
+## 2026-11-26 — Length gap: effect-size limits replace the KS hard check (human)
+- **Decision:** Spec T13 no longer requires each pairwise two-sample KS test on the attack − matched-benign length gap to give p > 0.01. Instead, in every split:
+  - the mean |attack length − matched benign length| is **≤ 2 characters**;
+  - the largest is **≤ 15 characters**.
+
+  The KS statistic and p-value for every pair of splits are still computed and written to `audit_report.json` under `length_gap`, along with the per-split mean, max and limit result. They are report-only. The check is `test_length_gap_within_limits` on `make_plan(7500, 0)` (`tests/generator/test_shortcuts_canonical.py`, which Task 12 extends). It overrides the plan's Global Constraints and Task 12 `test_length_gap_ks_all_pairs_p_gt_001`; the plan is frozen (AGENTS.md rule 9), so the change is recorded here and in the spec.
+- **Why:** With thousands of pairs, KS flags differences that don't matter in practice. On the canonical plan most gaps are exactly 0, yet train vs. test_id gives p = 0.0006. A gap of ≤ 15 characters is small next to the 12–32 px font-size variation already in the generator. Current values (mean / max characters): train 0.08 / 2, val 0.04 / 1, test_id 0.40 / 5, test_ood 0.48 / 11.
+
+## 2026-11-26 — PR 2a-2 review fixes: split-file publishing and `--workers`
+- **Decision:**
+  1. `write_split_file` serializes first, then writes a temporary sibling (`.v1.json.<random>.tmp`), flushes and fsyncs it, publishes it with `os.link` to the final name, fsyncs the folder, and removes the temporary file.
+  2. Until PR 2a-4 (Task 14), `--workers` above 1 is refused with exit 2 instead of being ignored.
+- **Why:**
+  1. Opening the final path with mode `x` created it before the write finished, so a crash or a full disk could leave an empty or truncated official file that blocks every retry. A hard link is atomic and fails if the name exists, so nothing is ever replaced (the spec's no-overwrite rule), unlike `os.replace`.
+  2. Rendering is still serial, and silently ignoring a requested worker count would mislead.

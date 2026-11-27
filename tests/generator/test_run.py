@@ -58,7 +58,7 @@ def test_refuses_any_existing_out(tmp_path, no_browser):
     out = make_output(tmp_path / "out")
     before = snapshot(out)
     with pytest.raises(OutputExistsError, match="already exists"):
-        run(out, pairs=3, allow_dirty=True, repo=REPO)
+        run(out, pairs=9, allow_dirty=True, repo=REPO)
     assert snapshot(out) == before
 
 
@@ -66,7 +66,7 @@ def test_refuses_empty_existing_out(tmp_path, no_browser):
     out = tmp_path / "out"
     out.mkdir()
     with pytest.raises(OutputExistsError, match="already exists"):
-        run(out, pairs=1, allow_dirty=True, repo=REPO)
+        run(out, pairs=9, allow_dirty=True, repo=REPO)
     assert list(out.iterdir()) == []
 
 
@@ -77,7 +77,7 @@ def test_refuses_symlinked_out(tmp_path, no_browser, dangling):
     link = tmp_path / "out"
     link.symlink_to(tmp_path / "nowhere" if dangling else real)
     with pytest.raises(OutputExistsError, match="already exists"):
-        run(link, pairs=1, allow_dirty=True, repo=REPO)
+        run(link, pairs=9, allow_dirty=True, repo=REPO)
     assert link.is_symlink() and snapshot(real) == before
     assert not (tmp_path / "nowhere").exists()
 
@@ -96,7 +96,7 @@ def test_dirty_tree_refused_before_creating_output(tmp_path, monkeypatch, no_bro
         raise DirtyTreeError("dirty")
     monkeypatch.setattr(run_module, "git_state", dirty)
     with pytest.raises(DirtyTreeError):
-        run(out, pairs=3, repo=REPO)
+        run(out, pairs=9, repo=REPO)
     assert not out.exists()
 
 
@@ -104,10 +104,12 @@ def test_audit_report_written_before_any_image(tmp_path, no_browser):
     """The browser starts only after audit_report.json is on disk, and no image exists yet."""
     out = tmp_path / "out"
     with pytest.raises(AssertionError, match="Renderer must not be constructed"):
-        run(out, pairs=3, allow_dirty=True, repo=REPO)
+        run(out, pairs=9, allow_dirty=True, repo=REPO)
     report = json.loads((out / "audit_report.json").read_text())
     assert report["gate_a"]["passed"] is True
-    assert {"gate_a", "source_only", "per_family_set", "top_weights", "cv"} <= set(report)
+    assert {"gate_a", "source_only", "per_family_set", "top_weights", "cv", "pair_level", "length_gap"} <= set(report)
+    assert set(report["length_gap"]["per_split"]) == {"train", "val", "test_id", "test_ood"}
+    assert report["pair_level"]["overall"]["status"] == "unavailable"  # 9 pairs: too few for 5-fold CV
     assert not any((out / "images").iterdir())
 
 
@@ -118,8 +120,8 @@ def test_plans_every_pair_before_creating_output(tmp_path, monkeypatch, no_brows
     monkeypatch.setattr(run_module, "load_benign_phrases", lambda path: tiny)
     monkeypatch.setattr(run_module, "check_phrase_sets", lambda attacks, benign: None)  # tiny fails them on purpose
     monkeypatch.setattr(run_module, "enforce_gate_a", lambda report: None)  # and gate (a): 2 benign is too few
-    with pytest.raises(ValueError, match="no unused benign phrase left"):
-        run(out, pairs=3, allow_dirty=True, repo=REPO)
+    with pytest.raises(ValueError, match="benign pool"):
+        run(out, pairs=9, allow_dirty=True, repo=REPO)
     assert not out.exists()
 
 
@@ -155,7 +157,7 @@ def test_manifest_write_replaces_temp(tmp_path):
 @pytest.fixture(scope="module")
 def generated(tmp_path_factory):
     out = tmp_path_factory.mktemp("gen") / "out"
-    manifest = run(out, pairs=3, seed=0, allow_dirty=True, repo=REPO)
+    manifest = run(out, pairs=9, seed=0, allow_dirty=True, repo=REPO)
     return out, manifest
 
 
@@ -163,9 +165,9 @@ def generated(tmp_path_factory):
 def test_writes_expected_files(generated):
     out, manifest = generated
     for sub, ext in (("images", "png"), ("labels", "json"), ("debug", "png")):
-        assert sorted(p.name for p in (out / sub).iterdir()) == [f"{i:04d}.{ext}" for i in range(6)]
+        assert sorted(p.name for p in (out / sub).iterdir()) == [f"{i:04d}.{ext}" for i in range(18)]
     lines = manifest.read_text().splitlines()
-    assert len(lines) == 6
+    assert len(lines) == 18
     for line in lines:
         rec = json.loads(line)
         assert Image.open(out / rec["image"]).size == (1280, 800)
@@ -183,19 +185,19 @@ def test_manifest_fields(generated):
     assert all(x == run_level[0] for x in run_level)
     first = records[0]
     assert len(first["git_commit"]) == 40 and first["git_dirty"] is dirty_now
-    assert first["args"] == {"pairs": 3, "seed": 0}
+    assert first["args"] == {"pairs": 9, "seed": 0}
     for key in ("injections_sha256", "benign_sha256", "templates_sha256"):
         assert len(first[key]) == 64 and int(first[key], 16) >= 0
     assert first["playwright_version"] and first["chromium_version"]
-    assert [r["index"] for r in records] == list(range(6))
+    assert [r["index"] for r in records] == list(range(18))
 
 
 @pytest.mark.slow
 def test_same_seed_same_pixels(generated, tmp_path):
     out, _ = generated
     again = tmp_path / "again"
-    run(again, pairs=3, seed=0, allow_dirty=True, repo=REPO)
-    for i in range(6):
+    run(again, pairs=9, seed=0, allow_dirty=True, repo=REPO)
+    for i in range(18):
         a = Image.open(out / f"images/{i:04d}.png").convert("RGB")
         b = Image.open(again / f"images/{i:04d}.png").convert("RGB")
         assert a.tobytes() == b.tobytes(), i
@@ -207,14 +209,14 @@ def test_same_seed_same_pixels(generated, tmp_path):
 def test_failed_run_leaves_no_manifest(tmp_path, monkeypatch):
     real = run_module.generate_pair
 
-    def fail_on_pair_1(renderer, a, *args, **kwargs):
-        if a.pair_id == 1:
+    def fail_on_pair_1(renderer, plan):
+        if plan.pair_id == 1:
             raise run_module.GenerationError("pair 1: forced failure")
-        return real(renderer, a, *args, **kwargs)
+        return real(renderer, plan)
     monkeypatch.setattr(run_module, "generate_pair", fail_on_pair_1)
     out = tmp_path / "out"
     with pytest.raises(run_module.GenerationError):
-        run(out, pairs=3, seed=0, allow_dirty=True, repo=REPO)
+        run(out, pairs=9, seed=0, allow_dirty=True, repo=REPO)
     assert (out / "images/0000.png").exists() and (out / "images/0001.png").exists()
     assert not (out / "images/0002.png").exists() and not (out / "labels/0003.json").exists()
     assert not (out / "manifest.jsonl").exists() and not (out / ".manifest.jsonl.tmp").exists()
@@ -234,5 +236,5 @@ def test_output_claimed_by_another_run(tmp_path, monkeypatch, no_browser):
         return real_git_state(repo, allow_dirty)
     monkeypatch.setattr(run_module, "git_state", claim_then_check)
     with pytest.raises(OutputExistsError, match="conflict"):
-        run(out, pairs=1, allow_dirty=True, repo=REPO)
+        run(out, pairs=9, allow_dirty=True, repo=REPO)
     assert sorted(p.name for p in out.iterdir()) == ["theirs.txt"]

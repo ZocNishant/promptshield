@@ -2,30 +2,33 @@ from pathlib import Path
 
 import pytest
 
-from promptshield.generator.assignment import assign_pairs
 from promptshield.generator.constants import CONTAINERS
 from promptshield.generator.pair import pair_context, plan_pair
 from promptshield.generator.phrases import load_attack_phrases, load_benign_phrases
+from promptshield.generator.planning import make_plan
 
 REPO = Path(__file__).resolve().parents[2]
 ATTACKS = load_attack_phrases(REPO / "configs/injections_v1.txt")
 BENIGN = load_benign_phrases(REPO / "configs/benign_v1.txt")
 
 
+DATASET = make_plan(50, 0, ATTACKS, BENIGN)
+
+
 @pytest.fixture(scope="module")
 def plans():
-    return [plan_pair(a, 0, ATTACKS, BENIGN) for a in assign_pairs(50, 0)]
+    return DATASET.pairs
 
 
 def test_plan_is_deterministic():
-    a = assign_pairs(3, 0)[1]
-    assert plan_pair(a, 0, ATTACKS, BENIGN) == plan_pair(a, 0, ATTACKS, BENIGN)
+    a = DATASET.assignments[1]
+    assert plan_pair(a, 0, DATASET.pools) == plan_pair(a, 0, DATASET.pools)
 
 
 def test_plan_follows_assignment(plans):
-    for a, plan in zip(assign_pairs(50, 0), plans):
-        assert (plan.pair_id, plan.template, plan.container, plan.family) == (
-            a.pair_id, a.template, a.container, a.family)
+    for a, plan in zip(DATASET.assignments, plans, strict=True):
+        assert (plan.pair_id, plan.split, plan.template, plan.container, plan.family) == (
+            a.pair_id, a.split, a.template, a.container, a.family)
         assert plan.seed == a.pair_id
         assert plan.attack.family == a.family
         assert set(plan.styles) == set(plan.widths) == set(CONTAINERS)
