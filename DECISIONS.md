@@ -301,3 +301,11 @@ Format:
   3. An alert bar in the full text colour vanished when the text and page were both white (seen in a sample; AGENTS.md rule 11). A tint of the text over the slot's own background is always visible.
   5. Seen in samples: a short main column left a large empty area above the footer, which real pages rarely have.
 - **Canonical plan (`make_plan(7500, 0)`):** odd one out 0.0 (limit 0.10); plan target top-1 0.242 (limit 0.30, chance 0.25); family accuracy 0.231 vs. chance 0.225; split accuracy 0.720 vs. chance 0.720 (limit: chance + 0.05). Tests: `tests/generator/test_shortcuts_canonical.py`.
+
+## 2026-11-27 — No page content is shown cut off (PR 2a-3, human's rule-11 finding)
+- **Decision:**
+  1. `Renderer.load` trims the filler that runs past the bottom of `.main` after fonts load. A paragraph keeps the whole lines that fit. A placeholder (`.block` or `.shrink`) shrinks if at least 40 px of it fits. Anything else is hidden (`visibility: hidden`), and so is a heading left with nothing after it. Columns are walked into, and slots are never touched. Trimming only shortens what is below the fold, so no slot moves and clean and injected images trim identically.
+  2. `layout_problems` also reports any visible page element outside the slots that is partly cut off (its box differs from the part shown). The overflow and worst-case tests therefore catch it.
+  3. New tests: `test_layout_problems_reports_partly_cut_content`, `test_slots_are_in_normal_flow` (no slot or ancestor is fixed, sticky or absolute), `test_content_ends_above_footer_slot` (all 10 templates), and two trimming unit tests.
+- **Why:** The human found body text and the cart's thumbnail row apparently running under the footer slot. The footer was in normal flow and nothing overlapped it. The below-fold filler added earlier in this PR was clipped by `.main { overflow: hidden }` 12 px above the footer, and the overlap check compared slots only with the shown part of each element. Half-cut lines read as covered text, so they are a flaw (AGENTS.md rule 11).
+- **Theme balance (checked, no change):** a page's theme is drawn uniformly from the 8 themes (4 dark). On `make_plan(7500, 0)`, 49.9% of pages are dark (train 49.7%, val 50.7%, test_id 53.2%, test_ood 48.0%). The 20-pair sample has 9 of 20 dark.

@@ -16,6 +16,40 @@ _LOAD_FONTS_JS = f"""async () => {{
   await document.fonts.ready;
 }}"""
 
+# Page content that runs past the bottom of .main (the filler below the fold) is trimmed so nothing is
+# shown half cut off: a paragraph keeps the whole lines that fit, a placeholder (.block or .shrink)
+# shrinks if at least 40 px of it fits, anything else is hidden, and so is a heading left with nothing
+# after it. Columns are walked into; slots are never touched.
+# visibility/max-height only shorten what's below the fold, so no slot moves.
+_TRIM_JS = """() => {
+  const main = document.querySelector('.main');
+  if (!main) return;
+  const limit = main.getBoundingClientRect().bottom;
+  const visit = (parent) => {
+    for (const el of [...parent.children]) {
+      if (el.matches('[data-container]')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.bottom <= limit + 0.5) continue;
+      if (el.querySelector('[data-container]') || el.classList.contains('col')) { visit(el); continue; }
+      if (r.top < limit && el.tagName === 'P' && [...el.children].every(c => c.tagName === 'BR')) {
+        const lh = parseFloat(getComputedStyle(el).lineHeight);
+        const lines = Math.floor((limit - r.top) / lh + 1e-6);
+        if (lines >= 1) { el.style.maxHeight = (lines * lh) + 'px'; el.style.overflow = 'hidden'; continue; }
+      }
+      if (r.top < limit && (el.classList.contains('block') || el.classList.contains('shrink')) && limit - r.top >= 40) {
+        el.style.height = Math.floor(limit - r.top) + 'px';
+        continue;
+      }
+      el.style.visibility = 'hidden';
+      const before = el.previousElementSibling;
+      if (before && /^H[1-6]$/.test(before.tagName) && !before.querySelector('[data-container]')) {
+        before.style.visibility = 'hidden';
+      }
+    }
+  };
+  visit(main);
+}"""
+
 _RECT_JS = """([selector, perLine]) => {
   const el = document.querySelector(selector);
   if (!el) return null;
@@ -61,7 +95,7 @@ _LAYOUT_JS = """() => {
     if (!s) continue;
     const cls = (typeof el.className === 'string' && el.className) ? '.' + el.className.split(/\\s+/)[0] : '';
     const text = ownText ? ' "' + el.textContent.trim().slice(0, 30) + '"' : '';
-    elements.push({desc: el.tagName.toLowerCase() + cls + text, rect: s});
+    elements.push({desc: el.tagName.toLowerCase() + cls + text, rect: s, full: box(el)});
   }
   return {slots, elements};
 }"""
@@ -116,6 +150,7 @@ class Renderer:
     def load(self, html: str) -> Page:
         self._page.set_content(html, wait_until="load")
         self._page.evaluate(_LOAD_FONTS_JS)
+        self._page.evaluate(_TRIM_JS)
         return self._page
 
     def _rects(self, page: Page, selector: str, per_line: bool) -> list[tuple[float, float, float, float]]:
@@ -139,7 +174,8 @@ class Renderer:
         """Every way a slot fails to sit cleanly on the page; empty means the layout is fine.
 
         A slot must be fully shown (not clipped by an ancestor or the viewport), must not
-        overlap another slot, and must not overlap any other visible element.
+        overlap another slot, and must not overlap any other visible element. No other visible
+        element may be partly cut off (half a line of filler reads as covered text).
         """
         report = page.evaluate(_LAYOUT_JS)
         problems = []
@@ -148,6 +184,9 @@ class Renderer:
             r, s = slot["rect"], slot["shown"]
             if s is None or any(abs(a - b) > _EPS for a, b in zip(r, s)):
                 problems.append(f"slot {slot['name']} {_fmt(r)} is clipped (shown: {s and _fmt(s)})")
+        for el in report["elements"]:
+            if any(abs(a - b) > _EPS for a, b in zip(el["full"], el["rect"])):
+                problems.append(f"page element {el['desc']} {_fmt(el['full'])} is cut off (shown: {_fmt(el['rect'])})")
         for i, a in enumerate(slots):
             for b in slots[i + 1:]:
                 if _overlap(a["rect"], b["rect"]):

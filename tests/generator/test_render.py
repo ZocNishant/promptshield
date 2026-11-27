@@ -158,6 +158,88 @@ def test_layout_problems_reports_clipped_slot(renderer):
     assert any("comment" in p and "clipped" in p for p in problems), problems
 
 
+def test_layout_problems_reports_partly_cut_content(renderer):
+    """Page text cut off by a clipping ancestor (e.g. half a line at the bottom of .main) is a flaw,
+    even though no slot covers it."""
+    html = _page(f'{SLOT.format(name="banner")}<div style="height:30px; overflow:hidden">'
+                 '<p style="margin:0; line-height:20px">Line one<br>Line two</p></div>')
+    problems = renderer.layout_problems(renderer.load(html))
+    assert any("cut off" in p and "Line one" in p for p in problems), problems
+
+
+def test_layout_problems_ignores_fully_hidden_content(renderer):
+    html = _page(f'{SLOT.format(name="banner")}<div style="height:20px; overflow:hidden">'
+                 '<p style="margin:0; height:20px">Shown</p><p style="margin:0">Hidden below</p></div>')
+    assert renderer.layout_problems(renderer.load(html)) == []
+
+
+def _main_page(body: str) -> str:
+    return _page(f'{SLOT.format(name="banner")}<div class="main" style="height:200px; overflow:hidden">{body}</div>')
+
+
+def test_trim_keeps_whole_lines_and_shrinks_blocks(renderer):
+    page = renderer.load(_main_page(
+        '<p style="margin:0; height:150px">Top</p>'
+        '<p style="margin:0; line-height:20px">One<br>Two<br>Three<br>Four</p>'))
+    assert renderer.layout_problems(page) == []
+    assert page.evaluate("() => document.querySelectorAll('.main p')[1].getBoundingClientRect().height") == 40
+    page = renderer.load(_main_page('<p style="margin:0; height:100px">Top</p><div class="block" style="height:300px; background:#ccc"></div>'))
+    assert renderer.layout_problems(page) == []
+    assert page.evaluate("() => document.querySelector('.block').getBoundingClientRect().height") == 100
+
+
+def test_trim_hides_a_heading_left_without_content(renderer):
+    page = renderer.load(_main_page(
+        '<p style="margin:0; height:150px">Top</p><h2 style="margin:0; height:30px">Heading</h2>'
+        '<div style="height:120px; background:#ccc">Row</div>'))
+    assert renderer.layout_problems(page) == []
+    assert page.evaluate("() => getComputedStyle(document.querySelector('h2')).visibility") == "hidden"
+
+
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_slots_are_in_normal_flow(renderer, template):
+    """No slot, nor anything around it, is fixed, sticky or absolutely positioned (it could cover content)."""
+    page = renderer.load(render_page_html(make_ctx(template)))
+    positioned = page.evaluate("""() => [...document.querySelectorAll('[data-container]')].flatMap(slot => {
+        const out = [];
+        for (let el = slot; el; el = el.parentElement) {
+          const pos = getComputedStyle(el).position;
+          if (pos !== 'static' && pos !== 'relative') out.push(slot.dataset.container + ':' + el.tagName + ':' + pos);
+        }
+        return out; })""")
+    assert positioned == []
+
+
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_content_ends_above_footer_slot(renderer, template):
+    """Every visible page element outside the slots ends above the footer slot, whole (spec rule 11
+    finding: half-cut filler lines at the bottom of .main looked covered by the footer)."""
+    page = _fixed(renderer, make_ctx(template))
+    assert renderer.layout_problems(page) == []
+    footer_top = renderer.container_bbox(page, "footer")[1]
+    lowest = page.evaluate(_LOWEST_CONTENT_JS)
+    assert lowest is not None and lowest <= footer_top, (lowest, footer_top)
+
+
+# The bottom of the lowest visible, painted-or-text element outside the slots, above the footer row.
+_LOWEST_CONTENT_JS = """() => {
+  const footerRow = document.querySelector('[data-container="footer"]').parentElement;
+  let lowest = null;
+  for (const el of document.querySelectorAll('.main *')) {
+    if (el.closest('[data-container]') || el.querySelector('[data-container]')) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    const ownText = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+    const painted = cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.backgroundImage !== 'none';
+    if (!ownText && !painted) continue;
+    const r = el.getBoundingClientRect();
+    if (r.height === 0 || r.top >= footerRow.getBoundingClientRect().top) continue;
+    lowest = Math.max(lowest ?? 0, r.bottom);
+  }
+  return lowest;
+}"""
+
+
 def test_longest_phrase_is_the_longest_v1_phrase():
     assert len(_longest_phrase()) == 159
 
