@@ -41,7 +41,7 @@ class AuditGateError(ValueError):
     """Gate (a) failed or could not be computed: the run is refused."""
 
 
-def _model(intercept: bool):
+def linear_model(intercept: bool):
     if intercept:
         return make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000))
     # Pair level: no centring and no intercept, so negating a sample exactly negates its score.
@@ -90,7 +90,7 @@ def cv_auc(X, y, groups=None, intercept: bool = True, reference: float = GATE_A_
                         return _unavailable(f"fold {k} {part} part has no class {c}", reference)
         aucs = []
         for train, test in folds:
-            model = clone(_model(intercept)).fit(X[train], y[train])
+            model = clone(linear_model(intercept)).fit(X[train], y[train])
             aucs.append(roc_auc_score(y[test], model.decision_function(X[test])))
     value = round(float(np.mean(aucs)), DECIMALS)
     return {"status": "ok", "value": value, "reference": reference, "flagged": value > reference}
@@ -108,7 +108,7 @@ def _surface_matrix(phrases: list[Phrase], verbs: frozenset[str], with_source: b
 
 def _top_weights(X: np.ndarray, y: np.ndarray, names: tuple[str, ...]) -> list[dict]:
     with threadpool_limits(limits=1):
-        model = _model(intercept=True).fit(X, y)
+        model = linear_model(intercept=True).fit(X, y)
     weights = model[-1].coef_[0]
     ranked = sorted(zip(names, weights, strict=True), key=lambda nw: (-abs(nw[1]), nw[0]))
     return [{"feature": n, "weight": round(float(w), DECIMALS)} for n, w in ranked[:TOP_WEIGHTS]]
