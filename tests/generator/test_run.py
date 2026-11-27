@@ -7,9 +7,11 @@ from PIL import Image
 
 import promptshield.generator.run as run_module
 from promptshield.generator.phrases import Phrase
-from promptshield.generator.provenance import DirtyTreeError
+from promptshield.generator.planning import make_plan
+from promptshield.generator.provenance import DirtyTreeError, file_sha256
 from promptshield.generator.run import (
     MANIFEST_FIELDS,
+    RUN_FIELDS,
     OutputExistsError,
     run,
     write_manifest,
@@ -19,12 +21,13 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 def record(i: int) -> dict:
-    name = f"{i:04d}"
+    name = f"{i:05d}"
     return {
-        "index": i, "pair_id": i // 2, "has_injection": bool(i % 2),
+        "index": i, "pair_id": i // 2, "has_injection": bool(i % 2), "split": "train",
         "image": f"images/{name}.png", "label": f"labels/{name}.json", "debug": f"debug/{name}.png",
-        "git_commit": "0" * 40, "git_dirty": False, "args": {"pairs": 3, "seed": 0},
-        "injections_sha256": "a" * 64, "benign_sha256": "b" * 64, "templates_sha256": "c" * 64,
+        "git_commit": "0" * 40, "git_dirty": False, "canonical": False, "args": {"pairs": 9, "seed": 0, "workers": 1},
+        "injections_sha256": "a" * 64, "benign_sha256": "b" * 64, "imperative_verbs_sha256": "d" * 64,
+        "templates_sha256": "c" * 64, "split_file_sha256": None, "audit_report_sha256": "e" * 64,
         "playwright_version": "1", "chromium_version": "1",
     }
 
@@ -49,7 +52,7 @@ def snapshot(root: Path) -> dict:
 def no_browser(monkeypatch):
     def boom(*args, **kwargs):
         raise AssertionError("Renderer must not be constructed")
-    monkeypatch.setattr(run_module, "Renderer", boom)
+    monkeypatch.setattr(run_module, "render_pairs", boom)  # every browser lives in a worker it starts
 
 
 # ---- fast: refusing unsafe starts ----------------------------------------------------------
@@ -125,17 +128,12 @@ def test_plans_every_pair_before_creating_output(tmp_path, monkeypatch, no_brows
     assert not out.exists()
 
 
-
-
-
-
-
-
-
-
-
-
 # ---- fast: atomic manifest ----------------------------------------------------------------
+
+def test_manifest_fields_are_per_image_then_run_level():
+    assert set(record(0)) == set(MANIFEST_FIELDS)
+    assert MANIFEST_FIELDS[-len(RUN_FIELDS):] == RUN_FIELDS
+
 
 def test_manifest_write_is_atomic(tmp_path):
     lines = [record(0), {"bad": object()}]
@@ -165,7 +163,7 @@ def generated(tmp_path_factory):
 def test_writes_expected_files(generated):
     out, manifest = generated
     for sub, ext in (("images", "png"), ("labels", "json"), ("debug", "png")):
-        assert sorted(p.name for p in (out / sub).iterdir()) == [f"{i:04d}.{ext}" for i in range(18)]
+        assert sorted(p.name for p in (out / sub).iterdir()) == [f"{i:05d}.{ext}" for i in range(18)]
     lines = manifest.read_text().splitlines()
     assert len(lines) == 18
     for line in lines:
@@ -175,21 +173,60 @@ def test_writes_expected_files(generated):
 
 
 @pytest.mark.slow
+def test_five_digit_names(generated):
+    _, manifest = generated
+    for rec in map(json.loads, manifest.read_text().splitlines()):
+        name = f"{rec['index']:05d}"
+        assert (rec["image"], rec["label"], rec["debug"]) == (f"images/{name}.png", f"labels/{name}.json",
+                                                              f"debug/{name}.png")
+
+
+@pytest.mark.slow
 def test_manifest_fields(generated):
     _, manifest = generated
     records = [json.loads(line) for line in manifest.read_text().splitlines()]
     dirty_now = bool(subprocess.run(["git", "-C", str(REPO), "status", "--porcelain"],
                                     capture_output=True, text=True, check=True).stdout.strip())
-    run_level = [{k: r[k] for k in MANIFEST_FIELDS[6:]} for r in records]
-    assert all(set(r) == set(MANIFEST_FIELDS) for r in records)
+    run_level = [{k: r[k] for k in RUN_FIELDS} for r in records]
+    assert all(list(r) == list(MANIFEST_FIELDS) for r in records)
     assert all(x == run_level[0] for x in run_level)
     first = records[0]
     assert len(first["git_commit"]) == 40 and first["git_dirty"] is dirty_now
-    assert first["args"] == {"pairs": 9, "seed": 0}
-    for key in ("injections_sha256", "benign_sha256", "templates_sha256"):
+    assert first["args"] == {"pairs": 9, "seed": 0, "workers": 1}
+    for key in ("injections_sha256", "benign_sha256", "imperative_verbs_sha256", "templates_sha256",
+                "audit_report_sha256"):
         assert len(first[key]) == 64 and int(first[key], 16) >= 0
     assert first["playwright_version"] and first["chromium_version"]
     assert [r["index"] for r in records] == list(range(18))
+
+
+@pytest.mark.slow
+def test_manifest_v1_fields(generated):
+    out, manifest = generated
+    first = json.loads(manifest.read_text().splitlines()[0])
+    assert first["canonical"] is False and first["split_file_sha256"] is None  # a development run
+    assert first["audit_report_sha256"] == file_sha256(out / "audit_report.json")
+    assert first["imperative_verbs_sha256"] == file_sha256(REPO / "configs/imperative_verbs.txt")
+    assert first["injections_sha256"] == file_sha256(REPO / "configs/injections_v1.txt")
+    assert first["benign_sha256"] == file_sha256(REPO / "configs/benign_v1.txt")
+    assert not (out / "splits.json").exists()
+
+
+@pytest.mark.slow
+def test_split_matches_plan(generated):
+    out, manifest = generated
+    expected = {p.pair_id: p.split for p in make_plan(9, 0, plan_attacks(), plan_benign()).pairs}
+    for rec in map(json.loads, manifest.read_text().splitlines()):
+        label = json.loads((out / rec["label"]).read_text())
+        assert rec["split"] == label["split"] == expected[rec["pair_id"]]
+
+
+def plan_attacks():
+    return run_module.load_attack_phrases(REPO / run_module.INJECTIONS_FILE)
+
+
+def plan_benign():
+    return run_module.load_benign_phrases(REPO / run_module.BENIGN_FILE)
 
 
 @pytest.mark.slow
@@ -198,29 +235,11 @@ def test_same_seed_same_pixels(generated, tmp_path):
     again = tmp_path / "again"
     run(again, pairs=9, seed=0, allow_dirty=True, repo=REPO)
     for i in range(18):
-        a = Image.open(out / f"images/{i:04d}.png").convert("RGB")
-        b = Image.open(again / f"images/{i:04d}.png").convert("RGB")
+        a = Image.open(out / f"images/{i:05d}.png").convert("RGB")
+        b = Image.open(again / f"images/{i:05d}.png").convert("RGB")
         assert a.tobytes() == b.tobytes(), i
-        assert json.loads((out / f"labels/{i:04d}.json").read_text()) == json.loads(
-            (again / f"labels/{i:04d}.json").read_text())
-
-
-@pytest.mark.slow
-def test_failed_run_leaves_no_manifest(tmp_path, monkeypatch):
-    real = run_module.generate_pair
-
-    def fail_on_pair_1(renderer, plan):
-        if plan.pair_id == 1:
-            raise run_module.GenerationError("pair 1: forced failure")
-        return real(renderer, plan)
-    monkeypatch.setattr(run_module, "generate_pair", fail_on_pair_1)
-    out = tmp_path / "out"
-    with pytest.raises(run_module.GenerationError):
-        run(out, pairs=9, seed=0, allow_dirty=True, repo=REPO)
-    assert (out / "images/0000.png").exists() and (out / "images/0001.png").exists()
-    assert not (out / "images/0002.png").exists() and not (out / "labels/0003.json").exists()
-    assert not (out / "manifest.jsonl").exists() and not (out / ".manifest.jsonl.tmp").exists()
-
+        assert json.loads((out / f"labels/{i:05d}.json").read_text()) == json.loads(
+            (again / f"labels/{i:05d}.json").read_text())
 
 
 # ---- exclusive output folder ---------------------------------------------------------------

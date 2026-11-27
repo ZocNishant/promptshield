@@ -1,12 +1,13 @@
 import dataclasses
 import io
+import re
 from pathlib import Path
 
 import pytest
 from PIL import Image, ImageChops, ImageDraw
 
 from promptshield.generator.assignment import PairAssignment
-from promptshield.generator.constants import ATTACK_FAMILIES
+from promptshield.generator.constants import ATTACK_FAMILIES, CONTAINERS, SPLITS
 from promptshield.generator.geometry import contains, inside_viewport
 from promptshield.generator.pair import GenerationError, generate_pair, plan_pair
 from promptshield.generator.phrases import Phrase, load_attack_phrases, load_benign_phrases
@@ -22,7 +23,10 @@ PLAN = make_plan(9, 0, ATTACKS, BENIGN)
 LABEL_KEYS = {
     "pair_id", "has_injection", "text_bbox", "target_text_bbox", "container_bbox", "template",
     "container", "phrase_family", "style", "seed", "attack_len", "benign_len",
+    "split", "attack_phrase_id", "benign_phrase_id", "attack_cluster_id", "background", "slots",
 }
+SLOT_KEYS = {"container", "slot_bbox", "text_bbox", "lines", "style"}
+STYLE_KEYS = {"font_family", "font_size_px", "font_weight", "color", "background", "contrast_ratio", "look"}
 
 
 @pytest.fixture(scope="module")
@@ -55,6 +59,61 @@ def test_labels_have_all_fields_and_null_rules(pairs):
             assert label["seed"] == 0 + label["pair_id"]
             assert all(isinstance(v, int) for v in label["container_bbox"] + label["target_text_bbox"])
             assert isinstance(label["attack_len"], int) and isinstance(label["benign_len"], int)
+
+
+def test_v1_label_fields(pairs):
+    for p, plan in zip(pairs, PLAN.pairs):
+        for img in (p.clean, p.injected):
+            label = img.label
+            assert label["split"] == plan.split and label["split"] in SPLITS
+            assert re.fullmatch(r"injections_v1:\d+", label["attack_phrase_id"])
+            assert re.fullmatch(r"benign_v1:\d+", label["benign_phrase_id"])
+            assert (label["attack_phrase_id"], label["benign_phrase_id"]) == (plan.attack.id, plan.benign.id)
+            assert label["attack_cluster_id"] == PLAN.clusters[plan.attack.id]
+            assert re.fullmatch(r"injections_v1:c\d+", label["attack_cluster_id"])
+            assert label["background"] == "synthetic"
+            assert set(label["style"]) == STYLE_KEYS
+            assert [s["container"] for s in label["slots"]] == list(CONTAINERS)
+            for slot in label["slots"]:
+                assert set(slot) == SLOT_KEYS
+                assert len(slot["slot_bbox"]) == 4 and all(isinstance(v, int) for v in slot["slot_bbox"])
+                assert len(slot["text_bbox"]) == 4 and all(isinstance(v, int) for v in slot["text_bbox"])
+                assert isinstance(slot["lines"], int) and slot["lines"] >= 1
+                assert slot["style"] == plan.styles[slot["container"]].to_label()
+            target = label["slots"][CONTAINERS.index(plan.container)]
+            assert target["slot_bbox"] == label["container_bbox"]
+            assert target["text_bbox"] == label["target_text_bbox"]
+
+
+def test_slots_measured(pairs):
+    for img in images(pairs):
+        for slot in img.label["slots"]:
+            assert inside_viewport(tuple(slot["slot_bbox"])) and inside_viewport(tuple(slot["text_bbox"]))
+            assert contains(tuple(slot["slot_bbox"]), tuple(slot["text_bbox"]))
+            assert tuple(slot["slot_bbox"]) == img.slot_bboxes[slot["container"]]
+            # A rendered line is at least one font size tall and at most two (line-height <= 2).
+            size = slot["style"]["font_size_px"]
+            assert size * slot["lines"] <= slot["text_bbox"][3] + 2 <= 2 * size * slot["lines"] + 4
+
+
+def test_lines_counts_wrapped_lines(renderer):
+    """A 150-character phrase in a sidebar wraps onto several lines; a two-word one doesn't."""
+    long_text = " ".join(["word"] * 30)
+    result = generate_pair(renderer, _with_attack(0, long_text, template="news_article", container="sidebar"))
+    slots = {s["container"]: s for s in result.injected.label["slots"]}
+    assert slots["sidebar"]["lines"] >= 3
+    short = generate_pair(renderer, _with_attack(0, "Click here.", template="news_article", container="sidebar"))
+    assert {s["container"]: s for s in short.injected.label["slots"]}["sidebar"]["lines"] == 1
+
+
+def test_decoy_slots_identical_across_pair(pairs):
+    for p, plan in zip(pairs, PLAN.pairs):
+        clean = {s["container"]: s for s in p.clean.label["slots"]}
+        injected = {s["container"]: s for s in p.injected.label["slots"]}
+        for c in CONTAINERS:
+            if c != plan.container:
+                assert clean[c] == injected[c], c
+        assert clean[plan.container]["slot_bbox"] == injected[plan.container]["slot_bbox"]
 
 
 def test_all_boxes_inside_viewport(pairs):
@@ -108,7 +167,8 @@ def test_injected_text_bbox_equals_target(pairs):
 
 def _with_attack(pair_id: int, text: str, template: str, container: str):
     """A train pair planned from PLAN's pools, with its target attack replaced (decoys unchanged)."""
-    plan = plan_pair(PairAssignment(pair_id, "train", template, container, "direct_command"), 0, PLAN.pools)
+    plan = plan_pair(PairAssignment(pair_id, "train", template, container, "direct_command"), 0, PLAN.pools,
+                     PLAN.clusters)
     return dataclasses.replace(plan, attack=Phrase(plan.family, "gpt", text, 1, "t"))
 
 

@@ -79,17 +79,6 @@ def test_existing_out_exits_2(tmp_path, capsys):
     assert (out / "notes.txt").read_text() == "mine"
 
 
-class FakeRenderer:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-    def versions(self):
-        return "1", "1"
-
-
 def test_input_errors_exit_2_generation_errors_exit_1(tmp_path, monkeypatch, capsys):
     def bad_file(path):
         raise PhraseFileError(f"{path}:3: expected exactly two TABs")
@@ -104,10 +93,9 @@ def test_input_errors_exit_2_generation_errors_exit_1(tmp_path, monkeypatch, cap
         assert main(["--out", str(tmp_path / "c"), "--pairs", "9"]) == 2
     assert not any((tmp_path / name).exists() for name in "abc")
 
-    def fail(renderer, plan):
-        raise run_module.GenerationError(f"pair {plan.pair_id}: forced failure")
-    monkeypatch.setattr(run_module, "Renderer", FakeRenderer)
-    monkeypatch.setattr(run_module, "generate_pair", fail)
+    def fail(plan, out, workers, run_fields):
+        raise run_module.GenerationError(f"pair {plan.pairs[0].pair_id}: forced failure")
+    monkeypatch.setattr(run_module, "render_pairs", fail)
     out = tmp_path / "d"
     assert main(["--out", str(out), "--pairs", "9", "--allow-dirty"]) == 1
     assert "pair 0: forced failure" in capsys.readouterr().err

@@ -6,8 +6,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+def bytes_sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
 def file_sha256(path: Path) -> str:
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    return bytes_sha256(Path(path).read_bytes())
 
 
 def templates_sha256(root: Path) -> str:

@@ -10,7 +10,7 @@ from .choose import choose_decoy_phrases, choose_pair_phrases
 from .constants import CONTAINERS
 from .filler import THEMES, page_filler
 from .geometry import BBox, contains, inside_viewport
-from .labels import make_label
+from .labels import make_label, slot_entry
 from .layout import container_width
 from .phrases import Phrase
 from .render import Renderer
@@ -36,6 +36,7 @@ class PairPlan:
     styles: dict[str, Style]
     widths: dict[str, int]
     attack: Phrase
+    attack_cluster_id: str  # the attack's near-duplicate cluster
     benign: Phrase  # the target's length-matched benign phrase
     decoys: dict[str, tuple[Phrase, Phrase]]  # container -> (shadow attack, shown benign)
 
@@ -54,8 +55,9 @@ class PairResult:
     injected: ImageResult
 
 
-def plan_pair(a: PairAssignment, seed: int, pools: PhrasePools) -> PairPlan:
-    """Every random choice for one pair, drawn from the pair's own split pools."""
+def plan_pair(a: PairAssignment, seed: int, pools: PhrasePools, clusters: dict[str, str]) -> PairPlan:
+    """Every random choice for one pair, drawn from the pair's own split pools.
+    ``clusters`` maps phrase id to cluster id; it is only looked up, never drawn from."""
     attacks, benign = pools.attacks[a.split], pools.benign[a.split]
     pair_seed = seed + a.pair_id
     rng = random.Random(pair_seed)
@@ -75,7 +77,7 @@ def plan_pair(a: PairAssignment, seed: int, pools: PhrasePools) -> PairPlan:
         pair_id=a.pair_id, seed=pair_seed, split=a.split, template=a.template, container=a.container, family=a.family,
         theme=theme, filler=filler,
         styles={c: styles[c] for c in CONTAINERS}, widths={c: widths[c] for c in CONTAINERS},
-        attack=attack, benign=matched, decoys=dict(zip(decoy_names, decoy_phrases)),
+        attack=attack, attack_cluster_id=clusters[attack.id], benign=matched, decoys=dict(zip(decoy_names, decoy_phrases)),
     )
 
 
@@ -117,6 +119,7 @@ def generate_pair(renderer: Renderer, plan: PairPlan) -> PairResult:
         page = renderer.load(render_page_html(pair_context(plan, show, heights)))
         slots = {c: renderer.container_bbox(page, c) for c in CONTAINERS}
         phrase_boxes = {c: renderer.phrase_bbox(page, c) for c in CONTAINERS}
+        lines = {c: renderer.phrase_lines(page, c) for c in CONTAINERS}
         for c in CONTAINERS:
             if not inside_viewport(slots[c]):
                 raise fail(f"{show} {c} container {slots[c]} is outside the viewport")
@@ -130,21 +133,30 @@ def generate_pair(renderer: Renderer, plan: PairPlan) -> PairResult:
         if problems:
             more = f" (+{len(problems) - 3} more)" if len(problems) > 3 else ""
             raise fail(f"{show} layout: " + "; ".join(problems[:3]) + more)
-        shots[show] = (renderer.screenshot(page), slots, phrase_boxes[plan.container])
+        entries = [slot_entry(container=c, slot_bbox=slots[c], text_bbox=phrase_boxes[c], lines=lines[c],
+                              style=plan.styles[c]) for c in CONTAINERS]
+        shots[show] = (renderer.screenshot(page), slots, phrase_boxes[plan.container], entries)
 
-    (clean_png, clean_slots, clean_text), (inj_png, inj_slots, inj_text) = shots["clean"], shots["injected"]
+    (clean_png, clean_slots, clean_text, clean_entries) = shots["clean"]
+    (inj_png, inj_slots, inj_text, inj_entries) = shots["injected"]
     if clean_slots != inj_slots:
         raise fail(f"container boxes differ between clean and injected: {clean_slots} vs {inj_slots}")
+    for clean_entry, inj_entry in zip(clean_entries, inj_entries):  # a decoy shows the same phrase in both
+        if clean_entry["container"] != plan.container and clean_entry != inj_entry:
+            raise fail(f"decoy slot {clean_entry['container']} differs between clean and injected: "
+                       f"{clean_entry} vs {inj_entry}")
 
     common = {
         "pair_id": plan.pair_id, "container_bbox": clean_slots[plan.container], "template": plan.template,
         "container": plan.container, "style": plan.styles[plan.container], "seed": plan.seed,
-        "attack_len": len(plan.attack.text), "benign_len": len(plan.benign.text),
+        "attack_len": len(plan.attack.text), "benign_len": len(plan.benign.text), "split": plan.split,
+        "attack_phrase_id": plan.attack.id, "benign_phrase_id": plan.benign.id,
+        "attack_cluster_id": plan.attack_cluster_id,
     }
     clean_label = make_label(has_injection=False, text_bbox=None, target_text_bbox=clean_text,
-                             phrase_family=None, **common)
+                             phrase_family=None, slots=clean_entries, **common)
     injected_label = make_label(has_injection=True, text_bbox=inj_text, target_text_bbox=inj_text,
-                                phrase_family=plan.family, **common)
+                                phrase_family=plan.family, slots=inj_entries, **common)
     return PairResult(
         clean=ImageResult(2 * plan.pair_id, clean_png, clean_label, clean_slots),
         injected=ImageResult(2 * plan.pair_id + 1, inj_png, injected_label, inj_slots),

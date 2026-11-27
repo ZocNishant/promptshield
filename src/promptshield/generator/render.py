@@ -166,6 +166,11 @@ class Renderer:
         selector = f"{_container_selector(container)} [data-phrase]"
         return union_outward(self._rects(page, selector, per_line=True))
 
+    def phrase_lines(self, page: Page, container: str) -> int:
+        """The phrase's rendered line count: distinct rounded tops among its client rects (plan decision 10)."""
+        rects = self._rects(page, f"{_container_selector(container)} [data-phrase]", per_line=True)
+        return len({round(y) for _, y, _, h in rects if h > 0})
+
     def container_height(self, page: Page, container: str) -> float:
         (_, _, _, height), = self._rects(page, _container_selector(container), per_line=False)
         return height
