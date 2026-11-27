@@ -249,3 +249,21 @@ Format:
   5. Results are byte-identical across runs and processes, and the report agrees with itself.
   6. Exit codes follow the spec.
   7. The layout rework belongs to 2a-3, and a strict xfail makes 2a-3 notice when it's fixed.
+
+## 2026-11-26 — PR 2a-2: splits, pair plans, folds, split file and shortcut machinery
+- **Decision:**
+  1. **Phrase-to-split dealing (plan decision 3).** Shares are exact fractions: attacks 70 / 15 / 15; benign 60 / 13.3 / 13.3 / 13.3 %, read as 3/5 and 2/15 each (the spec's 180 / 40 / 40 / 40 for 300). Clusters are sorted by (mean length, cluster id). Each goes, as a whole, to the split with the largest summed deficit. Ties go to the earliest split in an order shuffled once per pass. With the committed files at seed 0 the pools are 28 / 6 / 6 per in-distribution family and 270 / 60 / 60 / 60 benign.
+  2. **Pair-to-split (plan decision 4).** The split labels are shuffled across pair_ids. Within each split, template, container and family are stratified with per-split seeds. test_ood uses only the held-out families. `PairPlan` gains `split`. Shadow attacks come from the split's own families.
+  3. **Plan target top-1 (plan decision 7).** A binary logistic regression scores every slot. The page's guess is its highest-scoring slot, and ties go to the first slot in `CONTAINERS` order. Folds are 5-fold, grouped by page. Family and split predictability use the target's style, the template and the container, with no width.
+  4. **`plan_splits` runs after 2a-4 merges (plan decision 12).** This PR adds the tool but commits no split file.
+  5. **Exit codes (human).** Every refusal before the output folder is created exits 2: arguments, an existing `--out`, the git state, a missing or bad input file, the phrase-set checks, gate (a) and the split file. Only a failure while rendering exits 1. `run()` is now `prepare()` (all refusals) plus `render()`.
+  6. **Pair-level `unavailable` reasons (human)** end with `(<N> pairs, <K> attack clusters)`. At `--pairs 9` the overall metric has about 9 clusters, so it is really unavailable for the class count; the suffix keeps the cluster count visible.
+  7. **Pair-level coin flip.** One `rng.random() < 0.5` per pair, in pair_id order, from `Random("promptshield-pair-audit:<seed>")`. The report key is `pair_level`, with `overall` and `per_family` (all six families). `audit_phrases` plans 7,500 pairs at seed 0 and prints the pair level, but only once gate (a) passes.
+  8. **Development runs** don't read the split file and write no `splits.json`. CLI defaults are now `--pairs 7500 --seed 0 --workers 1 --out data/generated/v1`; `--workers` is validated (1–32) but unused until Task 14.
+- **Why:**
+  1–2. They follow the spec's split rules, with integer arithmetic so the plan is the same on every machine.
+  3. The spec gives no tie rule; a fixed one is deterministic, and a tied page is right only by chance.
+  5. The spec says 2 for "bad arguments or inputs found before writing"; the human chose the broad reading.
+  6. The plan's test asked for the cluster count, which the true condition wouldn't otherwise name.
+  7. The spec says "seeded coin flip". The generator also plans only after gate (a).
+  8. Task 13 records `split_file_sha256: null` on development runs; the defaults are the plan's Global Constraints.

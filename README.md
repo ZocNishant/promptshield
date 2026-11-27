@@ -11,15 +11,16 @@ uv sync          # creates .venv with Python 3.11 and installs deps
 uv run pytest    # runs the tests
 ```
 
-## Generate the v0 dataset
+## Generate a dataset
 
 ```bash
 uv run playwright install chromium                     # once
-uv run python -m promptshield.generator --pairs 50 --seed 0 --out data/generated/v0
-uv run python scripts/contact_sheet.py data/generated/v0   # tiles debug images into data/generated/v0-contact/
+uv run python -m promptshield.generator.audit_phrases  # phrase-shortcut audit and token counts
+uv run python -m promptshield.generator --pairs 50 --seed 0 --out data/generated/dev-50   # a development run
+uv run python scripts/contact_sheet.py data/generated/dev-50   # tiles debug images into data/generated/dev-50-contact/
 ```
 
-The generator needs a clean git tree (or `--allow-dirty` for development) and never deletes anything: it refuses an existing `--out`, so delete the old folder by hand or pick a new one.
+The generator needs a clean git tree (or `--allow-dirty` for development) and never deletes anything: it refuses an existing `--out`, so delete the old folder by hand or pick a new one. `--pairs` is 9 to 100,000. The canonical v1 run (`--pairs 7500 --seed 0`, the defaults) also needs the committed split file `configs/splits/v1.json`, written once by `uv run python -m promptshield.generator.plan_splits`; development runs ignore it. Exit codes: 0 success, 2 refused before anything is written, 1 a failure while rendering. The v0 dataset was generated at commit `52f0011`; this code generates v1.
 
 CI (GitHub Actions) runs `ruff check` and the fast tests on every push, and the full suite with Chromium on pull requests. Locally: `uv run ruff check .` and `uv run pytest` (or `-m "not slow"`).
 

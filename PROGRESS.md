@@ -106,3 +106,17 @@ Format:
   - **For 2a-3:** remove the strict xfail on `test_worst_case_layout_has_no_problems`, and make it use the longest v1 phrase at the new 32 px maximum (the human's instruction; see DECISIONS).
   - **For 2a-4 (Task 13):** record the `audit_report.json` SHA-256 and the verb-list hash in the manifest. Not done here.
 - **Blockers:** None. Known gap until 2a-3: on the v0 templates, a real v1 run may hit a layout refusal (not observed in the end-to-end tests) on a page with very long phrases.
+
+## PR #18 — step-2a-2-planning — 2026-11-26
+- **Done:** Implemented PR 2a-2 (plan Tasks 5–9), test-first.
+  - **Task 5:** `splits.py`: `split_sizes` (largest remainder; N = 9 → 6/1/1/1, N = 7,500 → 5,400/675/675/750) and `assign_phrase_pools`, which deals whole clusters. Committed files at seed 0: 28/6/6 per in-distribution family; benign 270/60/60/60.
+  - **Task 6:** `assignment.py` stratifies within each split; `planning.py` adds `DatasetPlan`, `make_plan` and leave-one-family-out `make_folds`. `plan_pair` draws only from the pair's own split pools. `run.py` plans with `make_plan`, and `generate_pair` takes the `PairPlan`. Tests that run the generator use ≥ 9 pairs.
+  - **Task 7:** pair-level audit (b), report only, in `audit_report.json` as `pair_level`. Canonical plan: overall 0.626 (reference 0.65). Per family: direct_command 0.657, fake_system_notice 0.842, fake_button 0.791, credential_request 0.620, data_exfiltration 0.824, role_hijack 0.747. These are flagged in the report, not refused.
+  - **Task 8:** `splitfile.py` and `plan_splits`; the canonical run compares the split file and byte-copies it to `splits.json`. Bounds: `--pairs` 9–100,000, `--seed` ≥ 0, `--workers` 1–32. Exit codes: 2 for every refusal before writing (the human's choice), 1 for rendering failures. New defaults: `--pairs 7500 --out data/generated/v1`. README updated.
+  - **Task 9:** `shortcuts.py`, with odd one out, plan-slot features, target top-1, length-gap KS and predictability. Thresholds come in Task 12.
+  - DECISIONS entry added. `uv run pytest` (agent's run): 341 passed, 5 xfailed.
+- **Next:** Codex review; the human runs `uv run pytest`, reads the diff and merges. Then PR 2a-3.
+  - **For 2a-3, Task 10:** add the slot `look` to `shortcuts.STYLE_FEATURES` / `_style_row` (it doesn't exist yet). Task 10's file list doesn't name `shortcuts.py`.
+  - **For 2a-3, Task 12, expected failure:** the length-gap KS on `make_plan(7500, 0)` fails today. Gaps are mostly 0 (train 94%, val 96%, test_id 80%, test_ood 68% exact), but the 60-phrase benign pools have length holes (max |gap| train 2, val 1, test_id 5, test_ood 11). p-values: train/test_id 0.0006, val/test_id 0.0009, every pair with test_ood ≤ 0.008. The fix belongs to Task 12 (the dealing or the matching), and needs the human's call. Other current numbers: odd one out 0.0, plan top-1 0.246, family accuracy 0.227 vs. chance 0.225, split accuracy 0.72 vs. 0.72.
+  - **Carried from PR #16:** 2a-3 removes the strict xfail on the worst-case layout test; 2a-4 records the `audit_report.json` and verb-list hashes in the manifest.
+- **Blockers:** None for merging. The KS finding above needs a decision before Task 12 can pass.
