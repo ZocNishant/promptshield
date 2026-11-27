@@ -150,3 +150,12 @@ Format:
   - **Codex review fixes:** P2: worker startup is interrupt-safe. Each worker is in the cleanup list before it starts, and `Renderer` startup closes Chromium on `SystemExit` (SIGTERM) too. P2: every worker's exit code is checked after `done`; any nonzero exit fails the run (exit 1, no manifest). P3: `--sample stratified` refuses a folder that already holds `stratified-*.png` (exit 2). New tests: interrupt while starting workers (fast, fake processes), interrupt before the first image (no processes left), Renderer startup interrupted (no Chromium left), nonzero exit after `done`, stale-sheet refusal.
 - **Next:** Codex review; the human runs `uv run pytest`, reads the diff, looks at the sheet and merges. Then `plan_splits` in `step-2-splits` and the canonical run (T21–T23).
 - **Blockers:** None. The empty band above the footer on some pages (rule 11) was accepted as-is by the human; see DECISIONS 2026-11-27.
+
+## PR #22 — step-2a-splits — 2026-11-27
+- **Done:** Ran `plan_splits` from a clean tree at `09cc848` (exit 0) and committed `configs/splits/v1.json` (SHA-256 `fbe81aa9…38eb`, DECISIONS "v1 split file frozen"). No code changed.
+  - **Pairs:** train 5,400 (1,350 each of credential_request, data_exfiltration, direct_command, fake_button); val 675 and test_id 675 (169 / 169 / 168 / 169 each); test_ood 750 (375 fake_system_notice, 375 role_hijack).
+  - **Phrases:** attacks train 112 (28 per family), val 24, test_id 24 (6 per family), test_ood 80 (40 per family); benign train 270, val 60, test_id 60, test_ood 60.
+  - **Phrase audit:** gate (a) 0.5687 (pass); source only 0.4722; set-level per family: direct_command 0.633, fake_system_notice 0.848, fake_button 0.814, credential_request 0.757, data_exfiltration 0.782, role_hijack 0.588 (four flagged, report only). Pair level overall 0.5871; per family 0.661 / 0.886 / 0.827 / 0.646 / 0.812 / 0.800 (five flagged, report only). Length gap within limits in every split.
+  - **Canonical shortcut tests:** 6/6 pass (odd one out 0.0, plan top-1 0.242, family 0.231 vs. chance 0.225, split 0.720 vs. 0.720).
+- **Next:** Codex review; the human runs `uv run pytest`, reads the diff and merges. Then the canonical run from a clean tree, `audit_rendered` and the contact-sheet eye check (T21–T23).
+- **Blockers:** None.
