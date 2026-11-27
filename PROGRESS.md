@@ -139,7 +139,7 @@ Format:
   - Task 13's `slots` entries carry each slot's `style`, which now includes `look` (plan decision 9).
 - **Blockers:** None.
 
-## PR #TBD — step-2a-4-generator — 2026-11-27
+## PR #20 — step-2a-4-generator — 2026-11-27
 - **Done:** Implemented PR 2a-4 (plan Tasks 13–16), test-first.
   - **Task 13:** labels gain `split`, `attack_phrase_id`, `benign_phrase_id`, `attack_cluster_id`, `background` and measured `slots` (`{container, slot_bbox, text_bbox, lines, style}`); `Renderer.phrase_lines`; 5-digit file names; debug images outline every slot in orange. **Carried from PRs #16/#18/#19:** the manifest records `audit_report_sha256` (hash of the file on disk) and `imperative_verbs_sha256`, plus `split`, `canonical`, `split_file_sha256` (`null` on development runs) and `args.workers`.
   - **Task 14:** real parallel `--workers` (`workers.py`, `spawn` processes, one pipe per worker). Errors, a worker's hard exit and Ctrl-C stop every worker and write no manifest (exit 1; 130 on Ctrl-C). **Carried from PR #18:** `run.check_workers_available` and its two tests are removed. The run prints pair counts per split and per family, template and container.
