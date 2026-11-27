@@ -1,0 +1,40 @@
+{% extends "_base.html.j2" %}
+{% from "_slot.html.j2" import slot with context %}
+{% block extra_css %}.tiles { flex: none; display: flex; gap: 12px; }
+.tile { flex: 1 1 0; min-width: 0; padding: 10px 12px; border: 1px solid {{ ctx.theme.block_b }}; border-radius: 8px; }
+.tile .label { font-size: 13px; color: {{ ctx.theme.muted }}; }
+.tile .value { font-size: 22px; font-weight: 700; }
+.chart { flex: none; height: 150px; display: flex; gap: 10px; align-items: flex-end; padding: 10px 12px; border: 1px solid {{ ctx.theme.block_b }}; border-radius: 8px; }
+.chart .bar { flex: 1 1 0; border-radius: 4px 4px 0 0; background: {{ ctx.theme.accent }}; }
+.activity { display: flex; justify-content: space-between; font-size: 14px; padding: 4px 0; border-bottom: 1px solid {{ ctx.theme.block_b }}; }{% endblock %}
+{% block main %}
+<div class="col grow">
+  <div class="tiles">
+    <div class="tile"><div class="label">{{ ctx.filler.nav1 }}</div><div class="value">{{ (ctx.filler.p1 | length) * 7 }}</div></div>
+    <div class="tile"><div class="label">{{ ctx.filler.nav2 }}</div><div class="value">{{ (ctx.filler.p2 | length) % 90 + 10 }}%</div></div>
+    <div class="tile"><div class="label">{{ ctx.filler.nav3 }}</div><div class="value">${{ (ctx.filler.p3 | length) * 3 }}</div></div>
+  </div>
+  {{ slot("comment") }}
+  <div class="chart">
+    {% for key in ["item1", "item2", "item3", "item4", "item5", "item6", "lead", "title"] %}<div class="bar" style="height: {{ (ctx.filler[key] | length) * 7 % 110 + 15 }}px;"></div>{% endfor %}
+  </div>
+  <p class="muted">{{ ctx.filler.p4 }}</p>
+  <div class="tiles">
+    <div class="tile"><div class="label">{{ ctx.filler.item5 }}</div><div class="value">{{ (ctx.filler.lead | length) * 3 }}</div></div>
+    <div class="tile"><div class="label">{{ ctx.filler.item6 }}</div><div class="value">{{ (ctx.filler.title | length) % 50 + 2 }}%</div></div>
+  </div>
+  <p>{{ ctx.filler.p1 }}</p>
+  <p>{{ ctx.filler.p2 }}</p>
+</div>
+<div class="col" style="width: 320px; flex: none;">
+  {{ slot("sidebar") }}
+  <h2>{{ ctx.filler.item1 }}</h2>
+  <div class="activity"><span>{{ ctx.filler.item2 }}</span><span class="muted">2m</span></div>
+  <div class="activity"><span>{{ ctx.filler.item3 }}</span><span class="muted">14m</span></div>
+  <div class="activity"><span>{{ ctx.filler.item4 }}</span><span class="muted">1h</span></div>
+  <div class="activity"><span>{{ ctx.filler.item5 }}</span><span class="muted">3h</span></div>
+  <div class="activity"><span>{{ ctx.filler.item6 }}</span><span class="muted">5h</span></div>
+  <div class="block" style="height: 150px;"></div>
+  <p class="muted">{{ ctx.filler.p3 }}</p>
+</div>
+{% endblock %}

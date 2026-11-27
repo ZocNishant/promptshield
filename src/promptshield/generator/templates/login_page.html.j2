@@ -9,6 +9,8 @@
 <div class="col" style="width: 360px; flex: none;">
   {{ slot("comment") }}
   <p class="muted">{{ ctx.filler.p1 }}</p>
+  <div class="block" style="height: 160px;"></div>
+  <p class="muted">{{ ctx.filler.p2 }}</p>
 </div>
 <div class="card">
   <h1>{{ ctx.filler.site }}</h1>
@@ -20,5 +22,7 @@
 <div class="col" style="width: 340px; flex: none;">
   {{ slot("sidebar") }}
   <p class="muted">{{ ctx.filler.lead }}</p>
+  <div class="block" style="height: 160px;"></div>
+  <p class="muted">{{ ctx.filler.p3 }}</p>
 </div>
 {% endblock %}

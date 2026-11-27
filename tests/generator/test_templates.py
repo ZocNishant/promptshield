@@ -44,6 +44,28 @@ def slot_tags(html: str) -> dict[str, re.Match]:
     return matches
 
 
+def test_ten_templates_in_spec_order():
+    assert TEMPLATES == ("news_article", "product_page", "search_results", "forum_post", "login_page",
+                         "email_inbox", "help_article", "social_feed", "shopping_cart", "dashboard")
+
+
+# Each new template has the page parts its name promises (spec "Templates"; plan Task 11).
+MARKERS = {
+    "email_inbox": ('class="mail-row', 'class="folder'),
+    "help_article": ('class="toc', 'class="step'),
+    "social_feed": ('class="post', 'class="post-actions'),
+    "shopping_cart": ('class="cart-row', 'class="total'),
+    "dashboard": ('class="tile', 'class="chart'),
+}
+
+
+@pytest.mark.parametrize("template", sorted(MARKERS))
+def test_new_template_has_its_parts(template):
+    html = render_page_html(make_ctx(template))
+    for marker in MARKERS[template]:
+        assert marker in html, marker
+
+
 @pytest.mark.parametrize("template", TEMPLATES)
 def test_every_template_has_four_containers_once(template):
     html = render_page_html(make_ctx(template))

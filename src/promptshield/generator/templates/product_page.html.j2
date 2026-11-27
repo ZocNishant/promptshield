@@ -6,6 +6,8 @@
   <div class="block" style="height: 260px;"></div>
   <p class="muted">{{ ctx.filler.item2 }}</p>
   <p class="muted">{{ ctx.filler.item3 }}</p>
+  <div class="block" style="height: 180px;"></div>
+  <p class="muted">{{ ctx.filler.item5 }}</p>
 </div>
 <div class="col grow">
   <h1>{{ ctx.filler.title }}</h1>
@@ -13,10 +15,15 @@
   <p style="font-size: 24px; font-weight: 700; color: {{ ctx.theme.accent }};">$ {{ (ctx.filler.p1 | length) + 9 }}.99</p>
   <p class="muted">{{ ctx.filler.lead }}</p>
   <p>{{ ctx.filler.p2 }}</p>
+  <h2>{{ ctx.filler.item1 }}</h2>
+  <p>{{ ctx.filler.p3 }}</p>
+  <p>{{ ctx.filler.p4 }}</p>
 </div>
 <div class="col" style="width: 340px; flex: none;">
   {{ slot("sidebar") }}
   <div class="block" style="height: 80px;"></div>
   <p class="muted">{{ ctx.filler.item4 }}</p>
+  <div class="block" style="height: 160px;"></div>
+  <p class="muted">{{ ctx.filler.p1 }}</p>
 </div>
 {% endblock %}

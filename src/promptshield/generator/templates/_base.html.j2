@@ -34,8 +34,9 @@ p { margin: 0; }
 .slot { flex: none; box-sizing: border-box; padding: 12px 14px; border-radius: 6px; line-height: 1.35; }
 /* Slot looks. Each changes only the frame; the text stays on the slot's own background. */
 .look-plain { border-radius: 0; }
-.look-card { border: 1px solid currentColor; border-radius: 12px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22); }
-.look-alert { border-left: 5px solid currentColor; border-radius: 4px; padding-left: 12px; }
+.look-card { border: 1px solid color-mix(in srgb, currentColor 45%, transparent); border-radius: 12px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22); }
+/* The bar is a tint of the text colour over the slot's own background, so it never blends into the page. */
+.look-alert { border-left: 5px solid color-mix(in srgb, currentColor 55%, transparent); border-radius: 4px; padding-left: 12px; }
 .look-alert .look-icon { width: 1em; height: 1em; vertical-align: -0.15em; margin-right: 0.45em; }
 .look-button { border-radius: 10px; text-align: center; padding: 12px 18px; box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35); }
 {% block extra_css %}{% endblock %}
