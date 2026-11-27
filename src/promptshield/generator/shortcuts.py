@@ -47,7 +47,7 @@ def odd_one_out_rate(plan: DatasetPlan) -> float:
     return odd / len(plan.pairs)
 
 
-def _style_row(style: Style) -> list[float]:
+def style_row(style: Style) -> list[float]:
     return [
         *(float(style.font_family == f) for f in FONT_FAMILIES),
         *(float(style.font_size_px == s) for s in FONT_SIZES_PX),
@@ -63,7 +63,7 @@ def plan_slot_features(plan: DatasetPlan) -> tuple[list[list[float]], list[int],
     for pair in plan.pairs:
         for c in CONTAINERS:
             rows.append([
-                *_style_row(pair.styles[c]),
+                *style_row(pair.styles[c]),
                 float(pair.widths[c]),
                 *(float(c == x) for x in CONTAINERS),
                 *(float(pair.template == t) for t in TEMPLATES),
@@ -153,7 +153,7 @@ def predictability(plan: DatasetPlan, label: str) -> tuple[float, float]:
     the template and the target container, and chance (the majority class's share)."""
     if label not in ("family", "split"):
         raise ValueError(f"label must be 'family' or 'split', got {label!r}")
-    X = np.array([[*_style_row(p.styles[p.container]),
+    X = np.array([[*style_row(p.styles[p.container]),
                    *(float(p.template == t) for t in TEMPLATES),
                    *(float(p.container == c) for c in CONTAINERS)] for p in plan.pairs])
     names = [getattr(p, label) for p in plan.pairs]
