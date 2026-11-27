@@ -23,6 +23,6 @@ def test_cli_reports_errors_with_exit_code_1(tmp_path, capsys):
     out = tmp_path / "out"
     out.mkdir()
     (out / "notes.txt").write_text("mine")
-    assert main(["--out", str(out), "--pairs", "1", "--allow-dirty"]) == 1
+    assert main(["--out", str(out), "--pairs", "9", "--allow-dirty"]) == 1
     assert "error:" in capsys.readouterr().err
     assert (out / "notes.txt").read_text() == "mine"

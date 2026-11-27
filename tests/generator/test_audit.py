@@ -139,7 +139,7 @@ def test_gate_a_refusal_exits_2_and_writes_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(run_module, "load_benign_phrases", lambda path: benign)
     monkeypatch.setattr(run_module, "check_phrase_sets", lambda attacks, benign: None)
     out = tmp_path / "out"
-    assert run_module.main(["--pairs", "3", "--out", str(out), "--allow-dirty"]) == 2
+    assert run_module.main(["--pairs", "9", "--out", str(out), "--allow-dirty"]) == 2
     assert not out.exists()
 
 

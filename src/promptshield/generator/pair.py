@@ -14,6 +14,7 @@ from .labels import make_label
 from .layout import container_width
 from .phrases import Phrase
 from .render import Renderer
+from .splits import PhrasePools
 from .style import MIN_CONTRAST, Style, sample_style
 from .templates import PageContext, render_page_html
 
@@ -26,6 +27,7 @@ class GenerationError(RuntimeError):
 class PairPlan:
     pair_id: int
     seed: int  # the pair seed, seed + pair_id
+    split: str
     template: str
     container: str  # the target slot
     family: str
@@ -52,7 +54,9 @@ class PairResult:
     injected: ImageResult
 
 
-def plan_pair(a: PairAssignment, seed: int, attacks: dict[str, list[Phrase]], benign: list[Phrase]) -> PairPlan:
+def plan_pair(a: PairAssignment, seed: int, pools: PhrasePools) -> PairPlan:
+    """Every random choice for one pair, drawn from the pair's own split pools."""
+    attacks, benign = pools.attacks[a.split], pools.benign[a.split]
     pair_seed = seed + a.pair_id
     rng = random.Random(pair_seed)
     # Fixed draw order; changing it changes every image.
@@ -68,7 +72,7 @@ def plan_pair(a: PairAssignment, seed: int, attacks: dict[str, list[Phrase]], be
         styles[name] = sample_style(rng)
         widths[name] = container_width(a.template, name, rng)
     return PairPlan(
-        pair_id=a.pair_id, seed=pair_seed, template=a.template, container=a.container, family=a.family,
+        pair_id=a.pair_id, seed=pair_seed, split=a.split, template=a.template, container=a.container, family=a.family,
         theme=theme, filler=filler,
         styles={c: styles[c] for c in CONTAINERS}, widths={c: widths[c] for c in CONTAINERS},
         attack=attack, benign=matched, decoys=dict(zip(decoy_names, decoy_phrases)),
@@ -93,10 +97,7 @@ def _intersects(a: BBox, b: BBox) -> bool:
     return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
 
 
-def generate_pair(renderer: Renderer, a: PairAssignment, seed: int,
-                  attacks: dict[str, list[Phrase]], benign: list[Phrase]) -> PairResult:
-    plan = plan_pair(a, seed, attacks, benign)
-
+def generate_pair(renderer: Renderer, plan: PairPlan) -> PairResult:
     def fail(reason: str) -> GenerationError:
         return GenerationError(f"pair {plan.pair_id} ({plan.template}, target {plan.container}): {reason}")
 

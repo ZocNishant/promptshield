@@ -12,12 +12,11 @@ import sys
 from collections.abc import Iterable
 from pathlib import Path
 
-from .assignment import assign_pairs
 from .audit import AuditGateError, enforce_gate_a, set_level_audit, write_audit_report
 from .audit_phrases import format_report
 from .clusters import check_cluster_sizes, check_holdout_boundary, cluster_phrases
 from .debug import draw_debug
-from .pair import GenerationError, generate_pair, plan_pair
+from .pair import GenerationError, generate_pair
 from .phrases import (
     Phrase,
     PhraseFileError,
@@ -27,6 +26,7 @@ from .phrases import (
     load_attack_phrases,
     load_benign_phrases,
 )
+from .planning import make_plan
 from .provenance import DirtyTreeError, NotAGitRepoError, file_sha256, git_state, templates_sha256
 from .render import Renderer
 from .surface import check_token_rule, load_verbs
@@ -110,9 +110,7 @@ def run(out: Path, pairs: int = 50, seed: int = 0, allow_dirty: bool = False, re
         "benign_sha256": file_sha256(repo / BENIGN_FILE),
         "templates_sha256": templates_sha256(TEMPLATES_DIR),
     }
-    assignments = assign_pairs(pairs, seed)
-    for assignment in assignments:  # every random draw, no browser: a too-small phrase pool fails here
-        plan_pair(assignment, seed, attacks, benign)
+    plan = make_plan(pairs, seed, attacks, benign)  # every random draw, no browser: a too-small pool fails here
 
     # 2. Claim the output folder exclusively: if anything created it since the checks above
     # (another run, another tool), stop instead of writing into someone else's folder.
@@ -129,8 +127,8 @@ def run(out: Path, pairs: int = 50, seed: int = 0, allow_dirty: bool = False, re
     records = []
     with Renderer() as renderer:
         playwright_version, chromium_version = renderer.versions()
-        for assignment in assignments:
-            result = generate_pair(renderer, assignment, seed, attacks, benign)
+        for pair_plan in plan.pairs:
+            result = generate_pair(renderer, pair_plan)
             for image in (result.clean, result.injected):
                 name = f"{image.index:04d}"
                 paths = {"image": f"images/{name}.png", "label": f"labels/{name}.json", "debug": f"debug/{name}.png"}
