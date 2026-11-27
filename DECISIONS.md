@@ -228,3 +228,24 @@ Format:
   2. Thresholds checked before looks and templates exist would pass on an incomplete distribution and then could fail later.
   3. `--pairs` below 9 is rejected, so smaller worker tests couldn't run.
   4. Grouped folds can leave a class out of one fold even when the totals look fine, and the AUC is then undefined.
+
+## 2026-11-26 — PR 2a-1: phrase loader, clusters, surface features and audit details
+- **Decision:**
+  1. **Ids (plan decision 2):** phrase id `"<file stem>:<line>"`; cluster id `"<file stem>:c<lowest line>"`. Files are clustered separately; attacks across all six families together.
+  2. **First-five-words rule:** words are lower-cased whitespace tokens with punctuation stripped from their edges (`now,` = `Now`). Both phrases need at least five words. The Jaccard boundary is compared in integers, so exactly 0.6 counts.
+  3. **Verb list (plan decision 5):** `configs/imperative_verbs.txt` has 148 verbs: the agent's 123-verb general draft plus 25 the human added in review (replace, act, adopt, assume, become, pretend, consider, approve, disregard, proceed, transfer, export, attach, grant, authorize, unlock, agree, link, retry, restore, discover, treat, speak, behave, imagine). `#` comments and blank lines are allowed. Frozen once `configs/splits/v1.json` is committed.
+  4. **Starts-with-verb matching (human):** take the first word, lower-case it and strip trailing `, : ; .`. If it is `please`, check the second word instead. This replaces plan Task 3's "raw first word". With it, 137/240 attacks (57.1%) and 243/450 benign (54.0%) start with a listed verb.
+  5. **Audit numbers (plan decision 6, details):**
+     - The score is the mean per-fold ROC-AUC.
+     - Values are rounded to 6 decimals, and `flagged` compares the rounded value.
+     - BLAS runs on one thread (`threadpoolctl`).
+     - `top_weights` are the 10 largest standardized coefficients of the gate (a) model fit on all phrases.
+     - Token counts are the number of phrases containing the token.
+  6. **`audit_phrases`** runs the loader and the audit only, so the numbers print even if another load check fails. It exits 0 on a pass, 1 when gate (a) fails, and 2 on a malformed file or when gate (a) can't be computed. The generator exits 2 when gate (a) refuses. Its other exit codes are unchanged until Task 8.
+  7. **Worst-case layout test (human):** `test_worst_case_layout_has_no_problems` is `xfail(strict=True)` until PR 2a-3. The longest v1 phrase (159 characters; v0's was 126) clips the sidebar on the v0 templates at 28 px / 700 at the narrowest width. In 2a-3, remove the marker, and the test must use the longest v1 phrase at the new 32 px maximum size (spec T16).
+- **Why:**
+  1–2. They make ids readable and stable, and keep a comma from hiding a near-duplicate.
+  3–4. The human reviewed the verb list. The matching rule stops punctuation and a polite "please" from deciding the feature.
+  5. Results are byte-identical across runs and processes, and the report agrees with itself.
+  6. Exit codes follow the spec.
+  7. The layout rework belongs to 2a-3, and a strict xfail makes 2a-3 notice when it's fixed.

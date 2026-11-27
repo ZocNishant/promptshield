@@ -93,3 +93,16 @@ Format:
 - **Done:** Wrote `docs/plans/step-2a-plan.md`: test-first tasks across PRs 2a-1 to 2a-4, a review focus of 5 cases and 13 decisions beyond the spec, all approved by the human. Logged in DECISIONS.md. Docs only. After Codex's review: decision 3 now deals each cluster once across in-distribution families; the canonical shortcut thresholds moved to a new Task 12 at the end of 2a-3 (16 tasks in total); worker tests use ≥ 9 pairs; grouped-CV metrics check class coverage in every fold.
 - **Next:** Codex re-check; the human merges. Then PR 2a-1 (`step-2a-1-phrases`) from the updated `main`, implemented in-session.
 - **Blockers:** None.
+
+## PR #TBD — step-2a-1-phrases — 2026-11-26
+- **Done:** Implemented PR 2a-1 (plan Tasks 1–4), test-first.
+  - **Task 1:** v1 constants (6 families, held-out, sources, splits); 3-column loader (a BOM is rejected, CRLF/CR accepted); `Phrase.source`, `.file_stem` and `.id`; cross-file duplicate and source-mix checks; scikit-learn added; `run.py` uses the v1 files.
+  - **Task 2:** `clusters.py` (trigram Jaccard ≥ 0.6 or same first 5 words, union-find, cluster-size and hold-out-boundary checks). Committed files: 239 attack and 448 benign clusters, the largest of size 2.
+  - **Task 3:** `surface.py` (16 features, token counts, token rule) and `configs/imperative_verbs.txt` (148 verbs, reviewed and extended by the human, who also set the matching rule).
+  - **Task 4:** `audit.py` (`cv_auc` with unavailable reasons and per-fold class checks; `set_level_audit`; gate (a); `write_audit_report`) and the `audit_phrases` CLI. The generator refuses on gate (a) with exit 2 and writes `audit_report.json` before any image.
+  - Committed files: gate (a) 0.569 (pass); source only 0.472. Set level per family: direct_command 0.633, fake_system_notice 0.848, fake_button 0.814, credential_request 0.757, data_exfiltration 0.782, role_hijack 0.588. These are report-only, so the four above 0.65 are flagged but don't refuse.
+  - DECISIONS entry added. `uv run pytest` (agent's run): 275 passed, 5 xfailed.
+- **Next:** Codex review; the human runs `uv run pytest`, reads the diff and merges. Then PR 2a-2.
+  - **For 2a-3:** remove the strict xfail on `test_worst_case_layout_has_no_problems`, and make it use the longest v1 phrase at the new 32 px maximum (the human's instruction; see DECISIONS).
+  - **For 2a-4 (Task 13):** record the `audit_report.json` SHA-256 and the verb-list hash in the manifest. Not done here.
+- **Blockers:** None. Known gap until 2a-3: on the v0 templates, a real v1 run can hit a layout refusal on a page with very long phrases.
