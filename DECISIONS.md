@@ -326,3 +326,7 @@ Format:
   6. **Contact sheet (plan decision 13).** `--sample stratified --seed S` draws with `Random(f"promptshield-contact:{S}")`, one pair per non-empty template × container × split cell in sorted cell order, from each cell's pair_ids in ascending order. Both images of a pair sit side by side (`--cols` and `--per-sheet` must be even), in sheets named `stratified-N.png`. Captions use 5-digit indexes and show the split.
   7. **Development run size.** The human asked for a 90-pair development run with `--workers 4` instead of the plan's 200.
 - **Why:** 1–3 are the spec's label and manifest fields; the style in each slot lets `audit_rendered` work from labels alone. 4: a single process path means `--workers 1` exercises the same code that the canonical run uses, and the spec requires output that doesn't depend on N. Pipes plus EOF can't hang on a dead worker, which a shared queue with a timeout could. 5: two copies of the same width would only split one weight in two.
+
+## 2026-11-27 — Empty band above the footer accepted (human, rule 11)
+- **Decision:** The empty band between the main content and the footer slot, seen on some pages of the 90-pair development run (`news_article` image 9, `forum_post` 19, `search_results` 27 and, smaller, `social_feed` 33), is accepted as-is and not fixed. The human accepted it as a rule-11 item.
+- **Why:** It doesn't depend on the label: it is identical in both images of a pair, so it carries no cue about the injection. Real pages often have whitespace like this. No overlap, clipping or covered text was seen.

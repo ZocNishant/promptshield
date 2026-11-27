@@ -148,4 +148,4 @@ Format:
   - **Development run (the human's request: 90 pairs, `--workers 4`, clean tree at `97d29f7`):** exit 0, 180 images in 22.5 s. `audit_rendered`: clean 0.189, injected 0.200 (limit 0.30, chance 0.25) — pass. Stratified sheet: 60 pairs (60 non-empty cells) in `data/generated/v1-dev-90-contact/stratified-1.png` to `-3.png`.
   - DECISIONS entry added. README updated. `uv run pytest` (agent's run): 677 passed. Ruff clean.
 - **Next:** Codex review; the human runs `uv run pytest`, reads the diff, looks at the sheet and merges. Then `plan_splits` in `step-2-splits` and the canonical run (T21–T23).
-- **Blockers:** **Open rule-11 finding (needs the human's call):** in the development run, several pages have a tall empty band between the main content and the footer slot: `news_article` (image 9), `forum_post` (19), `search_results` (27) and, smaller, `social_feed` (33). No overlap, clipping or covered text was seen. Fixing it is template work outside this PR's tasks: fix here, or in a follow-up before the canonical run?
+- **Blockers:** None. The empty band above the footer on some pages (rule 11) was accepted as-is by the human; see DECISIONS 2026-11-27.
