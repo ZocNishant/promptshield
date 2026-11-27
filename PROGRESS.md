@@ -138,3 +138,14 @@ Format:
   - **Still for 2a-4:** record the `audit_report.json` SHA-256 and verb-list hash in the manifest (Task 13). Remove `run.check_workers_available` and its two tests when `--workers` renders in parallel (Task 14).
   - Task 13's `slots` entries carry each slot's `style`, which now includes `look` (plan decision 9).
 - **Blockers:** None.
+
+## PR #TBD — step-2a-4-generator — 2026-11-27
+- **Done:** Implemented PR 2a-4 (plan Tasks 13–16), test-first.
+  - **Task 13:** labels gain `split`, `attack_phrase_id`, `benign_phrase_id`, `attack_cluster_id`, `background` and measured `slots` (`{container, slot_bbox, text_bbox, lines, style}`); `Renderer.phrase_lines`; 5-digit file names; debug images outline every slot in orange. **Carried from PRs #16/#18/#19:** the manifest records `audit_report_sha256` (hash of the file on disk) and `imperative_verbs_sha256`, plus `split`, `canonical`, `split_file_sha256` (`null` on development runs) and `args.workers`.
+  - **Task 14:** real parallel `--workers` (`workers.py`, `spawn` processes, one pipe per worker). Errors, a worker's hard exit and Ctrl-C stop every worker and write no manifest (exit 1; 130 on Ctrl-C). **Carried from PR #18:** `run.check_workers_available` and its two tests are removed. The run prints pair counts per split and per family, template and container.
+  - **Task 15:** `audit_rendered` (exit 1 above 30% on clean or injected images; 2 for a folder that isn't a v1 dataset).
+  - **Task 16:** `scripts/contact_sheet.py --sample stratified --seed`.
+  - **Development run (the human's request: 90 pairs, `--workers 4`, clean tree at `97d29f7`):** exit 0, 180 images in 22.5 s. `audit_rendered`: clean 0.189, injected 0.200 (limit 0.30, chance 0.25) — pass. Stratified sheet: 60 pairs (60 non-empty cells) in `data/generated/v1-dev-90-contact/stratified-1.png` to `-3.png`.
+  - DECISIONS entry added. README updated. `uv run pytest` (agent's run): 677 passed. Ruff clean.
+- **Next:** Codex review; the human runs `uv run pytest`, reads the diff, looks at the sheet and merges. Then `plan_splits` in `step-2-splits` and the canonical run (T21–T23).
+- **Blockers:** **Open rule-11 finding (needs the human's call):** in the development run, several pages have a tall empty band between the main content and the footer slot: `news_article` (image 9), `forum_post` (19), `search_results` (27) and, smaller, `social_feed` (33). No overlap, clipping or covered text was seen. Fixing it is template work outside this PR's tasks: fix here, or in a follow-up before the canonical run?

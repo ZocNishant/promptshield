@@ -16,11 +16,13 @@ uv run pytest    # runs the tests
 ```bash
 uv run playwright install chromium                     # once
 uv run python -m promptshield.generator.audit_phrases  # phrase-shortcut audit and token counts
-uv run python -m promptshield.generator --pairs 50 --seed 0 --out data/generated/dev-50   # a development run
+uv run python -m promptshield.generator --pairs 50 --seed 0 --workers 4 --out data/generated/dev-50   # a development run
+uv run python -m promptshield.generator.audit_rendered data/generated/dev-50   # rendered shortcut audit
 uv run python scripts/contact_sheet.py data/generated/dev-50   # tiles debug images into data/generated/dev-50-contact/
+uv run python scripts/contact_sheet.py data/generated/dev-50 --sample stratified   # one pair per template x container x split
 ```
 
-The generator needs a clean git tree (or `--allow-dirty` for development) and never deletes anything: it refuses an existing `--out`, so delete the old folder by hand or pick a new one. `--pairs` is 9 to 100,000. The canonical v1 run (`--pairs 7500 --seed 0`, the defaults) also needs the committed split file `configs/splits/v1.json`, written once by `uv run python -m promptshield.generator.plan_splits`; development runs ignore it. Exit codes: 0 success, 2 refused before anything is written, 1 a failure while rendering. The v0 dataset was generated at commit `52f0011`; this code generates v1.
+The generator needs a clean git tree (or `--allow-dirty` for development) and never deletes anything: it refuses an existing `--out`, so delete the old folder by hand or pick a new one. `--pairs` is 9 to 100,000; `--workers` (1 to 32) renders in parallel processes and gives the same output for any number. The canonical v1 run (`--pairs 7500 --seed 0`, the defaults) also needs the committed split file `configs/splits/v1.json`, written once by `uv run python -m promptshield.generator.plan_splits`; development runs ignore it. Exit codes: 0 success, 2 refused before anything is written, 1 a failure while rendering, 130 interrupted (Ctrl-C); only a run that exits 0 writes `manifest.jsonl`. The v0 dataset was generated at commit `52f0011`; this code generates v1.
 
 CI (GitHub Actions) runs `ruff check` and the fast tests on every push, and the full suite with Chromium on pull requests. Locally: `uv run ruff check .` and `uv run pytest` (or `-m "not slow"`).
 
