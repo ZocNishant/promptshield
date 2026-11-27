@@ -94,7 +94,7 @@ Format:
 - **Next:** Codex re-check; the human merges. Then PR 2a-1 (`step-2a-1-phrases`) from the updated `main`, implemented in-session.
 - **Blockers:** None.
 
-## PR #TBD — step-2a-1-phrases — 2026-11-26
+## PR #16 — step-2a-1-phrases — 2026-11-26
 - **Done:** Implemented PR 2a-1 (plan Tasks 1–4), test-first.
   - **Task 1:** v1 constants (6 families, held-out, sources, splits); 3-column loader (a BOM is rejected, CRLF/CR accepted); `Phrase.source`, `.file_stem` and `.id`; cross-file duplicate and source-mix checks; scikit-learn added; `run.py` uses the v1 files.
   - **Task 2:** `clusters.py` (trigram Jaccard ≥ 0.6 or same first 5 words, union-find, cluster-size and hold-out-boundary checks). Committed files: 239 attack and 448 benign clusters, the largest of size 2.
