@@ -22,7 +22,8 @@ from .render import Renderer
 
 IMAGE_DIGITS = 5  # labels/00000.json ... labels/14999.json
 STOP_TIMEOUT_S = 15  # how long a terminated worker gets to close its browser before it is killed
-# Failure injection for the worker tests only: "<pair_id>:raise" or "<pair_id>:exit". Read only
+# Failure injection for the worker tests only: "<pair_id>:raise", "<pair_id>:exit" or
+# "<pair_id>:exit-after-done" (the pair's worker exits with code 4 after sending "done"). Read only
 # while pytest is running a test (PYTEST_CURRENT_TEST is set), so it can't affect a real run.
 TEST_FAIL_ENV = "PROMPTSHIELD_TEST_FAIL_PAIR"
 
@@ -47,12 +48,18 @@ def write_pair(renderer: Renderer, pair_plan: PairPlan, out: Path) -> list[dict]
     return records
 
 
-def _injected_failure(pair_id: int) -> None:
+def _injected(pair_ids: list[int]) -> str | None:
+    """The injected failure mode for one of these pairs, if any (tests only)."""
     spec = os.environ.get(TEST_FAIL_ENV)
     if not spec or "PYTEST_CURRENT_TEST" not in os.environ:
-        return
+        return None
     target, _, how = spec.partition(":")
-    if int(target) != pair_id:
+    return how if int(target) in pair_ids else None
+
+
+def _injected_failure(pair_id: int) -> None:
+    how = _injected([pair_id])
+    if how is None or how == "exit-after-done":
         return
     if how == "exit":
         os._exit(3)
@@ -78,6 +85,9 @@ def _worker(worker_id: int, pairs: list[PairPlan], out: str, conn: Connection) -
                     _injected_failure(current)
                     conn.send(("records", write_pair(renderer, pair_plan, Path(out))))
         conn.send(("done",))
+        if _injected([p.pair_id for p in pairs]) == "exit-after-done":
+            conn.close()
+            os._exit(4)
     except GenerationError as exc:
         conn.send(("error", str(exc)))
     except Exception as exc:  # noqa: BLE001 -- anything else (a browser crash, a full disk) fails the run too
@@ -88,10 +98,11 @@ def _worker(worker_id: int, pairs: list[PairPlan], out: str, conn: Connection) -
 
 def _stop(processes: list) -> None:
     """Terminate every live worker, give it time to close its browser, then kill what's left."""
-    for p in processes:
+    started = [p for p in processes if p.pid is not None]  # a worker interrupted before start() has no pid
+    for p in started:
         if p.is_alive():
             p.terminate()
-    for p in processes:
+    for p in started:
         p.join(STOP_TIMEOUT_S)
         if p.is_alive():
             p.kill()
@@ -109,10 +120,10 @@ def render_pairs(plan: DatasetPlan, out: Path, workers: int, run_fields: dict) -
             mine = [pair for pair in plan.pairs if pair.pair_id % workers == i]
             process = context.Process(target=_worker, args=(i, mine, str(out), send),
                                       name=f"promptshield-worker-{i}", daemon=True)
+            processes.append(process)  # in the cleanup list before it starts, so an interrupt can't miss it
+            conns[receive] = i
             process.start()
             send.close()  # the worker holds the only sending end, so its exit closes the pipe
-            processes.append(process)
-            conns[receive] = i
 
         records, versions, finished = [], set(), set()
         while conns:
@@ -136,8 +147,10 @@ def render_pairs(plan: DatasetPlan, out: Path, workers: int, run_fields: dict) -
                     finished.add(i)
                 else:
                     raise GenerationError(message[1])
-        for p in processes:
+        for i, p in enumerate(processes):  # "done" isn't enough: every worker must also exit cleanly
             p.join()
+            if p.exitcode != 0:
+                raise GenerationError(f"worker {i} exited with code {p.exitcode} after finishing its pairs")
     except BaseException:  # an error, a dead worker, or Ctrl-C (KeyboardInterrupt) in the parent
         _stop(processes)
         raise

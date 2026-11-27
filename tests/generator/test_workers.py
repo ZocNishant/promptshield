@@ -7,12 +7,17 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 from PIL import Image
 
+import promptshield.generator.workers as workers_module
 from promptshield.generator.assignment import assign_pairs
+from promptshield.generator.render import Renderer
 from promptshield.generator.run import format_counts, main
+from promptshield.generator.workers import render_pairs
 
 REPO = Path(__file__).resolve().parents[2]
 FAIL_ENV = "PROMPTSHIELD_TEST_FAIL_PAIR"
@@ -66,6 +71,62 @@ def test_help_has_no_one_worker_caveat(capsys):
         main(["--help"])
     out = " ".join(capsys.readouterr().out.split())
     assert "2a-4" not in out and "rendering processes, 1 to 32" in out
+
+
+class FakeProcess:
+    """Stands in for a spawned worker: records what the parent does to it."""
+    log: ClassVar[list[str]] = []
+    fail_start_on: ClassVar[int | None] = None
+
+    def __init__(self, target, args, name, daemon):
+        self.name, self.pid, self.exitcode, self.alive = name, None, None, False
+
+    def start(self):
+        if self.name.endswith(str(FakeProcess.fail_start_on)):
+            self.pid = 99  # the child exists, but start() is interrupted before it returns
+            self.alive = True
+            raise KeyboardInterrupt
+        self.pid, self.alive = 1, True
+        FakeProcess.log.append(f"start {self.name}")
+
+    def is_alive(self):
+        return self.alive
+
+    def terminate(self):
+        FakeProcess.log.append(f"terminate {self.name}")
+        self.alive, self.exitcode = False, -15
+
+    def kill(self):
+        self.terminate()
+
+    def join(self, timeout=None):
+        if self.pid is None:
+            raise AssertionError("can only join a started process")
+
+
+class FakeContext:
+    Process = FakeProcess
+
+    @staticmethod
+    def Pipe(duplex):  # mirrors multiprocessing's API
+        class End:
+            def close(self):
+                pass
+        return End(), End()
+
+
+def test_interrupt_while_starting_workers_stops_every_started_one(monkeypatch):
+    """Ctrl-C while worker 2 of 3 is being started: workers 0 and 1, and the half-started 2, are
+    all terminated (each is in the cleanup list before it starts); worker 3 never starts."""
+    FakeProcess.log, FakeProcess.fail_start_on = [], 2
+    monkeypatch.setattr(workers_module.multiprocessing, "get_context", lambda method: FakeContext)
+    plan = SimpleNamespace(pairs=[SimpleNamespace(pair_id=i) for i in range(9)])
+    with pytest.raises(KeyboardInterrupt):
+        render_pairs(plan, Path("unused"), 4, {})
+    assert FakeProcess.log == [
+        "start promptshield-worker-0", "start promptshield-worker-1",
+        "terminate promptshield-worker-0", "terminate promptshield-worker-1", "terminate promptshield-worker-2",
+    ]
 
 
 # ---- slow: real runs -----------------------------------------------------------------------
@@ -171,3 +232,68 @@ def test_keyboard_interrupt_terminates_workers(tmp_path):
         time.sleep(0.2)
     assert not left, subprocess.run(["ps", "-o", "pid,stat,command", "-p", ",".join(map(str, left))],
                                     capture_output=True, text=True, check=False).stdout
+
+
+@pytest.mark.slow
+def test_nonzero_exit_after_done_fails_run(tmp_path):
+    """A worker that sends "done" and then exits non-zero still fails the run: exit 1, no manifest."""
+    out = tmp_path / "out"
+    proc = generator(out, "--workers", "3", env={FAIL_ENV: "4:exit-after-done"})
+    _, err = proc.communicate(timeout=120)
+    assert proc.returncode == 1, err
+    assert "exited with code 4" in err
+    assert not (out / "manifest.jsonl").exists() and not (out / ".manifest.jsonl.tmp").exists()
+
+
+@pytest.mark.slow
+def test_interrupt_before_first_image_leaves_no_processes(tmp_path):
+    """Ctrl-C while the workers are still starting (spawning, launching Chromium), before any image
+    is written: no worker, driver or browser process is left, no image and no manifest."""
+    out = tmp_path / "out"
+    proc = generator(out, "--workers", "3")
+    deadline = time.monotonic() + 120
+    family: set[int] = set()
+    while len(family) < 3:  # the 3 workers exist; they take well over a second to render a first pair
+        assert proc.poll() is None, proc.communicate()
+        assert time.monotonic() < deadline, "workers didn't start within 120 s"
+        family = _descendants(proc.pid)
+        time.sleep(0.02)
+    assert not (out / "images").is_dir() or not any((out / "images").iterdir())
+    time.sleep(0.5)  # let the workers get into Renderer startup (driver and Chromium launch)
+    family |= _descendants(proc.pid)
+    proc.send_signal(signal.SIGINT)
+    _, err = proc.communicate(timeout=60)
+    assert proc.returncode == 130, err
+    assert not any((out / "images").iterdir()), "an image was written: the interrupt came too late"
+    assert not (out / "manifest.jsonl").exists()
+    deadline = time.monotonic() + 15
+    while (left := _descendants_alive(family)) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert not left, _ps(left)
+
+
+def _descendants_alive(pids: set[int]) -> set[int]:
+    return {pid for pid in pids if _alive(pid)}
+
+
+def _ps(pids: set[int]) -> str:
+    return subprocess.run(["ps", "-o", "pid,stat,command", "-p", ",".join(map(str, pids))],
+                          capture_output=True, text=True, check=False).stdout
+
+
+@pytest.mark.slow
+def test_renderer_startup_interrupted_closes_browser(monkeypatch):
+    """SIGTERM in a worker raises SystemExit; if it lands while Renderer is starting, after Chromium
+    has launched, the browser is closed and the driver stopped anyway."""
+    from playwright.sync_api import Browser
+
+    def interrupted(self, **kwargs):
+        raise SystemExit(143)
+    monkeypatch.setattr(Browser, "new_context", interrupted)
+    before = _descendants(os.getpid())
+    with pytest.raises(SystemExit), Renderer():
+        pass
+    deadline = time.monotonic() + 15
+    while (left := _descendants_alive(_descendants(os.getpid()) - before)) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert not left, _ps(left)
