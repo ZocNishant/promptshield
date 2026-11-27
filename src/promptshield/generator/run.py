@@ -13,11 +13,13 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from .assignment import assign_pairs
+from .clusters import check_cluster_sizes, check_holdout_boundary, cluster_phrases
 from .debug import draw_debug
 from .pair import GenerationError, generate_pair, plan_pair
 from .phrases import (
     Phrase,
     PhraseFileError,
+    all_attacks,
     check_no_cross_duplicates,
     check_source_mix,
     load_attack_phrases,
@@ -65,6 +67,9 @@ def check_phrase_sets(attacks: dict[str, list[Phrase]], benign: list[Phrase]) ->
     """Every load-time check on the phrase sets as a whole; each raises PhraseFileError."""
     check_no_cross_duplicates(attacks, benign)
     check_source_mix(attacks, benign)
+    clusters = cluster_phrases(all_attacks(attacks)) | cluster_phrases(benign)
+    check_cluster_sizes(attacks, benign, clusters)
+    check_holdout_boundary(attacks, clusters)
 
 
 def _default_repo() -> Path:
