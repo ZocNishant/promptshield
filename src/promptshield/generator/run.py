@@ -27,6 +27,7 @@ from .phrases import (
 )
 from .provenance import DirtyTreeError, NotAGitRepoError, file_sha256, git_state, templates_sha256
 from .render import Renderer
+from .surface import check_token_rule
 from .templates import TEMPLATES_DIR
 
 MANIFEST = "manifest.jsonl"
@@ -70,6 +71,7 @@ def check_phrase_sets(attacks: dict[str, list[Phrase]], benign: list[Phrase]) ->
     clusters = cluster_phrases(all_attacks(attacks)) | cluster_phrases(benign)
     check_cluster_sizes(attacks, benign, clusters)
     check_holdout_boundary(attacks, clusters)
+    check_token_rule(benign)
 
 
 def _default_repo() -> Path:
