@@ -1,8 +1,10 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 import promptshield.generator.run as run_module
+from promptshield.generator.assignment import assign_pairs
 from promptshield.generator.phrases import PhraseFileError
 from promptshield.generator.provenance import DirtyTreeError
 from promptshield.generator.run import check_bounds, main
@@ -22,7 +24,10 @@ def test_cli_help(capsys):
 
 def test_cli_defaults(monkeypatch):
     seen = {}
-    monkeypatch.setattr(run_module, "prepare", lambda out, **kw: seen.update(out=out, **kw))
+    def fake_prepare(out, **kw):
+        seen.update(out=out, **kw)
+        return SimpleNamespace(plan=SimpleNamespace(assignments=assign_pairs(9, 0)))
+    monkeypatch.setattr(run_module, "prepare", fake_prepare)
     monkeypatch.setattr(run_module, "render", lambda prepared: Path("manifest.jsonl"))
     assert main([]) == 0
     assert seen["out"] == Path("data/generated/v1")
@@ -54,22 +59,6 @@ def test_bounds_accepted(pairs, seed, workers):
     check_bounds(pairs, seed, workers)  # raises nothing: the range itself is 1-32
 
 
-@pytest.mark.parametrize("workers", ["2", "32"])
-def test_parallel_workers_refused_until_2a_4(tmp_path, capsys, workers):
-    """--workers is validated but rendering is still serial, so more than 1 is refused, not ignored."""
-    out = tmp_path / "out"
-    assert main(["--workers", workers, "--pairs", "9", "--out", str(out), "--allow-dirty"]) == 2
-    err = capsys.readouterr().err
-    assert "parallel rendering arrives in PR 2a-4" in err and "--workers 1" in err
-    assert not out.exists()
-
-
-def test_help_says_one_worker_for_now(capsys):
-    with pytest.raises(SystemExit):
-        main(["--help"])
-    assert "only 1 until PR 2a-4" in " ".join(capsys.readouterr().out.split())
-
-
 def test_existing_out_exits_2(tmp_path, capsys):
     out = tmp_path / "out"
     out.mkdir()
@@ -77,17 +66,6 @@ def test_existing_out_exits_2(tmp_path, capsys):
     assert main(["--out", str(out), "--pairs", "9", "--allow-dirty"]) == 2
     assert "error:" in capsys.readouterr().err
     assert (out / "notes.txt").read_text() == "mine"
-
-
-class FakeRenderer:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-    def versions(self):
-        return "1", "1"
 
 
 def test_input_errors_exit_2_generation_errors_exit_1(tmp_path, monkeypatch, capsys):
@@ -104,10 +82,9 @@ def test_input_errors_exit_2_generation_errors_exit_1(tmp_path, monkeypatch, cap
         assert main(["--out", str(tmp_path / "c"), "--pairs", "9"]) == 2
     assert not any((tmp_path / name).exists() for name in "abc")
 
-    def fail(renderer, plan):
-        raise run_module.GenerationError(f"pair {plan.pair_id}: forced failure")
-    monkeypatch.setattr(run_module, "Renderer", FakeRenderer)
-    monkeypatch.setattr(run_module, "generate_pair", fail)
+    def fail(plan, out, workers, run_fields):
+        raise run_module.GenerationError(f"pair {plan.pairs[0].pair_id}: forced failure")
+    monkeypatch.setattr(run_module, "render_pairs", fail)
     out = tmp_path / "d"
     assert main(["--out", str(out), "--pairs", "9", "--allow-dirty"]) == 1
     assert "pair 0: forced failure" in capsys.readouterr().err

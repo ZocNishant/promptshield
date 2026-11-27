@@ -68,7 +68,7 @@ def test_shadow_families_from_own_split(plan):
 
 def test_plan_pair_uses_given_split_pool(plan):
     a = PairAssignment(3, "val", "news_article", "banner", "fake_button")
-    p = plan_pair(a, 0, plan.pools)
+    p = plan_pair(a, 0, plan.pools, plan.clusters)
     assert p.attack in plan.pools.attacks["val"]["fake_button"]
     assert p.benign in plan.pools.benign["val"]
     assert set(p.styles) == set(CONTAINERS)

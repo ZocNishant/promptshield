@@ -22,7 +22,7 @@ def plans():
 
 def test_plan_is_deterministic():
     a = DATASET.assignments[1]
-    assert plan_pair(a, 0, DATASET.pools) == plan_pair(a, 0, DATASET.pools)
+    assert plan_pair(a, 0, DATASET.pools, DATASET.clusters) == plan_pair(a, 0, DATASET.pools, DATASET.clusters)
 
 
 def test_plan_follows_assignment(plans):

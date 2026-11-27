@@ -36,7 +36,8 @@ def pair(pair_id=0, split="train", template="news_article", container="banner", 
     decoys = {c: (phrase(30), phrase(30)) for c in CONTAINERS if c != container}
     return PairPlan(pair_id=pair_id, seed=pair_id, split=split, template=template, container=container,
                     family=family, theme={}, filler={}, styles=styles, widths=widths,
-                    attack=phrase(attack_len, family), benign=phrase(benign_len), decoys=decoys)
+                    attack=phrase(attack_len, family), attack_cluster_id="t:c1", benign=phrase(benign_len),
+                    decoys=decoys)
 
 
 def plan_of(pairs) -> SimpleNamespace:

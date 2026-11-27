@@ -37,6 +37,6 @@ def make_plan(n_pairs: int, seed: int, attacks: dict[str, list[Phrase]], benign:
     clusters = cluster_phrases(all_attacks(attacks)) | cluster_phrases(benign)
     pools = assign_phrase_pools(attacks, benign, clusters, seed)
     assignments = assign_pairs(n_pairs, seed)
-    pairs = [plan_pair(a, seed, pools) for a in assignments]
+    pairs = [plan_pair(a, seed, pools, clusters) for a in assignments]
     return DatasetPlan(n_pairs=n_pairs, seed=seed, assignments=assignments, pairs=pairs, pools=pools,
                        clusters=clusters, folds=make_folds(assignments))

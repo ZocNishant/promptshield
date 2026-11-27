@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -240,13 +241,15 @@ def test_plan_splits_refuses_dirty_tree(tmp_path, monkeypatch):
 def no_browser(monkeypatch):
     def boom(*args, **kwargs):
         raise AssertionError("Renderer must not be constructed")
-    monkeypatch.setattr(run_module, "Renderer", boom)
+    monkeypatch.setattr(run_module, "render_pairs", boom)  # every browser lives in a worker it starts
 
 
 def test_canonical_run_matching_file_passes(tmp_path, planned_file, no_browser):
     out = tmp_path / "out"
     prepared = run_module.prepare(out, pairs=7500, seed=0, allow_dirty=True, repo=REPO, split_file=planned_file)
     assert prepared.canonical is True and prepared.split_bytes == planned_file.read_bytes()
+    assert prepared.run_fields["canonical"] is True
+    assert prepared.run_fields["split_file_sha256"] == hashlib.sha256(planned_file.read_bytes()).hexdigest()
     assert not out.exists()  # planning only
 
 
@@ -288,5 +291,6 @@ def test_dev_run_ignores_bad_split_file(tmp_path, no_browser):
     bad.write_text("{not json")
     prepared = run_module.prepare(tmp_path / "out", pairs=20, seed=0, allow_dirty=True, repo=REPO, split_file=bad)
     assert prepared.canonical is False and prepared.split_bytes is None
+    assert prepared.run_fields["canonical"] is False and prepared.run_fields["split_file_sha256"] is None
     # A canonical seed with another N is a development run too.
     assert run_module.prepare(tmp_path / "out", pairs=20, seed=0, allow_dirty=True, repo=REPO).canonical is False

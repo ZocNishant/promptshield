@@ -123,6 +123,7 @@ class Renderer:
         self.blocked_requests: list[str] = []
 
     def __enter__(self) -> Self:
+        self._browser = None
         self._playwright = sync_playwright().start()
         try:
             self._browser = self._playwright.chromium.launch(headless=True)
@@ -132,14 +133,18 @@ class Renderer:
             )
             self._context.route("**/*", self._block)
             self._page = self._context.new_page()
-        except Exception:
-            self._playwright.stop()
+        except BaseException:  # SIGTERM in a worker raises SystemExit: Chromium must still be closed
+            self._close()
             raise
         return self
 
     def __exit__(self, *exc) -> None:
+        self._close()
+
+    def _close(self) -> None:
         try:
-            self._browser.close()
+            if self._browser is not None:
+                self._browser.close()
         finally:
             self._playwright.stop()
 
@@ -165,6 +170,11 @@ class Renderer:
     def phrase_bbox(self, page: Page, container: str) -> BBox:
         selector = f"{_container_selector(container)} [data-phrase]"
         return union_outward(self._rects(page, selector, per_line=True))
+
+    def phrase_lines(self, page: Page, container: str) -> int:
+        """The phrase's rendered line count: distinct rounded tops among its client rects (plan decision 10)."""
+        rects = self._rects(page, f"{_container_selector(container)} [data-phrase]", per_line=True)
+        return len({round(y) for _, y, _, h in rects if h > 0})
 
     def container_height(self, page: Page, container: str) -> float:
         (_, _, _, height), = self._rects(page, _container_selector(container), per_line=False)
