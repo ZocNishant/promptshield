@@ -123,3 +123,16 @@ Format:
   - **For 2a-4, Task 14:** remove `run.check_workers_available` and its tests (`test_parallel_workers_refused_until_2a_4`, `test_help_says_one_worker_for_now`) when `--workers` starts rendering in parallel.
   - **Carried from PR #16:** 2a-3 removes the strict xfail on the worst-case layout test; 2a-4 records the `audit_report.json` and verb-list hashes in the manifest.
 - **Blockers:** None.
+
+## PR #19 — step-2a-3-styles — 2026-11-26
+- **Done:** Implemented PR 2a-3 (plan Tasks 10–12), test-first.
+  - **Size cap (the human's decision):** text sizes are **12–22 px** (12, 14, 16, 18, 20, 22), not 12–32. Measured: the longest v1 phrase (159 characters) at 32 px / 700 needs 585–758 px in a 260–340 px sidebar on a 1280×800 page. The spec (Style table, edge cases, T16), DECISIONS and the new `paper/notes.md` say so; the frozen plan doesn't.
+  - **Task 10:** 6 fonts (added Roboto Mono, Roboto Condensed and Lora from google/fonts at the pinned commit, with SHA-256 in `SOURCES.md` and real weight ranges in `@font-face`). Weights 400/600/700, 16 colour pairs (8 dark), 4 looks (`plain`, `card`, `alert` with an inline SVG icon outside the phrase span, `button`), 8 themes (4 dark). `Style.look` is drawn last and is in `to_label()`. **Carried from PR #18:** the slot look is in `shortcuts.STYLE_FEATURES` / `_style_row`.
+  - **Task 11:** five new templates (`email_inbox`, `help_article`, `social_feed`, `shopping_cart`, `dashboard`) and their widths. **Carried from PR #16:** the strict xfail is gone from `test_worst_case_layout_has_no_problems`. It uses the longest v1 phrase at 22 px / 700 in all four slots × 6 fonts × 4 looks × narrowest and widest widths × 10 templates, and passes. T15 (200-character token) runs for every look.
+  - **Rule 11 fixes from samples:** the alert bar was invisible when text and page were the same colour, so it's now a tint. The new templates and v0 `product_page` / `login_page` had an empty band above the footer and now get below-fold filler. The dashboard chart bars were nearly flat, and the help TOC rule was pale yellow.
+  - **Task 12:** the canonical-plan thresholds are in `test_shortcuts_canonical.py` next to the length-gap test (no KS test, per the PR #18 decision). Odd one out 0.0 (≤ 0.10); plan top-1 0.242 (≤ 0.30); family 0.231 vs. chance 0.225; split 0.720 vs. 0.720.
+  - DECISIONS entries added. `uv run pytest` (agent's run): 571 passed, 0 xfailed. Ruff clean.
+- **Next:** Codex review; the human runs `uv run pytest`, reads the diff, looks at the samples and merges. Then PR 2a-4.
+  - **Still for 2a-4:** record the `audit_report.json` SHA-256 and verb-list hash in the manifest (Task 13). Remove `run.check_workers_available` and its two tests when `--workers` renders in parallel (Task 14).
+  - Task 13's `slots` entries carry each slot's `style`, which now includes `look` (plan decision 9).
+- **Blockers:** None.

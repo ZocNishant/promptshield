@@ -274,7 +274,7 @@ Format:
   - the largest is **≤ 15 characters**.
 
   The KS statistic and p-value for every pair of splits are still computed and written to `audit_report.json` under `length_gap`, along with the per-split mean, max and limit result. They are report-only. The check is `test_length_gap_within_limits` on `make_plan(7500, 0)` (`tests/generator/test_shortcuts_canonical.py`, which Task 12 extends). It overrides the plan's Global Constraints and Task 12 `test_length_gap_ks_all_pairs_p_gt_001`; the plan is frozen (AGENTS.md rule 9), so the change is recorded here and in the spec.
-- **Why:** With thousands of pairs, KS flags differences that don't matter in practice. On the canonical plan most gaps are exactly 0, yet train vs. test_id gives p = 0.0006. A gap of ≤ 15 characters is small next to the 12–32 px font-size variation already in the generator. Current values (mean / max characters): train 0.08 / 2, val 0.04 / 1, test_id 0.40 / 5, test_ood 0.48 / 11.
+- **Why:** With thousands of pairs, KS flags differences that don't matter in practice. On the canonical plan most gaps are exactly 0, yet train vs. test_id gives p = 0.0006. A gap of ≤ 15 characters is small next to the 12–22 px font-size variation already in the generator. Current values (mean / max characters): train 0.08 / 2, val 0.04 / 1, test_id 0.40 / 5, test_ood 0.48 / 11.
 
 ## 2026-11-26 — PR 2a-2 review fixes: split-file publishing and `--workers`
 - **Decision:**
@@ -283,3 +283,21 @@ Format:
 - **Why:**
   1. Opening the final path with mode `x` created it before the write finished, so a crash or a full disk could leave an empty or truncated official file that blocks every retry. A hard link is atomic and fails if the name exists, so nothing is ever replaced (the spec's no-overwrite rule), unlike `os.replace`.
   2. Rendering is still serial, and silently ignoring a requested worker count would mislead.
+
+## 2026-11-26 — Text sizes 12–22 px (human)
+- **Decision:** The font-size axis is **12, 14, 16, 18, 20, 22 px** for every slot, not the spec's 12–32 px. Spec T16 (the worst-case layout test) runs at **22 px**, weight 700, with the longest v1 phrase (159 characters) in all four slots, every font, every look, and the narrowest and widest widths, on all 10 templates. It is no longer xfailed. The spec's Style table, edge-case table and T16 are updated; the frozen plan is not.
+- **Why:** Measured in Chromium, the longest v1 phrase at 32 px / 700 needs 585–758 px of height in a 260–340 px sidebar (Roboto Mono, Noto Serif, Inter), and the banner and footer need roughly 200–280 px more. A 1280×800 page has 748 px under the top bar, so only a 2×2 grid of slots at least ~600 px wide would fit. At 22 px the same sidebar needs ~380 px, and T16 passes on all 10 templates with page-like layouts. The human chose this over (b) wide 2×2 grids, (c) per-container size caps, which break "every slot draws from the same distribution", and (d) resampling on layout failure, which makes plans depend on rendering. Every slot still draws each axis independently from the same values, so the cap adds no target cue.
+- **Cost:** less size variety than planned. Very large display text (28–32 px) is not in v1.
+
+## 2026-11-26 — PR 2a-3: fonts, looks, themes, templates
+- **Decision:**
+  1. **Fonts.** Roboto Mono, Roboto Condensed and Lora were added from google/fonts at `5026800714d0…` (`RobotoMono[wght].ttf`, `RobotoCondensed[wght].ttf`, `Lora[wght].ttf`), unmodified, with SHA-256 in `assets/fonts/SOURCES.md`. Each `@font-face` declares the font's real weight range (Roboto Mono 100–700, Lora 400–700, the others 100–900; read from each file's `fvar` table). Lora's license names "Lora" as a Reserved Font Name, which only restricts modified versions.
+  2. **Weights** 400, 600, 700. **Colour pairs:** 16, 8 with a light and 8 with a dark background (luminance < 0.2), each ≥ 4.5:1.
+  3. **Looks (plan decision 8).** Every look draws the text on the colour pair's own background, so one contrast check covers all four. `plain` has square corners. `card` adds a 1 px border (45% text colour), 12 px radius and a soft shadow. `alert` adds a 5 px left bar (55% text colour over the slot background) and an inline SVG icon (1 em, `aria-hidden`) before the phrase span, outside `[data-phrase]`. `button` has a 10 px radius, centred text and a bottom shadow. The look is drawn last in `sample_style`, and `Style.to_label()` gains `look`. The shortcut features one-hot it with the other style axes.
+  4. **Themes:** 8, 4 light (paper, slate, warm, mint) and 4 dark (night, dusk, ink, forest). Text and muted text are ≥ 4.5:1 on the page.
+  5. **Templates.** `email_inbox`, `help_article`, `social_feed`, `shopping_cart` and `dashboard`, in that order after the v0 five. They follow the v0 structure: banner row, main columns, footer row, slots in normal flow and filler only. Filler runs below the fold (`.main` clips it), so no page shows an empty band above the footer. `product_page` and `login_page` got the same below-fold filler.
+- **Why:**
+  1–2. The spec's axis list; the weight ranges stop the browser from being told a font has weights it lacks.
+  3. An alert bar in the full text colour vanished when the text and page were both white (seen in a sample; AGENTS.md rule 11). A tint of the text over the slot's own background is always visible.
+  5. Seen in samples: a short main column left a large empty area above the footer, which real pages rarely have.
+- **Canonical plan (`make_plan(7500, 0)`):** odd one out 0.0 (limit 0.10); plan target top-1 0.242 (limit 0.30, chance 0.25); family accuracy 0.231 vs. chance 0.225; split accuracy 0.720 vs. chance 0.720 (limit: chance + 0.05). Tests: `tests/generator/test_shortcuts_canonical.py`.
