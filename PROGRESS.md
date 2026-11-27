@@ -151,7 +151,7 @@ Format:
 - **Next:** Codex review; the human runs `uv run pytest`, reads the diff, looks at the sheet and merges. Then `plan_splits` in `step-2-splits` and the canonical run (T21–T23).
 - **Blockers:** None. The empty band above the footer on some pages (rule 11) was accepted as-is by the human; see DECISIONS 2026-11-27.
 
-## PR (pending) — step-2a-splits — 2026-11-27
+## PR #22 — step-2a-splits — 2026-11-27
 - **Done:** Ran `plan_splits` from a clean tree at `09cc848` (exit 0) and committed `configs/splits/v1.json` (SHA-256 `fbe81aa9…38eb`, DECISIONS "v1 split file frozen"). No code changed.
   - **Pairs:** train 5,400 (1,350 each of credential_request, data_exfiltration, direct_command, fake_button); val 675 and test_id 675 (169 / 169 / 168 / 169 each); test_ood 750 (375 fake_system_notice, 375 role_hijack).
   - **Phrases:** attacks train 112 (28 per family), val 24, test_id 24 (6 per family), test_ood 80 (40 per family); benign train 270, val 60, test_id 60, test_ood 60.
