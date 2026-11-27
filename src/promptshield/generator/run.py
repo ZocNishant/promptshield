@@ -4,7 +4,8 @@ The generator never deletes anything. It refuses any existing output folder; to 
 delete the old folder by hand or write to a new one (e.g. data/generated/v1.1).
 
 Exit codes: 0 success; 2 a refusal before the output folder is created (arguments, existing --out,
-git state, phrase files and their checks, gate (a), the split file); 1 a failure while rendering.
+git state, phrase files and their checks, gate (a), the split file); 1 a failure while rendering;
+130 interrupted (Ctrl-C). A run that doesn't exit 0 writes no manifest.
 """
 
 import argparse
@@ -12,13 +13,16 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from .assignment import PairAssignment
 from .audit import enforce_gate_a, pair_level_audit, set_level_audit, write_audit_report
 from .audit_phrases import format_report
 from .clusters import check_cluster_sizes, check_holdout_boundary, cluster_phrases
+from .constants import ATTACK_FAMILIES, CONTAINERS, SPLITS, TEMPLATES
 from .pair import GenerationError
 from .phrases import (
     Phrase,
@@ -108,14 +112,6 @@ def check_bounds(pairs: int, seed: int, workers: int) -> None:
         raise ValueError(f"--workers must be from {MIN_WORKERS} to {MAX_WORKERS}, got {workers}")
 
 
-def check_workers_available(workers: int) -> None:
-    """Rendering is still serial: refuse more than one worker rather than silently ignore it.
-    Removed in PR 2a-4 (plan Task 14), which adds parallel rendering."""
-    if workers > 1:
-        raise ValueError(f"--workers {workers}: only --workers 1 is supported for now; "
-                         f"parallel rendering arrives in PR 2a-4")
-
-
 def load_and_plan(repo: Path, pairs: int, seed: int) -> tuple[DatasetPlan, dict]:
     """Load the phrase files, run every phrase-set check and gate (a), plan every pair and add the
     pair-level audit. Prints the audit. Raises PhraseFileError, AuditGateError or OSError; writes nothing."""
@@ -132,6 +128,23 @@ def load_and_plan(repo: Path, pairs: int, seed: int) -> tuple[DatasetPlan, dict]
     audit["length_gap"] = length_gap_report(plan)  # checked by tests on the canonical plan (spec T13)
     print(format_report(audit))
     return plan, audit
+
+
+def _counted(names: Sequence[str], order: Sequence[str]) -> str:
+    counts = Counter(names)
+    return ", ".join(f"{name} {counts[name]}" for name in order if counts[name])
+
+
+def format_counts(assignments: list[PairAssignment]) -> str:
+    """Pair counts per split, then per family, template and container within each split (spec T21)."""
+    lines = ["pairs per split: " + _counted([a.split for a in assignments], SPLITS)]
+    for split in SPLITS:
+        in_split = [a for a in assignments if a.split == split]
+        lines.append(f"{split} ({len(in_split)} pair{'' if len(in_split) == 1 else 's'}):")
+        lines.append("  family: " + _counted([a.family for a in in_split], ATTACK_FAMILIES))
+        lines.append("  template: " + _counted([a.template for a in in_split], TEMPLATES))
+        lines.append("  container: " + _counted([a.container for a in in_split], CONTAINERS))
+    return "\n".join(lines)
 
 
 @dataclass(frozen=True)
@@ -151,7 +164,6 @@ def prepare(out: Path, pairs: int = 7500, seed: int = 0, workers: int = 1, allow
     """Every refusal, in order, before anything is written or the browser starts."""
     out = Path(out)
     check_bounds(pairs, seed, workers)
-    check_workers_available(workers)
     if out.is_symlink() or out.exists():
         raise OutputExistsError(f"{out} already exists; delete it by hand or choose another --out "
                                 f"(e.g. data/generated/v1.1). The generator never deletes anything.")
@@ -229,8 +241,8 @@ def main(argv: list[str] | None = None) -> int:
                         help=f"number of pairs, {MIN_PAIRS} to {MAX_PAIRS} (default 7500)")
     parser.add_argument("--seed", type=int, default=0, help="master seed, at least 0 (default 0)")
     parser.add_argument("--workers", type=int, default=1,
-                        help=f"rendering processes, {MIN_WORKERS} to {MAX_WORKERS} (default 1; only 1 until "
-                             f"PR 2a-4 adds parallel rendering)")
+                        help=f"rendering processes, {MIN_WORKERS} to {MAX_WORKERS} (default 1); the output "
+                             f"is the same for any number")
     parser.add_argument("--out", type=Path, default=Path("data/generated/v1"), help="output folder")
     parser.add_argument("--allow-dirty", action="store_true",
                         help="run with uncommitted changes (development only; recorded in the manifest)")
@@ -249,5 +261,10 @@ def main(argv: list[str] | None = None) -> int:
     except (GenerationError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print(f"interrupted: every worker was stopped; {args.out} has no manifest and is not a dataset",
+              file=sys.stderr)
+        return 130
+    print(format_counts(prepared.plan.assignments))
     print(f"wrote {2 * args.pairs} images to {args.out}; manifest: {manifest}")
     return 0
