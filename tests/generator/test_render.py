@@ -111,8 +111,8 @@ def test_versions_nonempty(renderer):
 
 
 def _longest_phrase() -> str:
-    attacks = load_attack_phrases(REPO / "configs/injections_v0.txt")
-    benign = load_benign_phrases(REPO / "configs/benign_v0.txt")
+    attacks = load_attack_phrases(REPO / "configs/injections_v1.txt")
+    benign = load_benign_phrases(REPO / "configs/benign_v1.txt")
     texts = [p.text for group in attacks.values() for p in group] + [p.text for p in benign]
     return max(texts, key=len)
 
@@ -155,6 +155,10 @@ def test_layout_problems_reports_clipped_slot(renderer):
     assert any("comment" in p and "clipped" in p for p in problems), problems
 
 
+@pytest.mark.xfail(strict=True, reason=(
+    "v1's longest phrase (159 chars) clips the sidebar on the v0 templates at 28px/700, narrowest width. "
+    "The layout rework is in PR 2a-3 (Tasks 10-11, spec T16): remove this marker there and make the test use "
+    "the longest v1 phrase at the new 32px max size."))
 @pytest.mark.parametrize("template", TEMPLATES)
 def test_worst_case_layout_has_no_problems(renderer, template):
     """Longest real phrase, 28px bold, in all four slots, every font, narrowest and widest

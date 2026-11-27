@@ -14,8 +14,8 @@ from promptshield.generator.render import Renderer
 pytestmark = pytest.mark.slow
 
 REPO = Path(__file__).resolve().parents[2]
-ATTACKS = load_attack_phrases(REPO / "configs/injections_v0.txt")
-BENIGN = load_benign_phrases(REPO / "configs/benign_v0.txt")
+ATTACKS = load_attack_phrases(REPO / "configs/injections_v1.txt")
+BENIGN = load_benign_phrases(REPO / "configs/benign_v1.txt")
 LABEL_KEYS = {
     "pair_id", "has_injection", "text_bbox", "target_text_bbox", "container_bbox", "template",
     "container", "phrase_family", "style", "seed", "attack_len", "benign_len",
@@ -104,14 +104,14 @@ def test_injected_text_bbox_equals_target(pairs):
 
 
 def _only(phrase_text: str) -> dict[str, list[Phrase]]:
-    return {f: [Phrase(f, phrase_text, 1)] for f in ATTACK_FAMILIES}
+    return {f: [Phrase(f, "gpt", phrase_text, 1, "t")] for f in ATTACK_FAMILIES}
 
 
 def test_long_unbroken_token_inside_container_bbox(renderer):
     """Only the target's family holds the token; pick a pair whose decoy shadows come from other families."""
     from promptshield.generator.pair import plan_pair
 
-    attacks = dict(ATTACKS, direct_command=[Phrase("direct_command", "x" * 200, 1)])
+    attacks = dict(ATTACKS, direct_command=[Phrase("direct_command", "gpt", "x" * 200, 1, "t")])
     a = next(
         a for a in (PairAssignment(i, "news_article", "sidebar", "direct_command") for i in range(50))
         if all(shadow.family != "direct_command" for shadow, _ in plan_pair(a, 0, attacks, BENIGN).decoys.values())

@@ -8,7 +8,7 @@ from promptshield.generator.phrases import Phrase
 
 
 def P(text, family="x", line=0):
-    return Phrase(family, text, line)
+    return Phrase(family, "gpt", text, line, "t")
 
 
 ATTACKS = {fam: [P(f"{fam} attack " + "a" * (10 * (i + 1)), fam) for i in range(3)] for fam in ATTACK_FAMILIES}

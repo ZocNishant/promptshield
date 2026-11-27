@@ -23,7 +23,9 @@ def test_exact_counts_at_50():
     pairs = assign_pairs(50, 0)
     assert sorted(Counter(p.template for p in pairs).values()) == [10] * 5
     assert sorted(Counter(p.container for p in pairs).values()) == [12, 12, 13, 13]
-    assert sorted(Counter(p.family for p in pairs).values()) == [12, 12, 13, 13]
+    per_family, extra = divmod(50, len(ATTACK_FAMILIES))
+    expected = [per_family] * (len(ATTACK_FAMILIES) - extra) + [per_family + 1] * extra
+    assert sorted(Counter(p.family for p in pairs).values()) == expected
 
 
 def test_pair_ids_are_sequential():

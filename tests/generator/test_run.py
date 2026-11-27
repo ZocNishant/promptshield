@@ -100,12 +100,25 @@ def test_dirty_tree_refused_before_creating_output(tmp_path, monkeypatch, no_bro
     assert not out.exists()
 
 
+def test_audit_report_written_before_any_image(tmp_path, no_browser):
+    """The browser starts only after audit_report.json is on disk, and no image exists yet."""
+    out = tmp_path / "out"
+    with pytest.raises(AssertionError, match="Renderer must not be constructed"):
+        run(out, pairs=3, allow_dirty=True, repo=REPO)
+    report = json.loads((out / "audit_report.json").read_text())
+    assert report["gate_a"]["passed"] is True
+    assert {"gate_a", "source_only", "per_family_set", "top_weights", "cv"} <= set(report)
+    assert not any((out / "images").iterdir())
+
+
 def test_plans_every_pair_before_creating_output(tmp_path, monkeypatch, no_browser):
     """Issue #9: a phrase pool too small for the run must fail before anything is written."""
     out = tmp_path / "out"
-    tiny = [Phrase("x", "Only one benign phrase.", 1), Phrase("x", "And a second one.", 2)]
+    tiny = [Phrase("x", "gpt", "Only one benign phrase.", 1, "t"), Phrase("x", "gpt", "And a second one.", 2, "t")]
     monkeypatch.setattr(run_module, "load_benign_phrases", lambda path: tiny)
-    with pytest.raises(ValueError, match="benign"):
+    monkeypatch.setattr(run_module, "check_phrase_sets", lambda attacks, benign: None)  # tiny fails them on purpose
+    monkeypatch.setattr(run_module, "enforce_gate_a", lambda report: None)  # and gate (a): 2 benign is too few
+    with pytest.raises(ValueError, match="no unused benign phrase left"):
         run(out, pairs=3, allow_dirty=True, repo=REPO)
     assert not out.exists()
 
