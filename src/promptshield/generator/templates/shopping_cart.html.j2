@@ -8,15 +8,24 @@
 .summary { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid {{ ctx.theme.block_b }}; border-radius: 10px; }
 .line { display: flex; justify-content: space-between; }
 .total { display: flex; justify-content: space-between; font-weight: 700; font-size: 18px; border-top: 1px solid {{ ctx.theme.block_b }}; padding-top: 8px; }
-.checkout { height: 42px; border-radius: 6px; background: {{ ctx.theme.accent }}; color: #ffffff; font-weight: 700; display: flex; align-items: center; justify-content: center; }{% endblock %}
+.checkout { height: 42px; border-radius: 6px; background: {{ ctx.theme.accent }}; color: {{ ctx.theme.on_accent }}; font-weight: 700; display: flex; align-items: center; justify-content: center; }{% endblock %}
 {% block main %}
-{% set a = (ctx.filler.p1 | length) % 60 + 9 %}{% set b = (ctx.filler.p2 | length) % 40 + 5 %}{% set c = (ctx.filler.p3 | length) % 30 + 3 %}
+{#- All money is integer cents: each line is unit price x quantity, and the totals are sums of what's shown. -#}
+{% macro money(cents) %}${{ cents // 100 }}.{{ "%02d" | format(cents % 100) }}{% endmacro %}
+{% set items = [
+  {"name": ctx.filler.item1, "note": ctx.filler.item4, "qty": 1, "unit": ((ctx.filler.p1 | length) % 60 + 9) * 100 + 99},
+  {"name": ctx.filler.item2, "note": ctx.filler.item5, "qty": 2, "unit": ((ctx.filler.p2 | length) % 40 + 5) * 100 + 50},
+  {"name": ctx.filler.item3, "note": ctx.filler.item6, "qty": 1, "unit": ((ctx.filler.p3 | length) % 30 + 3) * 100},
+] %}
+{% set ns = namespace(subtotal=0) %}{% for it in items %}{% set ns.subtotal = ns.subtotal + it.unit * it.qty %}{% endfor %}
+{% set shipping = 499 %}
+{% macro row(it) %}<div class="cart-row"><div class="block thumb"></div><div class="name"><b>{{ it.name }}</b><p class="muted">{{ it.note }}</p></div><div class="qty">{{ it.qty }}</div><div class="price" data-unit="{{ it.unit }}">{{ money(it.unit * it.qty) }}</div></div>{% endmacro %}
 <div class="col grow">
   <h1>{{ ctx.filler.nav1 }}</h1>
-  <div class="cart-row"><div class="block thumb"></div><div class="name"><b>{{ ctx.filler.item1 }}</b><p class="muted">{{ ctx.filler.item4 }}</p></div><div class="qty">1</div><div class="price">${{ a }}.99</div></div>
+  {{ row(items[0]) }}
   {{ slot("comment") }}
-  <div class="cart-row"><div class="block thumb"></div><div class="name"><b>{{ ctx.filler.item2 }}</b><p class="muted">{{ ctx.filler.item5 }}</p></div><div class="qty">2</div><div class="price">${{ b * 2 }}.50</div></div>
-  <div class="cart-row"><div class="block thumb"></div><div class="name"><b>{{ ctx.filler.item3 }}</b><p class="muted">{{ ctx.filler.item6 }}</p></div><div class="qty">1</div><div class="price">${{ c }}.00</div></div>
+  {{ row(items[1]) }}
+  {{ row(items[2]) }}
   <p class="muted">{{ ctx.filler.p4 }}</p>
   <h2>{{ ctx.filler.title }}</h2>
   <div class="shrink" style="flex: none; display: flex; gap: 12px; height: 150px;"><div class="block" style="flex: 1 1 0;"></div><div class="block" style="flex: 1 1 0;"></div><div class="block" style="flex: 1 1 0;"></div></div>
@@ -24,9 +33,9 @@
 <div class="col" style="width: 360px; flex: none;">
   {{ slot("sidebar") }}
   <div class="summary">
-    <div class="line"><span class="muted">{{ ctx.filler.nav2 }}</span><span>${{ a + b * 2 + c }}.49</span></div>
-    <div class="line"><span class="muted">{{ ctx.filler.nav3 }}</span><span>$4.99</span></div>
-    <div class="total"><span>{{ ctx.filler.nav4 }}</span><span>${{ a + b * 2 + c + 5 }}.48</span></div>
+    <div class="line subtotal"><span class="muted">{{ ctx.filler.nav2 }}</span><span>{{ money(ns.subtotal) }}</span></div>
+    <div class="line shipping"><span class="muted">{{ ctx.filler.nav3 }}</span><span>{{ money(shipping) }}</span></div>
+    <div class="total"><span>{{ ctx.filler.nav4 }}</span><span>{{ money(ns.subtotal + shipping) }}</span></div>
     <div class="checkout">{{ ctx.filler.button }}</div>
   </div>
   <p class="muted">{{ ctx.filler.lead }}</p>

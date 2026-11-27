@@ -13,7 +13,7 @@ from promptshield.generator.filler import (
 )
 from promptshield.generator.style import FONT_FAMILIES, FONT_WEIGHTS, _relative_luminance
 
-THEME_KEYS = {"name", "page_bg", "text", "muted", "accent", "block_a", "block_b"}
+THEME_KEYS = {"name", "page_bg", "text", "muted", "accent", "on_accent", "block_a", "block_b"}
 
 
 def test_each_font_family_has_file_and_license():
@@ -72,6 +72,15 @@ def test_theme_text_is_readable():
     for t in THEMES:
         assert contrast_ratio(t["text"], t["page_bg"]) >= 4.5, t["name"]
         assert contrast_ratio(t["muted"], t["page_bg"]) >= 4.5, t["name"]
+
+
+def test_on_accent_contrast_every_theme():
+    """Text drawn on an accent fill (buttons, badges) uses the theme's on_accent colour (Codex P2, PR #19)."""
+    from promptshield.generator.style import contrast_ratio
+
+    for t in THEMES:
+        assert contrast_ratio(t["on_accent"], t["accent"]) >= 4.5, t["name"]
+        assert contrast_ratio(t["accent"], t["page_bg"]) >= 4.5, t["name"]  # accent is also used as text
 
 
 def test_page_filler_keys_and_determinism():

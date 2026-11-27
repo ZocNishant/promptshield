@@ -2,7 +2,7 @@
 {% from "_slot.html.j2" import slot with context %}
 {% block extra_css %}.folder { display: flex; justify-content: space-between; padding: 4px 10px; border-radius: 6px; color: {{ ctx.theme.muted }}; font-size: 14px; }
 .folder.active { background: {{ ctx.theme.block_a }}; color: {{ ctx.theme.text }}; font-weight: 700; }
-.compose { flex: none; height: 38px; border-radius: 19px; background: {{ ctx.theme.accent }}; color: #ffffff; font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+.compose { flex: none; height: 38px; border-radius: 19px; background: {{ ctx.theme.accent }}; color: {{ ctx.theme.on_accent }}; font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 14px; }
 .mail-row { display: flex; gap: 14px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid {{ ctx.theme.block_b }}; font-size: 14px; }
 .mail-row .from { flex: none; width: 150px; font-weight: 700; }
 .mail-row .subject { flex: 1 1 auto; min-width: 0; }

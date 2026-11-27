@@ -5,7 +5,7 @@
 .toc .here { color: {{ ctx.theme.accent }}; font-weight: 700; }
 .crumbs { font-size: 13px; color: {{ ctx.theme.muted }}; }
 .step { display: flex; gap: 10px; align-items: flex-start; }
-.step .num { flex: none; width: 24px; height: 24px; border-radius: 50%; background: {{ ctx.theme.accent }}; color: #ffffff; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; }{% endblock %}
+.step .num { flex: none; width: 24px; height: 24px; border-radius: 50%; background: {{ ctx.theme.accent }}; color: {{ ctx.theme.on_accent }}; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; }{% endblock %}
 {% block main %}
 <div class="col" style="width: 190px; flex: none;">
   <h2>{{ ctx.filler.site }}</h2>

@@ -4,7 +4,7 @@
 .main { justify-content: space-between; }
 .card { flex: none; width: 400px; box-sizing: border-box; padding: 28px; border: 1px solid {{ ctx.theme.block_b }}; border-radius: 10px; display: flex; flex-direction: column; gap: 6px; }
 .field { height: 38px; border-radius: 6px; border: 1px solid {{ ctx.theme.muted }}; margin-bottom: 8px; }
-.button { height: 42px; border-radius: 6px; background: {{ ctx.theme.accent }}; color: #ffffff; font-weight: 700; display: flex; align-items: center; justify-content: center; }{% endblock %}
+.button { height: 42px; border-radius: 6px; background: {{ ctx.theme.accent }}; color: {{ ctx.theme.on_accent }}; font-weight: 700; display: flex; align-items: center; justify-content: center; }{% endblock %}
 {% block main %}
 <div class="col" style="width: 360px; flex: none;">
   {{ slot("comment") }}

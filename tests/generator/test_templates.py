@@ -146,3 +146,41 @@ def test_slot_html_has_look_class(look):
         else:
             assert "<svg" not in block
     assert f".look-{look}" in html  # the look's CSS is on the page
+
+
+# Every control or badge filled with the theme accent, by template and CSS selector.
+ACCENT_FILLS = {
+    "email_inbox": ".compose",
+    "help_article": ".step .num",
+    "shopping_cart": ".checkout",
+    "login_page": ".button",
+}
+
+
+@pytest.mark.parametrize("theme", THEMES, ids=lambda t: t["name"])
+@pytest.mark.parametrize("template", sorted(ACCENT_FILLS))
+def test_accent_fills_use_on_accent_text(template, theme):
+    html = render_page_html(make_ctx(template, theme=theme))
+    rule = re.search(re.escape(ACCENT_FILLS[template]) + r" \{([^}]*)\}", html).group(1)
+    assert f"background: {theme['accent']};" in rule
+    assert re.search(r"(?<![-\w])color: ([^;]+);", rule).group(1) == theme["on_accent"]
+
+
+def _cents(text: str) -> int:
+    dollars, cents = re.fullmatch(r"\$(\d+)\.(\d\d)", text.strip()).groups()
+    return int(dollars) * 100 + int(cents)
+
+
+@pytest.mark.parametrize("seed", range(25))
+def test_cart_totals_add_up(seed):
+    """Line totals are unit price x quantity; subtotal is their sum; total is subtotal + shipping (Codex P3)."""
+    html = render_page_html(make_ctx("shopping_cart", filler=page_filler(random.Random(seed))))
+    rows = re.findall(r'class="qty">(\d+)</div><div class="price" data-unit="(\d+)">([^<]+)</div>', html)
+    assert len(rows) == 3
+    lines = [_cents(shown) for _, _, shown in rows]
+    assert lines == [int(qty) * int(unit) for qty, unit, _ in rows]
+    subtotal = _cents(re.search(r'class="line subtotal"><span[^>]*>[^<]*</span><span>([^<]+)</span>', html).group(1))
+    shipping = _cents(re.search(r'class="line shipping"><span[^>]*>[^<]*</span><span>([^<]+)</span>', html).group(1))
+    total = _cents(re.search(r'class="total"><span>[^<]*</span><span>([^<]+)</span>', html).group(1))
+    assert subtotal == sum(lines)
+    assert total == subtotal + shipping

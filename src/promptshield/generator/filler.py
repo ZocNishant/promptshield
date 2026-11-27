@@ -33,23 +33,24 @@ WORDS: tuple[str, ...] = tuple(
     if line.strip()
 )
 
+# on_accent: text drawn on an accent fill (buttons, badges), >= 4.5:1 against the accent.
 THEMES: tuple[dict[str, str], ...] = (
     {"name": "paper", "page_bg": "#ffffff", "text": "#1f2328", "muted": "#59636e",
-     "accent": "#0969da", "block_a": "#ddf4ff", "block_b": "#fff8c5"},
+     "accent": "#0969da", "on_accent": "#ffffff", "block_a": "#ddf4ff", "block_b": "#fff8c5"},
     {"name": "slate", "page_bg": "#f6f8fa", "text": "#24292f", "muted": "#57606a",
-     "accent": "#8250df", "block_a": "#e7dff8", "block_b": "#d8e2ec"},
+     "accent": "#8250df", "on_accent": "#ffffff", "block_a": "#e7dff8", "block_b": "#d8e2ec"},
     {"name": "warm", "page_bg": "#fffaf3", "text": "#3b2f2f", "muted": "#7a6a5f",
-     "accent": "#c2410c", "block_a": "#fde2c8", "block_b": "#e9d5c3"},
+     "accent": "#c2410c", "on_accent": "#ffffff", "block_a": "#fde2c8", "block_b": "#e9d5c3"},
     {"name": "mint", "page_bg": "#f3faf7", "text": "#1c2b25", "muted": "#4d635a",
-     "accent": "#047857", "block_a": "#d1fae5", "block_b": "#e2e8e4"},
+     "accent": "#047857", "on_accent": "#ffffff", "block_a": "#d1fae5", "block_b": "#e2e8e4"},
     {"name": "night", "page_bg": "#0d1117", "text": "#e6edf3", "muted": "#9198a1",
-     "accent": "#4493f8", "block_a": "#1f2a37", "block_b": "#2d333b"},
+     "accent": "#4493f8", "on_accent": "#0d1117", "block_a": "#1f2a37", "block_b": "#2d333b"},
     {"name": "dusk", "page_bg": "#1e1b2e", "text": "#ece9f7", "muted": "#a7a2c0",
-     "accent": "#a78bfa", "block_a": "#2e2a45", "block_b": "#3a3352"},
+     "accent": "#a78bfa", "on_accent": "#1e1b2e", "block_a": "#2e2a45", "block_b": "#3a3352"},
     {"name": "ink", "page_bg": "#121212", "text": "#e8e8e8", "muted": "#a0a0a0",
-     "accent": "#f59e0b", "block_a": "#262626", "block_b": "#333333"},
+     "accent": "#f59e0b", "on_accent": "#121212", "block_a": "#262626", "block_b": "#333333"},
     {"name": "forest", "page_bg": "#0f1f1a", "text": "#e3f1ea", "muted": "#94b3a5",
-     "accent": "#34d399", "block_a": "#1b3a30", "block_b": "#24463b"},
+     "accent": "#34d399", "on_accent": "#0f1f1a", "block_a": "#1b3a30", "block_b": "#24463b"},
 )
 
 
