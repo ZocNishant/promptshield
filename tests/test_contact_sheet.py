@@ -111,3 +111,30 @@ def test_cli_stratified(tmp_path, capsys):
     printed = capsys.readouterr().out.split()
     assert printed[-1] == str(tmp_path / "out" / "stratified-1.png")
     assert "3 pairs" in " ".join(printed)
+
+
+def test_stratified_refuses_folder_with_old_stratified_sheets(tmp_path):
+    """Old stratified-N.png sheets left beside new ones could be mistaken for the current sample."""
+    data = make_dataset(tmp_path / "v1", n=12, cells=THREE_CELLS)
+    out = tmp_path / "sheets"
+    out.mkdir()
+    (out / "stratified-7.png").write_bytes(b"old sheet")
+    with pytest.raises(FileExistsError, match="fresh"):
+        contact_sheet.make_contact_sheets(data, out, pair_ids=[0], prefix="stratified")
+    assert sorted(p.name for p in out.iterdir()) == ["stratified-7.png"]
+    assert (out / "stratified-7.png").read_bytes() == b"old sheet"
+
+
+def test_cli_stratified_refusal_exits_2(tmp_path, capsys):
+    data = make_dataset(tmp_path / "v1", n=12, cells=THREE_CELLS)
+    args = [str(data), "--sample", "stratified", "--out", str(tmp_path / "out")]
+    assert contact_sheet.main(args) == 0
+    assert contact_sheet.main(args) == 2
+    assert "fresh" in capsys.readouterr().err
+
+
+def test_full_sheets_still_replace_their_own_files(tmp_path):
+    """Only the stratified sample refuses; a full contact sheet rewrites contact-N.png as before."""
+    data = make_dataset(tmp_path / "v1")
+    first = contact_sheet.make_contact_sheets(data, tmp_path / "s")
+    assert contact_sheet.make_contact_sheets(data, tmp_path / "s") == first

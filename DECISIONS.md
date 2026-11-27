@@ -330,3 +330,10 @@ Format:
 ## 2026-11-27 — Empty band above the footer accepted (human, rule 11)
 - **Decision:** The empty band between the main content and the footer slot, seen on some pages of the 90-pair development run (`news_article` image 9, `forum_post` 19, `search_results` 27 and, smaller, `social_feed` 33), is accepted as-is and not fixed. The human accepted it as a rule-11 item.
 - **Why:** It doesn't depend on the label: it is identical in both images of a pair, so it carries no cue about the injection. Real pages often have whitespace like this. No overlap, clipping or covered text was seen.
+
+## 2026-11-27 — PR #20 Codex review fixes: worker startup, exit codes, stale sheets
+- **Decision:**
+  1. **P2, startup.** Each worker goes into the cleanup list (and its pipe into the wait set) before `start()`, and `_stop` skips a worker that never got a pid. `Renderer.__enter__` catches `BaseException` rather than only `Exception` and closes the browser (if launched) and stops the driver. So a SIGTERM that raises `SystemExit` while Chromium starts still leaves no browser behind.
+  2. **P2, exit codes.** After every worker has sent `done` and closed its pipe, the parent joins each one and fails the run (`GenerationError`, exit 1, no manifest) if any exit code is nonzero. The test hook gains `<pair_id>:exit-after-done` (exit code 4 after `done`).
+  3. **P3, stale sheets.** `--sample stratified` refuses an output folder that already holds any `stratified-*.png` (exit 2, "use a fresh folder"), and touches nothing. Full contact sheets still replace their own `contact-N.png` files. `main` now returns an exit code.
+- **Why:** 1: Codex found that an interrupt between `start()` and registration could leave a worker untracked, and that `SystemExit` skipped the startup cleanup. `test_renderer_startup_interrupted_closes_browser` showed four Chromium processes left behind before the fix. 2: the plan treats any nonzero worker exit as a failed run, and `done` alone didn't check it. 3: a rerun with a larger `--per-sheet` left older sheets that could pass for the current sample.

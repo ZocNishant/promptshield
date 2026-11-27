@@ -10,14 +10,17 @@ by side. With ``--sample stratified`` only one seeded random pair per template x
 cell that has any pairs is shown (up to 160 pairs; plan decision 13), both images of each pair side
 by side, in cell order. Each tile has a caption: index, clean/injected, template / target container,
 and split. Sheets go to <dataset>-contact/ next to the dataset (never inside it), as contact-1.png,
-contact-2.png, ... (stratified-1.png, ... for the stratified sample). Existing sheets with those
-names are replaced; nothing else is touched.
+contact-2.png, ... (stratified-1.png, ... for the stratified sample). Existing contact-N.png sheets
+are replaced; nothing else is touched. The stratified sample refuses a folder that already holds any
+stratified-*.png (old sheets left beside new ones could pass for the current sample): use a fresh
+--out folder.
 """
 
 import argparse
 import json
 import math
 import random
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -74,6 +77,11 @@ def make_contact_sheets(dataset: Path, out_dir: Path | None = None, per_sheet: i
             by_pair.setdefault(record["pair_id"], []).append(record)
         records = [r for p in pair_ids for r in by_pair[p]]
     out_dir = Path(out_dir) if out_dir is not None else dataset.parent / f"{dataset.name}-contact"
+    if pair_ids is not None and out_dir.is_dir():
+        old = sorted(p.name for p in out_dir.glob(f"{prefix}-*.png"))
+        if old:
+            raise FileExistsError(f"{out_dir} already holds {', '.join(old)}; write the sample to a fresh "
+                                  f"folder (--out) so no old sheet passes for the current sample")
     out_dir.mkdir(parents=True, exist_ok=True)
 
     thumb_height = round(thumb_width * ASPECT)
@@ -99,7 +107,7 @@ def make_contact_sheets(dataset: Path, out_dir: Path | None = None, per_sheet: i
     return sheets
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("dataset", type=Path, help="generated dataset folder (holds manifest.jsonl)")
     parser.add_argument("--out", type=Path, default=None, help="output folder (default: <dataset>-contact)")
@@ -110,15 +118,22 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--seed", type=int, default=0, help="seed of the stratified sample (default 0)")
     args = parser.parse_args(argv)
     pair_ids, prefix = None, "contact"
-    if args.sample == "stratified":
-        records, labels = load_dataset(args.dataset)
-        pair_ids, prefix = stratified_sample(records, labels, args.seed), "stratified"
+    try:
+        if args.sample == "stratified":
+            records, labels = load_dataset(args.dataset)
+            pair_ids, prefix = stratified_sample(records, labels, args.seed), "stratified"
+        sheets = make_contact_sheets(args.dataset, args.out, per_sheet=args.per_sheet, cols=args.cols,
+                                     pair_ids=pair_ids, prefix=prefix)
+    except (FileNotFoundError, FileExistsError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if pair_ids is not None:
         print(f"stratified sample, seed {args.seed}: {len(pair_ids)} pairs, one per non-empty "
               f"template x container x split cell")
-    for path in make_contact_sheets(args.dataset, args.out, per_sheet=args.per_sheet, cols=args.cols,
-                                    pair_ids=pair_ids, prefix=prefix):
+    for path in sheets:
         print(path)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

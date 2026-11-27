@@ -146,6 +146,7 @@ Format:
   - **Task 15:** `audit_rendered` (exit 1 above 30% on clean or injected images; 2 for a folder that isn't a v1 dataset).
   - **Task 16:** `scripts/contact_sheet.py --sample stratified --seed`.
   - **Development run (the human's request: 90 pairs, `--workers 4`, clean tree at `97d29f7`):** exit 0, 180 images in 22.5 s. `audit_rendered`: clean 0.189, injected 0.200 (limit 0.30, chance 0.25) — pass. Stratified sheet: 60 pairs (60 non-empty cells) in `data/generated/v1-dev-90-contact/stratified-1.png` to `-3.png`.
-  - DECISIONS entry added. README updated. `uv run pytest` (agent's run): 677 passed. Ruff clean.
+  - DECISIONS entries added. README updated. `uv run pytest` (agent's run, after the Codex fixes): 684 passed. Ruff clean.
+  - **Codex review fixes:** P2: worker startup is interrupt-safe. Each worker is in the cleanup list before it starts, and `Renderer` startup closes Chromium on `SystemExit` (SIGTERM) too. P2: every worker's exit code is checked after `done`; any nonzero exit fails the run (exit 1, no manifest). P3: `--sample stratified` refuses a folder that already holds `stratified-*.png` (exit 2). New tests: interrupt while starting workers (fast, fake processes), interrupt before the first image (no processes left), Renderer startup interrupted (no Chromium left), nonzero exit after `done`, stale-sheet refusal.
 - **Next:** Codex review; the human runs `uv run pytest`, reads the diff, looks at the sheet and merges. Then `plan_splits` in `step-2-splits` and the canonical run (T21–T23).
 - **Blockers:** None. The empty band above the footer on some pages (rule 11) was accepted as-is by the human; see DECISIONS 2026-11-27.
