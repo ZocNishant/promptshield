@@ -51,7 +51,23 @@ def test_bounds_exit_2(tmp_path, capsys, args, message):
 
 @pytest.mark.parametrize("pairs, seed, workers", [(9, 0, 1), (100_000, 0, 32), (7500, 12345, 4)])
 def test_bounds_accepted(pairs, seed, workers):
-    check_bounds(pairs, seed, workers)  # raises nothing
+    check_bounds(pairs, seed, workers)  # raises nothing: the range itself is 1-32
+
+
+@pytest.mark.parametrize("workers", ["2", "32"])
+def test_parallel_workers_refused_until_2a_4(tmp_path, capsys, workers):
+    """--workers is validated but rendering is still serial, so more than 1 is refused, not ignored."""
+    out = tmp_path / "out"
+    assert main(["--workers", workers, "--pairs", "9", "--out", str(out), "--allow-dirty"]) == 2
+    err = capsys.readouterr().err
+    assert "parallel rendering arrives in PR 2a-4" in err and "--workers 1" in err
+    assert not out.exists()
+
+
+def test_help_says_one_worker_for_now(capsys):
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    assert "only 1 until PR 2a-4" in " ".join(capsys.readouterr().out.split())
 
 
 def test_existing_out_exits_2(tmp_path, capsys):

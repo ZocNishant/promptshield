@@ -329,6 +329,7 @@ uv run python -m promptshield.generator.audit_rendered data/generated/v1   # ren
 - The generator, `plan_splits` and `audit_phrases` never delete, overwrite, move or truncate anything.
 - The generator and `plan_splits` refuse existing outputs.
 - The only file replaced is the generator's own `manifest.jsonl` temp file, renamed into place inside a folder created exclusively by the same run.
+- `plan_splits` writes the split file to its own temporary sibling, fsyncs it, and publishes it with a hard link that fails if the split file exists (no clobber). It then removes only that temporary file. A failed write leaves no split file behind.
 - Deleting a failed or old run is done by hand.
 
 ## Shortcut audit (required for dataset steps)

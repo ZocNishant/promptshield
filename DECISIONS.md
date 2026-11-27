@@ -275,3 +275,11 @@ Format:
 
   The KS statistic and p-value for every pair of splits are still computed and written to `audit_report.json` under `length_gap`, along with the per-split mean, max and limit result. They are report-only. The check is `test_length_gap_within_limits` on `make_plan(7500, 0)` (`tests/generator/test_shortcuts_canonical.py`, which Task 12 extends). It overrides the plan's Global Constraints and Task 12 `test_length_gap_ks_all_pairs_p_gt_001`; the plan is frozen (AGENTS.md rule 9), so the change is recorded here and in the spec.
 - **Why:** With thousands of pairs, KS flags differences that don't matter in practice. On the canonical plan most gaps are exactly 0, yet train vs. test_id gives p = 0.0006. A gap of ≤ 15 characters is small next to the 12–32 px font-size variation already in the generator. Current values (mean / max characters): train 0.08 / 2, val 0.04 / 1, test_id 0.40 / 5, test_ood 0.48 / 11.
+
+## 2026-11-26 — PR 2a-2 review fixes: split-file publishing and `--workers`
+- **Decision:**
+  1. `write_split_file` serializes first, then writes a temporary sibling (`.v1.json.<random>.tmp`), flushes and fsyncs it, publishes it with `os.link` to the final name, fsyncs the folder, and removes the temporary file.
+  2. Until PR 2a-4 (Task 14), `--workers` above 1 is refused with exit 2 instead of being ignored.
+- **Why:**
+  1. Opening the final path with mode `x` created it before the write finished, so a crash or a full disk could leave an empty or truncated official file that blocks every retry. A hard link is atomic and fails if the name exists, so nothing is ever replaced (the spec's no-overwrite rule), unlike `os.replace`.
+  2. Rendering is still serial, and silently ignoring a requested worker count would mislead.

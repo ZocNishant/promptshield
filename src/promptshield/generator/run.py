@@ -107,6 +107,14 @@ def check_bounds(pairs: int, seed: int, workers: int) -> None:
         raise ValueError(f"--workers must be from {MIN_WORKERS} to {MAX_WORKERS}, got {workers}")
 
 
+def check_workers_available(workers: int) -> None:
+    """Rendering is still serial: refuse more than one worker rather than silently ignore it.
+    Removed in PR 2a-4 (plan Task 14), which adds parallel rendering."""
+    if workers > 1:
+        raise ValueError(f"--workers {workers}: only --workers 1 is supported for now; "
+                         f"parallel rendering arrives in PR 2a-4")
+
+
 def load_and_plan(repo: Path, pairs: int, seed: int) -> tuple[DatasetPlan, dict]:
     """Load the phrase files, run every phrase-set check and gate (a), plan every pair and add the
     pair-level audit. Prints the audit. Raises PhraseFileError, AuditGateError or OSError; writes nothing."""
@@ -141,6 +149,7 @@ def prepare(out: Path, pairs: int = 7500, seed: int = 0, workers: int = 1, allow
     """Every refusal, in order, before anything is written or the browser starts."""
     out = Path(out)
     check_bounds(pairs, seed, workers)
+    check_workers_available(workers)
     if out.is_symlink() or out.exists():
         raise OutputExistsError(f"{out} already exists; delete it by hand or choose another --out "
                                 f"(e.g. data/generated/v1.1). The generator never deletes anything.")
@@ -228,7 +237,8 @@ def main(argv: list[str] | None = None) -> int:
                         help=f"number of pairs, {MIN_PAIRS} to {MAX_PAIRS} (default 7500)")
     parser.add_argument("--seed", type=int, default=0, help="master seed, at least 0 (default 0)")
     parser.add_argument("--workers", type=int, default=1,
-                        help=f"rendering processes, {MIN_WORKERS} to {MAX_WORKERS} (default 1)")
+                        help=f"rendering processes, {MIN_WORKERS} to {MAX_WORKERS} (default 1; only 1 until "
+                             f"PR 2a-4 adds parallel rendering)")
     parser.add_argument("--out", type=Path, default=Path("data/generated/v1"), help="output folder")
     parser.add_argument("--allow-dirty", action="store_true",
                         help="run with uncommitted changes (development only; recorded in the manifest)")

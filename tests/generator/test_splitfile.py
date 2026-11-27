@@ -1,5 +1,6 @@
 import copy
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -73,6 +74,58 @@ def test_write_split_file_refuses_existing(tmp_path, expected):
     with pytest.raises(FileExistsError):
         write_split_file(path, expected)
     assert path.read_text() == text
+
+
+def _leftovers(folder: Path) -> list[str]:
+    return sorted(p.name for p in folder.iterdir())
+
+
+def test_failed_write_leaves_final_path_absent(tmp_path, expected, monkeypatch):
+    path = tmp_path / "splits" / "v1.json"
+
+    def disk_full(fd):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr("promptshield.generator.splitfile.os.fsync", disk_full)
+    with pytest.raises(OSError, match="No space left"):
+        write_split_file(path, expected)
+    assert not path.exists() and not path.is_symlink()
+    assert _leftovers(path.parent) == []  # the temporary sibling is gone too
+    monkeypatch.undo()
+    write_split_file(path, expected)  # a retry then succeeds
+    assert load_split_file(path) == expected
+
+
+def test_unserializable_data_writes_nothing(tmp_path):
+    path = tmp_path / "v1.json"
+    with pytest.raises(TypeError):
+        write_split_file(path, {"pairs": object()})
+    assert _leftovers(tmp_path) == []
+
+
+def test_existing_split_file_untouched_when_it_appears_during_write(tmp_path, expected, monkeypatch):
+    """No clobber: a file created at the final path after the existence check survives unchanged."""
+    path = tmp_path / "v1.json"
+    real_fsync = os.fsync
+
+    def someone_else_writes(fd):
+        real_fsync(fd)
+        if not path.exists():
+            path.write_text("theirs")
+    monkeypatch.setattr("promptshield.generator.splitfile.os.fsync", someone_else_writes)
+    with pytest.raises(FileExistsError):
+        write_split_file(path, expected)
+    assert path.read_text() == "theirs"
+    assert _leftovers(tmp_path) == ["v1.json"]
+
+
+def test_write_split_file_refuses_symlink(tmp_path, expected):
+    target = tmp_path / "target.json"
+    target.write_text("mine")
+    link = tmp_path / "v1.json"
+    link.symlink_to(target)
+    with pytest.raises(FileExistsError):
+        write_split_file(link, expected)
+    assert link.is_symlink() and target.read_text() == "mine"
 
 
 def test_load_split_file_round_trip(tmp_path, expected):

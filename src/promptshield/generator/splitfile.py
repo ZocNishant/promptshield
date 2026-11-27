@@ -7,6 +7,8 @@ committed after it was planned, so a clean canonical run always has a different 
 """
 
 import json
+import os
+import tempfile
 from pathlib import Path
 
 from .constants import SPLITS
@@ -47,13 +49,34 @@ def split_file_bytes(data: dict) -> bytes:
 
 
 def write_split_file(path: Path, data: dict) -> None:
-    """Create ``path`` exclusively (an existing file or symlink, even dangling, raises FileExistsError)."""
+    """Publish the split file at ``path`` atomically, never replacing anything.
+
+    The bytes go to a temporary sibling first, which is flushed and fsynced. ``os.link`` then
+    publishes it under the final name; a hard link fails if that name exists, so a file (or
+    symlink, even dangling) that is already there, or appears meanwhile, is left untouched and
+    FileExistsError is raised. The temporary file is always removed. An interrupted or failed
+    write therefore leaves no file at ``path``, and a retry can succeed.
+    """
     path = Path(path)
-    if path.is_symlink():  # mode "x" refuses these too; checked first so no parent folder is made for nothing
-        raise FileExistsError(f"{path} already exists (a symlink)")
+    if path.is_symlink() or path.exists():  # checked first so nothing is created for nothing
+        raise FileExistsError(f"{path} already exists")
+    payload = split_file_bytes(data)  # serialize before touching the disk
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "xb") as f:
-        f.write(split_file_bytes(data))
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(payload)
+            f.flush()
+            os.fsync(f.fileno())
+        os.link(tmp, path)  # no clobber: raises FileExistsError if path exists
+        dir_fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(dir_fd)  # make the new name durable
+        finally:
+            os.close(dir_fd)
+    finally:
+        tmp.unlink(missing_ok=True)  # only our own temporary file
 
 
 def parse_split_file(raw: bytes, where: str) -> dict:
