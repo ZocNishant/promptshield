@@ -216,3 +216,15 @@ Format:
 
   The plan is implemented by the authoring agent in-session. Codex stays the only independent reviewer (AGENTS.md rule 7).
 - **Why:** These are the choices the spec leaves open. Each one makes a result deterministic, auditable or impossible to get wrong silently. Freezing the split file last keeps a late fix from colliding with rule 3.
+
+## 2026-11-26 — Step 2a plan fixes after Codex review of PR #15
+- **Decision:**
+  1. **Plan decision 3 revised.** Phrase clusters are dealt to splits once, as a whole, in one pass over all in-distribution attack clusters. A cluster's members count toward each affected family's quota, and the split is chosen by the summed deficit over those families. Benign is a separate pass.
+  2. **Thresholds move later.** Task 9 (PR 2a-2) builds and tests only the browser-free shortcut machinery. The canonical-plan threshold tests (spec T11–T14) become a new Task 12 at the end of PR 2a-3, after the looks and the 10 templates exist. The old Tasks 12–15 become 13–16.
+  3. **Worker tests use valid counts:** at least 9 pairs, and for the idle-worker case `--pairs 9 --workers 12`.
+  4. **Grouped-CV coverage.** Grouped-CV report-only metrics check class coverage in every actual fold. A fold missing a class makes the metric `unavailable`, with the fold and class named.
+- **Why:**
+  1. A cluster spanning two in-distribution families couldn't be dealt per family without being split.
+  2. Thresholds checked before looks and templates exist would pass on an incomplete distribution and then could fail later.
+  3. `--pairs` below 9 is rejected, so smaller worker tests couldn't run.
+  4. Grouped folds can leave a class out of one fold even when the totals look fine, and the AUC is then undefined.

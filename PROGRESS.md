@@ -90,6 +90,6 @@ Format:
 - **Blockers:** None.
 
 ## PR #15 — step-2-plan — 2026-11-26
-- **Done:** Wrote `docs/plans/step-2a-plan.md`: 15 test-first tasks across PRs 2a-1 to 2a-4, a review focus of 5 cases and 13 decisions beyond the spec, all approved by the human. Logged in DECISIONS.md. Docs only.
-- **Next:** Codex review; the human merges. Then PR 2a-1 (`step-2a-1-phrases`) from the updated `main`, implemented in-session.
+- **Done:** Wrote `docs/plans/step-2a-plan.md`: test-first tasks across PRs 2a-1 to 2a-4, a review focus of 5 cases and 13 decisions beyond the spec, all approved by the human. Logged in DECISIONS.md. Docs only. After Codex's review: decision 3 now deals each cluster once across in-distribution families; the canonical shortcut thresholds moved to a new Task 12 at the end of 2a-3 (16 tasks in total); worker tests use ≥ 9 pairs; grouped-CV metrics check class coverage in every fold.
+- **Next:** Codex re-check; the human merges. Then PR 2a-1 (`step-2a-1-phrases`) from the updated `main`, implemented in-session.
 - **Blockers:** None.

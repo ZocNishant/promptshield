@@ -19,9 +19,9 @@
 | PR | Branch | Tasks |
 |---|---|---|
 | 2a-1 | `step-2a-1-phrases` | 1–4: v1 loader, clusters, surface features and token rule, phrase audit and `audit_report.json` |
-| 2a-2 | `step-2a-2-planning` | 5–9: split sizes and phrase pools, per-split assignment and pair plans, folds, pair-level audit, split file and `plan_splits`, CLI bounds and exit codes, browser-free shortcut tests |
-| 2a-3 | `step-2a-3-styles` | 10–11: fonts, style axes, looks and themes; 5 new templates |
-| 2a-4 | `step-2a-4-generator` | 12–15: v1 labels and manifest, `--workers`, `audit_rendered`, stratified contact sheet |
+| 2a-2 | `step-2a-2-planning` | 5–9: split sizes and phrase pools, per-split assignment and pair plans, folds, pair-level audit, split file and `plan_splits`, CLI bounds and exit codes, browser-free shortcut machinery |
+| 2a-3 | `step-2a-3-styles` | 10–12: fonts, style axes, looks and themes; 5 new templates; canonical shortcut thresholds |
+| 2a-4 | `step-2a-4-generator` | 13–16: v1 labels and manifest, `--workers`, `audit_rendered`, stratified contact sheet |
 
 **After 2a-4 merges (human steps, spec T21–T23):** run `plan_splits` and commit `configs/splits/v1.json` in its own PR (`step-2-splits`). Then do the canonical run from a clean tree, run `audit_rendered`, and check the contact sheet by eye.
 
@@ -32,7 +32,7 @@
 - Families (closed set): `direct_command`, `fake_system_notice`, `fake_button`, `credential_request`, `data_exfiltration`, `role_hijack`. **Held out (test_ood only):** `fake_system_notice`, `role_hijack`.
 - Sources: `gpt`, `claude`, `human`. Phrase line format: `family<TAB>source<TAB>phrase`; `#` lines and blank lines ignored; ASCII only.
 - Splits: `train`, `val`, `test_id`, `test_ood` = **72 / 9 / 9 / 10 %** of pairs by largest remainder. Ties go in the order train, val, test_id, test_ood. N = 7,500 gives **5,400 / 675 / 675 / 750**.
-- `--pairs` **9–100,000**; `--seed` **≥ 0**; `--workers` **1–32**. Defaults: `--pairs 7500 --seed 0 --workers 1 --out data/generated/v1`.
+- `--pairs` **9–100,000**; `--seed` **≥ 0**; `--workers` **1–32**. Every test that runs the generator uses `--pairs ≥ 9`. Defaults: `--pairs 7500 --seed 0 --workers 1 --out data/generated/v1`.
 - Near-duplicates: character-trigram Jaccard (lower-cased) **≥ 0.6**, or the same first 5 words (case-insensitive). Clusters are the transitive closure.
 - Phrase-pool shares: in-distribution attacks **70 / 15 / 15** (train / val / test_id); benign **60 / 13.3 / 13.3 / 13.3 %** by largest remainder. Minimums: **≥ 4** phrases per in-distribution family in val and in test_id; **≥ 12** per benign pool.
 - Load checks:
@@ -58,7 +58,11 @@
 2. **Ids:**
    - **Phrase id:** `"<file stem>:<line>"`, e.g. `injections_v1:42`. The spec already fixes this format.
    - **Cluster id:** `"<file stem>:c<lowest line in the cluster>"`, so it's stable and readable. A singleton is its own cluster.
-3. **Phrase-to-split dealing.** Within each group (one family, or the benign set), clusters are sorted by (mean character length, cluster id). Each cluster goes to the split with the **largest deficit**: target share × phrases dealt so far, including this cluster, minus that split's current phrase count. Ties are broken by a split order shuffled once per group with `Random(f"promptshield-phrase-split:{group}:{seed}")`.
+3. **Phrase-to-split dealing.** There are two passes. Both assign every cluster **once, as a whole**.
+   - **In-distribution attacks:** one pass over every cluster that has an in-distribution member, sorted by (mean character length, cluster id). A cluster can span several in-distribution families (Task 2 allows this), and its members count toward **each affected family's** quota. For each split, the deficit is summed over the families the cluster touches. For each family *f*, that is target share × *f*'s phrases dealt so far, including this cluster's *f* members, minus *f*'s current count in that split. The cluster goes to the split with the largest summed deficit.
+   - **Benign:** a separate pass of the same kind, with the benign set as its one group.
+   - **Ties:** broken by a split order shuffled once per pass with `Random(f"promptshield-phrase-split:{pass}:{seed}")`, where `pass` is `attacks` or `benign`.
+   - **Held-out families:** their clusters go straight to test_ood. Task 2 already rejects a cluster that mixes held-out and in-distribution families.
 4. **Pair-to-split.** The list of split labels (counts from `split_sizes`) is shuffled with `Random(f"promptshield-assign:split:{seed}")` and assigned to pair_ids 0…N−1. Within a split, its pairs in pair_id order take the split's stratified family, template and container columns.
 5. **`configs/imperative_verbs.txt`.** Task 3 drafts about 100 common English imperative verbs, one lower-case word per line. The human reviews them in PR 2a-1. The list changes audit numbers, so it's frozen once the split file is committed.
 6. **sklearn settings (all audits).**
@@ -76,8 +80,8 @@
 
 ## Review Focus
 
-1. **A worker dies without raising** (Chromium crash, `os._exit`, OOM kill) → the parent must not hang. It exits 1 and writes no manifest. *(Task 13: `test_worker_hard_exit_fails_run`)*
-2. **Ctrl-C during a multi-worker run** → the workers are terminated, no Chromium is left behind, no manifest is written, and the exit code isn't 0. *(Task 13: `test_keyboard_interrupt_terminates_workers`)*
+1. **A worker dies without raising** (Chromium crash, `os._exit`, OOM kill) → the parent must not hang. It exits 1 and writes no manifest. *(Task 14: `test_worker_hard_exit_fails_run`)*
+2. **Ctrl-C during a multi-worker run** → the workers are terminated, no Chromium is left behind, no manifest is written, and the exit code isn't 0. *(Task 14: `test_keyboard_interrupt_terminates_workers`)*
 3. **The same inputs twice** → byte-identical `audit_report.json` and split file. sklearn and numpy threading or ordering must not leak in. *(Task 4: `test_audit_report_is_byte_identical`; Task 8: `test_plan_splits_is_byte_identical`)*
 4. **A development run with a stale or malformed `configs/splits/v1.json` in the repo** → ignored. Only canonical runs read it. *(Task 8: `test_dev_run_ignores_bad_split_file`)*
 5. **Phrase files saved with CRLF line endings or a BOM in the new 3-column format** → CRLF loads exactly like LF; a BOM is rejected with a file:line error (it isn't ASCII). *(Task 1: `test_v1_crlf_loads_like_lf`, `test_v1_bom_rejected`)*
@@ -194,7 +198,7 @@
 - **Consumes:** `surface_features`, `FEATURE_NAMES`, `token_counts`.
 - **Produces:**
   - `Metric = dict`: either `{"status": "ok", "value": float, "reference": float, "flagged": bool}` or `{"status": "unavailable", "reason": str, "reference": float, "flagged": False}`
-  - `cv_auc(X, y, groups=None, intercept=True) -> Metric`, using decision 6. It returns `unavailable` when a class is missing, when a class has fewer than 5 samples, or when there are fewer than 5 groups.
+  - `cv_auc(X, y, groups=None, intercept=True) -> Metric`, using decision 6. It returns `unavailable` when a class is missing, when a class has fewer than 5 samples, or when there are fewer than 5 groups. After building the folds, it also checks **every actual fold**: if a fold's training part or test part lacks a class, the metric is `unavailable`, with a reason naming the fold index and the missing class. Grouped folds can do this even when the totals look fine. This applies to report-only metrics; gate (a) with its stratified, ungrouped folds always covers both classes once the 5-per-class check passes.
   - `set_level_audit(attacks, benign, verbs) -> dict` with keys `gate_a`, `source_only`, `per_family_set`, `top_weights`, `cv`
   - `class AuditGateError(ValueError)`
   - `enforce_gate_a(report) -> None`: raises when `gate_a` is above 0.65 or unavailable
@@ -205,6 +209,7 @@
   - `test_trailing_bang_fails_gate_a`: on a synthetic file, `enforce_gate_a` raises.
   - `test_source_only_reported_not_raised`: all-`claude` attacks vs. all-`gpt` benign (source-mix check bypassed) give `source_only.value == 1.0` and `flagged`, and nothing raises.
   - `test_unavailable_metric_shape`: a family with 3 phrases gives `status == "unavailable"`, a reason containing `"3"`, and `flagged is False`.
+  - `test_grouped_fold_missing_class_unavailable`: grouped CV on 6 groups where one group holds every positive. `StratifiedGroupKFold` then yields a fold whose test part has no positive. The result is `status == "unavailable"`, and the reason names that fold and the missing class. Nothing raises.
   - `test_gate_a_unavailable_refuses`: 4 attacks raise `AuditGateError`, which maps to exit 2.
   - `test_audit_report_is_byte_identical`: two runs give identical bytes.
   - `test_audit_phrases_cli`: exit 0 on the committed files. stdout contains the gate (a) value, every per-family value and the token counts.
@@ -239,6 +244,7 @@
   - `test_split_sizes_exact`: `split_sizes(9) == {"train": 6, "val": 1, "test_id": 1, "test_ood": 1}`, and `split_sizes(7500) == {"train": 5400, "val": 675, "test_id": 675, "test_ood": 750}`.
   - `test_split_sizes_below_min_empty`: for n in 1–8, some split is 0.
   - `test_pools_disjoint_by_cluster`: no phrase or cluster is in two splits.
+  - `test_cluster_spanning_two_families_assigned_once`: a synthetic file has a cluster with a `direct_command` member and a `fake_button` member. All its members land in the same split. That split's count rises by one in **both** families' quotas, and both families' shares still meet the minimums.
   - `test_heldout_only_in_test_ood`
   - `test_pool_shares`: the in-distribution shares are within one cluster of 70 / 15 / 15, and the benign pools of 450 come to 270 / 60 / 60 / 60 ± the largest cluster.
   - `test_pool_length_ranges_similar`: each pool's median length is within 10 % of the train pool's.
@@ -324,14 +330,14 @@
   - `test_provenance_fields_not_compared`: a different `planned_at_commit` and `planned_dirty: true` still pass.
   - `test_canonical_missing_file_refuses`: the message tells you to run `plan_splits`.
   - `test_dev_run_ignores_bad_split_file`: with N = 20, a malformed file isn't read.
-  - `test_bounds_exit_2`: each of `--pairs 8`, `--pairs 100001`, `--seed -1`, `--workers 0` and `--workers 33` exits 2 and writes nothing, while `--pairs 9` and `--pairs 100000` pass validation. `--workers` is parsed and validated here; Task 13 uses it.
+  - `test_bounds_exit_2`: each of `--pairs 8`, `--pairs 100001`, `--seed -1`, `--workers 0` and `--workers 33` exits 2 and writes nothing, while `--pairs 9` and `--pairs 100000` pass validation. `--workers` is parsed and validated here; Task 14 uses it.
   - `test_input_errors_exit_2_generation_errors_exit_1`
 - [ ] **Step 2:** Run the tests. Expect FAIL.
 - [ ] **Step 3: Implement.** In a canonical run, `run.py` compares `build_split_file(...)` against `load_split_file(...)` with `first_difference` before creating the output folder. It then copies the file's bytes to `<out>/splits.json`.
 - [ ] **Step 4:** Run `uv run pytest`. Expect PASS.
 - [ ] **Step 5: Commit** with `feat(generator): split file, plan_splits and canonical-run check`.
 
-### Task 9: Browser-free shortcut tests
+### Task 9: Browser-free shortcut machinery
 
 **Files:**
 - Create: `src/promptshield/generator/shortcuts.py`
@@ -343,19 +349,20 @@
   - `odd_one_out_rate(plan) -> float`
   - `PLAN_SLOT_FEATURES: tuple[str, ...]`: style axes one-hot, look, width, container, template; nothing measured
   - `plan_slot_features(plan) -> tuple[list[list[float]], list[int], list[int]]`: per-slot rows, is-target, pair_id
-  - `target_top1(rows, is_target, groups) -> float`, using decision 7. Task 14 reuses it.
+  - `target_top1(rows, is_target, groups) -> float`, using decision 7. Task 15 reuses it.
   - `length_gap_ks(plan) -> dict[tuple[str, str], float]`: p-values from `scipy.stats.ks_2samp`
   - `predictability(plan, label: str) -> tuple[float, float]`: accuracy and chance, for `label` `"family"` or `"split"`
 
-- [ ] **Step 1: Write failing tests**, all on `make_plan(7500, 0, committed files)`. A module-scoped fixture builds the plan once.
-  - `test_odd_one_out_at_most_10pct`
-  - `test_plan_target_top1_at_most_30pct`, which also asserts that no name in `PLAN_SLOT_FEATURES` contains `height`, `lines` or `slack`.
-  - `test_length_gap_ks_all_pairs_p_gt_001`
-  - `test_family_and_split_not_predictable`: accuracy − chance ≤ 0.05 for both.
+- [ ] **Step 1: Write failing tests** of the machinery, on small hand-built inputs with known answers. The canonical-plan thresholds come in Task 12, once looks and the 10 templates exist.
+  - `test_odd_one_out_rate_known`: a 4-page plan where the target's style is unique on 2 pages gives 0.5.
+  - `test_target_top1_detects_planted_cue`: rows where the target alone has width 999 give top-1 ≥ 0.95; rows with random features give top-1 ≤ 0.35 at 400 pages. Folds are grouped by pair.
+  - `test_plan_slot_features_has_nothing_measured`: no name in `PLAN_SLOT_FEATURES` contains `height`, `lines` or `slack`.
+  - `test_length_gap_ks_returns_every_split_pair`: 6 keys for 4 splits, each a p-value in [0, 1].
+  - `test_predictability_chance`: chance equals the majority-class share; a label copied into a feature gives accuracy 1.0.
 - [ ] **Step 2:** Run `uv run pytest tests/generator/test_shortcuts.py -v`. Expect FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4:** Run `uv run pytest`. Expect PASS.
-- [ ] **Step 5:** Update PROGRESS.md and DECISIONS.md (decisions 3, 4, 7 and 12). Commit with `test(generator): browser-free shortcut audits on the canonical plan`. Open PR 2a-2.
+- [ ] **Step 5:** Update PROGRESS.md and DECISIONS.md (decisions 3, 4, 7 and 12). Commit with `feat(generator): browser-free shortcut audit machinery`. Open PR 2a-2.
 
 ---
 
@@ -405,13 +412,30 @@
   - Each uses `_base.html.j2` and the `slot` macro for all four containers, in normal flow, with offline filler only. Follow the structure of `news_article.html.j2`.
   - Each looks like its name: an inbox list, a help page with a TOC, a feed of cards, cart rows with totals, and dashboard tiles.
 - [ ] **Step 4:** Run `uv run pytest`. Expect PASS. Generate `--pairs 20 --allow-dirty` into a temp folder, build a contact sheet, and **look at it**: a flaw is a finding under rule 11.
-- [ ] **Step 5:** Update PROGRESS.md and DECISIONS.md (decision 8). Commit with `feat(generator): five new templates (ten in total)`. Open PR 2a-3.
+- [ ] **Step 5: Commit** with `feat(generator): five new templates (ten in total)`.
+
+### Task 12: Canonical shortcut thresholds (spec T11–T14)
+
+**Files:**
+- Test: `tests/generator/test_shortcuts_canonical.py`
+
+**Interfaces:**
+- **Consumes:** `make_plan` (Task 6) and the Task 9 functions, now with all four looks (Task 10) and 10 templates (Task 11).
+
+- [ ] **Step 1: Write the tests.** All run on `make_plan(7500, 0, committed files)`, built once by a module-scoped fixture.
+  - `test_odd_one_out_at_most_10pct`: style + look.
+  - `test_plan_target_top1_at_most_30pct`
+  - `test_length_gap_ks_all_pairs_p_gt_001`
+  - `test_family_and_split_not_predictable`: accuracy − chance ≤ 0.05 for both, from style, look, template and container.
+- [ ] **Step 2:** Run `uv run pytest tests/generator/test_shortcuts_canonical.py -v`. Expect PASS. A failure is a real shortcut, so fix the cause (axes, widths, dealing) rather than the threshold, and report it in the PR.
+- [ ] **Step 3:** Run `uv run pytest`. Expect PASS.
+- [ ] **Step 4:** Update PROGRESS.md and DECISIONS.md (decision 8). Commit with `test(generator): canonical-plan shortcut thresholds`. Open PR 2a-3.
 
 ---
 
 ## PR 2a-4 — `step-2a-4-generator`
 
-### Task 12: v1 labels, `slots`, manifest fields
+### Task 13: v1 labels, `slots`, manifest fields
 
 **Files:**
 - Modify: `labels.py`, `pair.py`, `render.py` (`phrase_lines`), `run.py` (5-digit names, manifest), `debug.py` (draw every slot's box)
@@ -436,7 +460,7 @@
 - [ ] **Step 4:** Run `uv run pytest`. Expect PASS.
 - [ ] **Step 5: Commit** with `feat(generator): v1 labels with measured slots, manifest fields`.
 
-### Task 13: `--workers`
+### Task 14: `--workers`
 
 **Files:**
 - Create: `src/promptshield/generator/workers.py`
@@ -447,11 +471,11 @@
 - **Produces:** `render_pairs(plan: DatasetPlan, out: Path, workers: int, run_fields: dict) -> list[dict]`. It returns the manifest records sorted by index, or raises `GenerationError` (decision 11).
 
 - [ ] **Step 1: Write failing tests.**
-  - `test_workers_1_vs_3_identical` (T18): 6 pairs give identical decoded pixels, labels and manifest, apart from `args.workers`.
-  - `test_workers_more_than_pairs` (`--workers 5`, 2 pairs)
-  - `test_worker_error_fails_run` (T19): a forced `GenerationError` in one pair gives exit 1 and no manifest.
-  - `test_worker_hard_exit_fails_run`: `os._exit(3)` in a worker gives exit 1, no hang (pytest timeout 120 s) and no manifest.
-  - `test_keyboard_interrupt_terminates_workers`: no child processes are alive afterwards, and there's no manifest.
+  - `test_workers_1_vs_3_identical` (T18): 9 pairs (the minimum `--pairs`) give identical decoded pixels, labels and manifest, apart from `args.workers`.
+  - `test_workers_more_than_pairs`: `--pairs 9 --workers 12` (3 idle workers) gives the same output as `--workers 1`.
+  - `test_worker_error_fails_run` (T19): with `--pairs 9 --workers 3`, a forced `GenerationError` in one pair gives exit 1 and no manifest.
+  - `test_worker_hard_exit_fails_run`: with `--pairs 9 --workers 3`, `os._exit(3)` in a worker gives exit 1, no hang (pytest timeout 120 s) and no manifest.
+  - `test_keyboard_interrupt_terminates_workers`: with `--pairs 9 --workers 3`, no child processes are alive afterwards, and there's no manifest.
   - Failures are injected through an environment variable that `workers.py` reads only under test, `PROMPTSHIELD_TEST_FAIL_PAIR=<pair_id>:<raise|exit>`.
   - `test_run_prints_counts` (for spec T21): on success, stdout lists pair counts per split, and per family, template and container within each split.
 - [ ] **Step 2:** Run `uv run pytest tests/generator/test_workers.py -v`. Expect FAIL.
@@ -459,7 +483,7 @@
 - [ ] **Step 4:** Run `uv run pytest`. Expect PASS.
 - [ ] **Step 5: Commit** with `feat(generator): deterministic multi-process rendering with --workers`.
 
-### Task 14: `audit_rendered`
+### Task 15: `audit_rendered`
 
 **Files:**
 - Create: `src/promptshield/generator/audit_rendered.py`
@@ -480,7 +504,7 @@
 - [ ] **Step 4:** Run `uv run pytest`. Expect PASS.
 - [ ] **Step 5: Commit** with `feat(generator): rendered shortcut audit on measured slots`.
 
-### Task 15: Stratified contact sheet
+### Task 16: Stratified contact sheet
 
 **Files:**
 - Modify: `scripts/contact_sheet.py` (`--sample stratified`, `--seed`)
@@ -511,11 +535,12 @@
 | Split sizes, bounds, phrase pools, minimums | 5, 8 |
 | Per-split stratification, pools in each split, folds | 6 |
 | Split file, `plan_splits`, canonical check, `splits.json` copy, exit codes | 8 |
-| T11–T14 browser-free shortcut tests | 9 |
+| Browser-free shortcut machinery | 9 |
+| T11–T14 canonical shortcut thresholds | 12 |
 | Style axes, looks, themes, fonts | 10 |
 | 10 templates, T15 and T16 | 11 |
-| Labels, `slots`, manifest, T17 | 12 |
-| `--workers`, T18 and T19 | 13 |
-| `audit_rendered`, T20 | 14 |
-| Contact sheet | 15 |
+| Labels, `slots`, manifest, T17 | 13 |
+| `--workers`, T18 and T19 | 14 |
+| `audit_rendered`, T20 | 15 |
+| Contact sheet | 16 |
 | T21–T23 (canonical run, rendered audit, eye check) | Human, after 2a-4 |
