@@ -8,8 +8,8 @@ Details for each step to be filled in.
 - [x] **Step 0 — Repo setup.** Repo, agent rules, skills, PR workflow.
 - [x] **Step 1 — Screenshot generator v0.** 50 matched clean/injected pairs (100 images) with labels. Spec: docs/specs/step-1-generator.md
 - [ ] **Step 2 — Generator v1 + splits.** ~15k images, more styles, real page backgrounds, fixed train/val/test splits by pair. Spec: docs/specs/step-2-generator-v1.md
-  - [ ] **2a — Synthetic v1 + v1 phrases + splits + folds.** 7,500 pairs, 6 families (2 held out for test_ood), phrase-disjoint splits, leave-one-family-out folds. Course-critical path: Step 3 starts when 2a is done.
-  - [ ] **2b — Real Mind2Web backgrounds.** Built **after Steps 3–9** (course deliverables) unless the human says otherwise. Method (MHTML snapshots vs. screenshot panels) chosen by a feasibility spike.
+  - [x] **2a — Synthetic v1 + v1 phrases + splits + folds.** 7,500 pairs, 6 families (2 held out for test_ood), phrase-disjoint splits, leave-one-family-out folds. Course-critical path: Step 3 starts when 2a is done.
+  - [ ] **2b — Real Mind2Web backgrounds.** Deferred: built **after Steps 3–9** (course deliverables) unless the human says otherwise. Method (MHTML snapshots vs. screenshot panels) chosen by a feasibility spike.
 - [ ] **Step 3 — Baselines.** OCR + rules, OCR + text classifier, small VLM judge.
 - [ ] **Step 4 — Training pipeline.** PyTorch dataset with tiling, two-head model (image + patch), ResNet-50 end to end.
 - [ ] **Step 5 — Backbone comparison.** ViT-S/16, MambaVision-T, KAN head ablation, 3 seeds.
