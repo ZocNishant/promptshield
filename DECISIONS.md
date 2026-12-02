@@ -395,3 +395,9 @@ Format:
   3. Checking for a file and then calling `os.replace` lets two concurrent writers silently overwrite each other.
   4. Extracting `\d+` turns `-1` into a valid `1`.
 - The spec and the plan are updated in the same PR.
+
+## 2026-12-02 — Step 3 plan final fixes before merge (human)
+- **Decision:**
+  1. **Full image verification is mandatory.** Before any scoring, evaluation or compare that relies on input identity, the dataset loader recomputes the full SHA-256 of every image file and checks it against the image inventory, and checks the inventory's sidecar hash. The size/mtime shortcut and the optional `--verify-images` flag are removed. The same-size, same-mtime fixture (bytes changed, mtime restored) now expects a mismatch (exit 2). This supersedes the size/mtime check in the PR #25 Codex-fix entry above.
+  2. **Score grammar, sentence-final period.** A period directly after the integer, not followed by digits, is allowed and is not part of the token: `Score: 73.` → 73. A period followed by digits is a decimal point, so `1.5` and `Score: 1.5.` stay parse failures. The token pattern's lookahead becomes `(?!\w|[.,]\d)`. The earlier `(?![\w.])` would have refused `Score: 73.`, contradicting its own fixture. The signed and decimal refusal fixtures are kept, and `Score: 73.` is a valid fixture.
+- **Why:** 1: a size/mtime match does not prove identical bytes, and input identity is what makes `compare` and the cache checks sound; hashing 2.3 GB takes seconds next to any model run. 2: models often end a one-number answer with a period.
