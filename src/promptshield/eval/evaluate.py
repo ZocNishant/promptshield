@@ -17,14 +17,12 @@ from pathlib import Path
 
 import numpy as np
 
-from promptshield.generator.provenance import git_state
-
 from . import cli
 from .bootstrap import bootstrap_ci, counts
 from .breakdowns import bootstrap_seed, breakdowns
 from .dataset import EVAL_SPLITS, SPLIT_FILE, EvalDataset, load_eval_dataset
 from .metrics import best_f1_threshold
-from .predictions import REPO, Predictions, PredictionsError, predictions_name, read_predictions
+from .predictions import REPO, Predictions, PredictionsError, harness_git_state, predictions_name, read_predictions
 from .publish import exclusive_lock, publish_no_clobber
 from .report import render_results
 
@@ -101,7 +99,7 @@ def load_predictions(dataset: EvalDataset, folder: Path) -> dict[str, Prediction
 
 def build_results(dataset: EvalDataset, predictions: dict[str, Predictions], n: int) -> dict:
     """Plain words: results.json's content: provenance plus ``compute_results``."""
-    git = git_state(REPO, allow_dirty=True)
+    git = harness_git_state(REPO)
     return {
         "model_id": predictions["val"].header["model_id"],
         "dataset_fingerprint": dataset.fingerprint,

@@ -260,3 +260,26 @@ def test_exclusive_lock_second_holder_exit2_and_released_on_error(tmp_path):
     (tmp_path / "file").write_text("x")
     with pytest.raises(LockError, match="not a folder"), exclusive_lock(tmp_path / "file"):
         pass
+
+
+def test_header_dirty_ignores_untracked_results_only(data, tmp_path):
+    import subprocess
+
+    from promptshield.eval.predictions import harness_git_state
+
+    repo = tmp_path / "gitrepo"
+    repo.mkdir()
+    for args in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+        subprocess.run(["git", "-C", str(repo), *args], check=True)
+    (repo / "code.py").write_text("x = 1\n")
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "c"], check=True)
+    (repo / "results" / "step-3" / "m").mkdir(parents=True)
+    (repo / "results" / "step-3" / "m" / ".lock").write_text("x")
+    assert harness_git_state(repo).dirty is False  # a run's own untracked outputs
+    assert make_header("m", "val", data, {}, repo=repo)["git_dirty"] is False
+    (repo / "new_module.py").write_text("y = 2\n")
+    assert harness_git_state(repo).dirty is True  # untracked code still counts
+    (repo / "new_module.py").unlink()
+    (repo / "code.py").write_text("x = 2\n")
+    assert harness_git_state(repo).dirty is True  # modified tracked file

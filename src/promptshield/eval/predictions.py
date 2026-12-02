@@ -11,7 +11,7 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
-from promptshield.generator.provenance import git_state
+from promptshield.generator.provenance import GitState, _git
 
 from .dataset import EVAL_SPLITS, EvalDataset
 from .publish import publish_no_clobber
@@ -159,9 +159,21 @@ def read_predictions(path: Path, dataset: EvalDataset, split: str) -> Prediction
     return Predictions(header=header, scores=scores)
 
 
+def harness_git_state(repo: Path = REPO) -> GitState:
+    """Plain words: the commit, and whether the tree differs from it, for provenance.
+
+    Untracked files under ``results/`` are a run's own outputs (predictions, results, locks) and
+    don't make the tree dirty; any other untracked file or any modified tracked file does.
+    """
+    commit = _git(repo, "rev-parse", "HEAD").strip()
+    changes = [line for line in _git(repo, "status", "--porcelain", "--untracked-files=all").splitlines()
+               if not line.startswith("?? results/")]
+    return GitState(commit=commit, dirty=bool(changes))
+
+
 def make_header(model_id: str, split: str, dataset: EvalDataset, extra: dict, repo: Path = REPO) -> dict:
     """Plain words: the header line for a predictions file, stamped with the git commit and time."""
-    git = git_state(repo, allow_dirty=True)
+    git = harness_git_state(repo)
     return {"kind": "header", "model_id": model_id, "split": split,
             "dataset_manifest_sha256": dataset.fingerprint, "split_file_sha256": dataset.split_file_sha256,
             "git_commit": git.commit, "git_dirty": git.dirty,
