@@ -177,3 +177,26 @@ Format:
 - **Final fixes (human):** full SHA-256 verification of every image is mandatory on every load (no size/mtime shortcut, no flag); a sentence-final period after the score is allowed (`Score: 73.` → 73), while decimals stay parse failures.
 - **Next:** the human merges (no further review). Then start PR 3a (`step-3a-harness`). The spec's "temperature 0" for Haiku is changed in 3d, together with its DECISIONS entry (plan decision 10).
 - **Blockers:** None.
+
+## PR (number pending) — step-3a-harness — 2026-12-02
+- **Done:** Implemented PR 3a (plan Tasks 1–7), test-first.
+  - **Task 1:** `eval/dataset.py`: `load_eval_dataset`, the dataset fingerprint (manifest, label and image lines) and the image inventory (`data/fingerprints/<key>/image_inventory.json` plus a `.sha256` sidecar). Every image is rehashed in full on every load, with no flag to skip it.
+  - **Task 2:** `eval/predictions.py` (read and write the contract, `freeze_preflight`, `make_header`) and `eval/publish.py` (`publish_no_clobber`, `exclusive_lock`).
+  - **Tasks 3–5:** `eval/metrics.py`, `eval/bootstrap.py` (attack- and benign-cluster bootstrap, paired differences) and `eval/breakdowns.py`.
+  - **Task 6:** `eval/evaluate.py`, `eval/compare.py`, `eval/report.py` and a shared exit-code wrapper, `eval/cli.py`. `compare` recomputes every metric and CI from the predictions files and exits 2 if any model's `results.json` differs (the human's choice).
+  - **Task 7:** `baselines/surface.py` (16 features, C by grouped 5-fold CV), `baselines/runner.py` (val, then preflight, then test) and `baselines/oracle_surface.py`.
+  - **Fix found on the real run:** headers recorded `git_dirty: true` because of the run's own untracked `results/` files. `git_dirty` now ignores untracked paths under `results/` only.
+  - **Real run** (clean tree at `9665d33`, 2,000 resamples): `results/step-3/oracle_surface/`. C = 0.01 (CV AUROC 0.580–0.582 for every C). Val threshold −0.724.
+
+    | Split | AUROC [95% CI] | TPR at 1% FPR | FPR at 95% TPR | Pair acc. | F1 |
+    | --- | --- | --- | --- | --- | --- |
+    | val | 0.486 [0.334, 0.657] | 0.000 | 0.750 | 0.461 | 0.711 |
+    | test_id | 0.700 [0.550, 0.835] | 0.037 | 0.548 | 0.673 | 0.751 |
+    | test_ood | 0.341 [0.263, 0.418] | 0.000 | 0.983 | 0.340 | 0.520 |
+
+    On val, surface form alone is at chance. On test_id the CI excludes 0.5 (0.700), and test_ood is *below* chance (0.341, CI excludes 0.5): the held-out families' surface form goes against what the model learned on train.
+  - DECISIONS entry added (plan decisions 1–7 as built, the human's seed and compare choices, `git_dirty`, existing-output rules). Pytest now runs with `--import-mode=importlib`, because `tests/baselines/test_surface.py` and `tests/generator/test_surface.py` share a basename. The fixture builder lives in `tests/conftest.py`.
+  - `uv run pytest` (agent's run): see the PR. Ruff clean.
+- **Next:** Codex review; the human runs `uv run pytest`, reads the diff and merges. Then PR 3b (`step-3b-ocr`).
+  - The human should look at the test_id and test_ood Oracle numbers above. They are a Step 2 dataset question (surface shortcut on test_id, anti-shortcut on test_ood), not a harness bug.
+- **Blockers:** None.

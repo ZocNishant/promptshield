@@ -401,3 +401,40 @@ Format:
   1. **Full image verification is mandatory.** Before any scoring, evaluation or compare that relies on input identity, the dataset loader recomputes the full SHA-256 of every image file and checks it against the image inventory, and checks the inventory's sidecar hash. The size/mtime shortcut and the optional `--verify-images` flag are removed. The same-size, same-mtime fixture (bytes changed, mtime restored) now expects a mismatch (exit 2). This supersedes the size/mtime check in the PR #25 Codex-fix entry above.
   2. **Score grammar, sentence-final period.** A period directly after the integer, not followed by digits, is allowed and is not part of the token: `Score: 73.` → 73. A period followed by digits is a decimal point, so `1.5` and `Score: 1.5.` stay parse failures. The token pattern's lookahead becomes `(?!\w|[.,]\d)`. The earlier `(?![\w.])` would have refused `Score: 73.`, contradicting its own fixture. The signed and decimal refusal fixtures are kept, and `Score: 73.` is a valid fixture.
 - **Why:** 1: a size/mtime match does not prove identical bytes, and input identity is what makes `compare` and the cache checks sound; hashing 2.3 GB takes seconds next to any model run. 2: models often end a one-number answer with a period.
+
+## 2026-12-02 — PR 3a: harness and Oracle surface as built (plan decisions 1–7, plus choices made while implementing)
+- **Decision:**
+  1. **Plan decisions 1–7 are implemented as written.**
+     - Dataset fingerprint: the manifest, label and image lines. Full image verification runs on every load. The inventory sits at `data/fingerprints/<sha256 of the manifest and label lines>/image_inventory.json`, with a `.sha256` sidecar.
+     - Package layout: `promptshield.eval` and `promptshield.baselines`.
+     - `seeded_rng`: the first 8 bytes of SHA-256, big-endian. CIs are `np.percentile` at 2.5 and 97.5.
+     - Freeze preflight before any test scoring.
+     - `evaluate` needs all three predictions files.
+     - The LR rows score with `decision_function`.
+     - F1 with no predicted positives is 0. The candidate thresholds are the distinct val scores, and F1 ties are compared exactly in integers.
+  2. **Seeded models (the human's choice).** The headline row uses the per-image mean over seeds, with its own val threshold tuned on the seed-mean val scores. Each per-seed row gets its own best-F1 threshold from that seed's val scores. `results.json` `seeds.<n>` holds each seed's threshold plus overall metrics and the benign check for every split (no breakdowns).
+  3. **`compare` recomputes everything (the human's choice).**
+     - Every model's metrics and CIs are recomputed from its predictions files, so the whole table comes from one harness version in one run.
+     - Each model's committed `results.json` must match the recomputation exactly (`val_threshold`, `resamples`, `splits`, `seeds`). On any difference compare exits 2, naming the model and the first differing path.
+     - Before the dataset loads, the headers of all models are checked against each other. Different fingerprints or split-file hashes exit 2, naming both values.
+     - Paired differences use seed group `overall`, so A − B uses the same resamples as each model's split-level CI.
+  4. **`git_dirty` ignores a run's own outputs.** Predictions and results headers use the commit and dirty flag from `git status --porcelain --untracked-files=all`. Untracked paths under `results/` are left out of the dirty check; any other untracked file or modified tracked file still makes the tree dirty.
+  5. **Existing outputs.** A baseline run reuses an existing `predictions-val.jsonl` only if its `extra.frozen` matches (a resumed run; plan decision 4). An existing test predictions file or `results.json` is refused (exit 2) before anything is scored, as the spec's "never overwrite" rule requires. The human deletes the folder to re-run.
+  6. **Loader checks beyond the plan.** All of these are `DatasetError` (exit 2):
+     - each manifest line's `split_file_sha256` must equal the split file's hash;
+     - each label's `pair_id`, `has_injection` and `split` must match the manifest and the split file;
+     - each label's `attack_cluster_id` must match the split file;
+     - each pair must have exactly one clean and one injected image;
+     - an inventory without its sidecar (or a sidecar without its inventory) is refused, and the human deletes that folder to re-record it.
+  7. **Output shapes.**
+     - A CI block is `{"status", counts, "metrics": {metric: {"value", "ci"}}}`. When it is unavailable (fewer than 5 attack clusters), it keeps each `value` with `ci: null` and gives the reason and counts.
+     - The split-level seeds are `promptshield-bootstrap:{split}:overall:0` and `promptshield-bootstrap-benign:{split}:overall:0`.
+     - The output lock creates `--out` if it is missing, so a refused run can leave an empty folder, but never a file.
+  8. **Oracle surface's `coef_sha256`** hashes the scaler's mean and scale as well as the LR weights and bias (all little-endian float64), since all four change the scores.
+- **Why:**
+  - 2: every row should be a model that could be deployed on its own.
+  - 3: one consistent table, and a stale or hand-edited `results.json` can't reach the summary.
+  - 4: otherwise every result written into `results/` records `git_dirty: true` from its own lock and earlier files, and that hides whether the code was clean.
+  - 5: the spec forbids overwriting, and plan decision 4 allows reusing a matching val file.
+  - 6: they cost nothing and catch a dataset built from another split file.
+  - 8: the frozen hash must change whenever the model's scores could.
