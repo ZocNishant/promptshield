@@ -142,8 +142,7 @@ def build_fixture(base: Path) -> Fixture:
     split_file.write_bytes(split_file_bytes(split_data))
     sf_sha = file_sha256(split_file)
     with open(root / "manifest.jsonl", "w", encoding="utf-8") as f:
-        for record in manifest:
-            f.write(json.dumps({**record, "split_file_sha256": sf_sha}) + "\n")
+        f.writelines(json.dumps({**record, "split_file_sha256": sf_sha}) + "\n" for record in manifest)
     return Fixture(repo=repo, root=root, split_file=split_file, inventory_root=repo / "data" / "fingerprints")
 
 

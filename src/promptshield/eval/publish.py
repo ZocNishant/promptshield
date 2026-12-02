@@ -73,7 +73,7 @@ def exclusive_lock(folder: Path) -> Iterator[Path]:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(f"pid={os.getpid()} host={socket.gethostname()} "
-                    f"started={dt.datetime.now(dt.timezone.utc).isoformat()}\n")
+                    f"started={dt.datetime.now(dt.UTC).isoformat()}\n")
             f.flush()
             os.fsync(f.fileno())
         yield lock

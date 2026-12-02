@@ -69,7 +69,7 @@ def inventory_files(fx):
 
 def test_inventory_sidecar_mismatch_exit2(fx):
     dataset_fingerprint(fx.root, fx.inventory_root)
-    inventory, sidecar = inventory_files(fx)
+    inventory, _sidecar = inventory_files(fx)
     data = json.loads(inventory.read_text())
     data["images/00000.png"] = "0" * 64
     inventory.write_text(json.dumps(data))  # tampered: sidecar no longer matches
