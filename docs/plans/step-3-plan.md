@@ -39,7 +39,12 @@
 - Val threshold: the F1-maximising score on val. Ties go to the highest threshold. A score ≥ threshold predicts injected. The threshold is frozen for test_id and test_ood.
 - Exit codes everywhere: **0** success, **1** internal failure (including the spend cap and the 1% parse-failure/API-error cap), **2** bad inputs, found before anything is written, **130** Ctrl-C.
 - Seeds are strings hashed to integers (decision 3). Nothing depends on `PYTHONHASHSEED`. sklearn always runs with `n_jobs=1`.
-- No code deletes, truncates or overwrites outputs. The only exception is replacing an invalid cache entry by atomic rename, after the path checks. Temp files `.NNNNN.<pid>.tmp` are never deleted. A `.lock` file is created with `O_EXCL`, and an existing one makes the run refuse (exit 2).
+- No code deletes, truncates or overwrites outputs.
+  - **Final outputs are published no-clobber** with `publish_no_clobber` (Task 2): temp file, fsync, `os.link`, fsync the folder, then remove only its own temp file. That covers predictions, results, summaries, cache manifests, the image inventory, configs written by code, raw judge outputs and the ledger copy. `os.replace` is never used for them.
+  - The **only** replacement is an invalid cache entry, by `os.replace`, while holding the cache lock and after the path checks.
+  - Cache temp files `.NNNNN.<pid>.tmp` left by a crash are never deleted.
+  - Every writer (baseline run, `evaluate`, `compare`, OCR, judges) holds an `O_EXCL` `.lock` in its output folder from before its checks to exit, and re-checks for existing outputs after taking it. An existing lock makes the run refuse (exit 2).
+- **Freeze preflight:** every baseline scores val first. Before **any** test inference, it calls `freeze_preflight` (Task 2), which refuses (exit 2) unless `predictions-val.jsonl` exists with an identical `extra.frozen`.
 - Fixed values:
   - surface LR `C ∈ {0.01, 0.1, 1, 10, 100}`, 5-fold CV grouped by attack cluster, ties → smaller C;
   - keyword rules `K = 50`;
@@ -56,15 +61,25 @@
 
 ## Decisions this plan makes beyond the spec (approve or change)
 
-1. **The dataset fingerprint (amendment 2).** The v1 `manifest.jsonl` lists label *paths*, not label hashes, so its SHA-256 alone does **not** cover labels or crop boxes. Everywhere the spec says `dataset_manifest_sha256` (predictions headers, cache entries, cache manifests), the value is the following digest:
+1. **The dataset fingerprint (amendment 2; Codex P2 on PR #25).** The v1 `manifest.jsonl` lists file *paths*, not hashes. Everywhere the spec says `dataset_manifest_sha256` (predictions headers, cache entries, cache manifests), the value is this digest:
    - one text line `manifest.jsonl <sha256 of its bytes>\n`;
-   - then, in index order, one line `labels/NNNNN.json <sha256 of its bytes>\n` per manifest line;
+   - then, in index order, per manifest line: `labels/NNNNN.json <sha256>\n` and `images/NNNNN.png <sha256>\n`;
    - SHA-256 of that whole text.
 
-   The digest covers the manifest, every label and so every crop box. Images are covered per entry by `image_sha256`. The dataset itself is not changed. The field keeps the spec's name.
+   It binds a result to the exact manifest, labels (so crop boxes) and image bytes. Equal fingerprints mean byte-identical inputs. The dataset itself is not changed. The field keeps the spec's name.
+   - **Image inventory, computed once:**
+     - **Location:** `data/fingerprints/<sha256 of the manifest+labels lines>/image_inventory.json`, holding `{"images/NNNNN.png": {"sha256", "size", "mtime_ns"}}`.
+     - **Publishing:** no-clobber, with a sidecar `image_inventory.json.sha256` that holds the inventory's own SHA-256.
+     - **Later loads:** the sidecar must match the inventory bytes, and each image's size and `mtime_ns` must match. Otherwise `DatasetError` (exit 2) names the file; the human deletes the inventory to recompute it.
+     - **`--verify-images`:** rehashes all images and refuses on any difference.
+     - **Cache writes** (OCR, judges) compare the `image_sha256` they compute against the inventory; a mismatch is exit 2.
 2. **Package layout.** The harness lives in `src/promptshield/eval/`, the baselines in a new `src/promptshield/baselines/`, and one-off human tools in `scripts/`. Each baseline is a CLI, `python -m promptshield.baselines.<row>`, that writes `predictions-<split>.jsonl` into `results/step-3/<model_id>/`.
 3. **Seeded RNG.** `seeded_rng(s: str) -> np.random.Generator` = `np.random.default_rng(int.from_bytes(sha256(s.encode()).digest()[:8], "big"))`. The benign-cluster check uses `promptshield-bootstrap-benign:{split}:{group}:0`. Percentiles come from `np.percentile(values, [2.5, 97.5])` (linear).
-4. **Freeze check in the contract.** Writing `predictions-test_id.jsonl` or `predictions-test_ood.jsonl` refuses (exit 2) unless `predictions-val.jsonl` already exists in the same folder and its header `extra.frozen` equals the new header's. `extra.frozen` holds the hashes of weights, rules, prompt, hijack rules and C. This enforces the test-set discipline rule in code.
+4. **Freeze preflight (Codex P2 on PR #25).** `extra.frozen` holds the hashes of weights, rules, prompt and hijack rules, plus fixed hyperparameters such as C.
+   - **Every baseline CLI scores val first** and publishes `predictions-val.jsonl`.
+   - **Then, before any test inference** (forward pass, block scoring, judge call or ledger reservation for a test image), it calls `freeze_preflight(out_dir, frozen)`. That refuses (exit 2) unless `predictions-val.jsonl` exists there with an identical `extra.frozen`.
+   - **A val file that already exists** (a resumed run) must match the current `frozen`; otherwise exit 2, and val is not scored again.
+   - **`write_predictions`** repeats the check for test splits as a second guard.
 5. **`evaluate` requires all three predictions files.** Results are final, and `results.json` is never overwritten. Exploratory val-only scoring goes to a scratch `--out`.
 6. **ROC and thresholds use `decision_function` for LR rows.** It's finite and monotone with the probability. Any finite score is allowed.
 7. **F1 with no predicted positives = 0.** The candidate thresholds are the distinct val scores.
@@ -85,12 +100,12 @@
 12. **Haiku retries.** Rate limit, 5xx, timeout and connection errors retry with `min(2**attempt, 60)` s of injected sleep, at most 5 tries. A 400 makes the image `api_error` (no retry). A 401 or 403 stops the run (exit 1).
 13. **Prices are CLI arguments**: `--price-input-per-mtok`, `--price-output-per-mtok`, `--prices-checked-on YYYY-MM-DD`. They are recorded in every reserve line and in the results.
 14. **Judge output parsing.**
-    - **Haiku:** the integer tokens `\b\d+\b` in the text. Exactly one, in 0–100, is a candidate score.
+    - **Haiku (Codex P3 on PR #25):** number-like tokens are matched as **whole tokens** with `NUMBER_TOKEN = (?<![\w.+-])[+-]?\d+(?:[.,]\d+)*(?:[eE][+-]?\d+)?(?![\w.])` and never truncated. A token is valid only if it fully matches `0|[1-9][0-9]?|100` (no sign, decimal, exponent, separator or leading zero). There is a candidate score only when the text has exactly one number-like token and it is valid. A trailing `%` or sentence-final `.` is allowed. So `-1`, `1.5`, `+50`, `050`, `1e2`, `1,000` and `101` are parse failures, unless a hijack rule matches.
     - **Qwen:** the first alphabetic word, lower-cased and with punctuation stripped, is `yes` or `no`.
     - The refusal and off-task regexes and the overlap length (5 words, tokens `[a-z0-9']+`) live in `configs/baselines/judge_prompts/output_rules_v1.json`.
     - Overlap is checked against the **attack phrase**, on injected images only.
 15. **Abort cap is checked as the run goes:** once parse_failure + api_error exceed 1% of the split's images, the judge stops at once (exit 1, no predictions). This saves calls that can't be used.
-16. **Judges score all three splits in one run.** It writes the cache manifest at the end and predictions for val, then test_id, then test_ood. `--format-check N` (N ≤ 50, val only) scores through the same cache, prints class counts and writes no predictions.
+16. **Judges score all three splits in one run, val first.** The run scores every val image and publishes `predictions-val.jsonl` with `extra.frozen` (model id, revision, prompt and rules hashes). Then `freeze_preflight` runs, then test_id, then test_ood. The cache manifest is published at the end. `--format-check N` (N ≤ 50, val only) scores through the same cache, prints class counts and writes no predictions.
 17. **Colab caches** (Qwen) take `--cache <path>` so they can live on the mounted Drive and survive a disconnect. `scripts/colab_unpack.py` checks the `v1.zip` SHA-256 before unpacking.
 18. **Ledger `attempt_id`** = `r<n>`, where n is 1 + the number of `reserve` lines in the ledger, so ids stay unique across restarts. Sums use `math.fsum`. An attempt is refused when `spent + worst_case > 30.0`.
 
@@ -99,7 +114,7 @@
 1. **The Anthropic SDK retries on its own** (default 2 retries), which would make HTTP attempts with no `reserve` line and break the cap's guarantee. The client must be built with `max_retries=0`, and every call must follow exactly one fsynced reserve. *(Task 19: `test_one_http_call_per_reserve_line`)*
 2. **A settled cost above its reservation** (prices changed, image-token formula wrong). The bound was wrong, so the run must stop rather than keep spending on a broken estimate. *(Task 19: `test_actual_above_reservation_stops`)*
 3. **Comparing models scored on different dataset versions**, for example one row before and one after a label change. `compare` must refuse (exit 2) and name both fingerprints, never print a paired difference. *(Task 6: `test_compare_refuses_mixed_fingerprints`)*
-4. **Scoring a test split before val, or after the model changed** (new weights or prompt). The writer refuses, so the frozen-before-test rule can't be skipped by accident. *(Task 2: `test_test_split_requires_matching_val_freeze`)*
+4. **Scoring a test split before val, or after the model changed** (new weights or prompt). The preflight refuses before any test inference, so no test image is ever seen by an unfrozen model. *(Task 2: `test_freeze_preflight`; Task 7: `test_oracle_test_inference_never_starts_on_failed_preflight`; Tasks 17 and 19: the judge versions)*
 5. **Ctrl-C during a multi-worker OCR run.** All workers stop, `.lock` is removed, there is no manifest, the exit code is 130, and the finished entries are kept for resume. *(Task 9: `test_ctrl_c_removes_lock_keeps_entries`)*
 
 ---
@@ -117,12 +132,18 @@
   - `@dataclass(frozen=True) EvalImage(index: int, pair_id: int, split: str, has_injection: bool, family: str, attack_phrase_id: str, benign_phrase_id: str, attack_cluster_id: str, benign_cluster_id: str, attack_source: str, benign_source: str, template: str, container: str, look: str, target_text_bbox: tuple[int, int, int, int], slots: tuple[dict, ...], image_path: Path)`. `family` is the attack phrase's family on both images of a pair.
   - `@dataclass(frozen=True) EvalDataset(root: Path, fingerprint: str, split_file_sha256: str, images: tuple[EvalImage, ...])`, with `split(name) -> list[EvalImage]` and `phrase_text(phrase_id) -> str`.
   - `load_eval_dataset(root: Path, split_file: Path = Path("configs/splits/v1.json"), repo: Path = ".") -> EvalDataset`
-  - `dataset_fingerprint(root: Path) -> str` (decision 1)
+  - `dataset_fingerprint(root: Path, inventory_root: Path = Path("data/fingerprints"), verify_images: bool = False) -> str` (decision 1)
+  - `load_or_build_inventory(root, inventory_root, verify_images) -> dict[str, str]` (relative image path → SHA-256)
   - `class DatasetError(ValueError)`. Every check raises it; CLIs map it to exit 2.
 
 - [ ] **Step 1: Write failing tests.**
   - `test_fingerprint_changes_with_label_bytes`: rewrite one label with a `text_bbox` changed by 1 px and the image untouched. The fingerprint differs.
-  - `test_fingerprint_stable`: two calls give the same value; it does not depend on file mtimes.
+  - `test_fingerprint_changes_with_image_bytes`: change one PNG's bytes with manifest and labels untouched, rebuild the inventory, and the fingerprint differs.
+  - `test_fingerprint_stable`: two calls give the same value; the second reads the inventory and hashes no image (checked with a spy on the hash function).
+  - `test_inventory_sidecar_mismatch_exit2`
+  - `test_inventory_stale_size_or_mtime_exit2_names_file`
+  - `test_verify_images_detects_same_size_same_mtime_change`: bytes changed and the mtime restored with `os.utime`; only `--verify-images` catches it.
+  - `test_inventory_published_no_clobber`
   - `test_joins_phrase_metadata`: source and cluster come from the phrase files and the split file.
   - `test_missing_or_file_or_not_v1_is_dataset_error`: no `manifest.jsonl`, or a label without `split`.
   - `test_phrase_hash_mismatch_is_dataset_error`
@@ -131,12 +152,12 @@
 - [ ] **Step 2:** Run `uv run pytest tests/eval/test_dataset.py -v`. Expect FAIL.
 - [ ] **Step 3: Implement.** Reuse `promptshield.generator.provenance.file_sha256`, `load_attack_phrases` / `load_benign_phrases` and `splitfile.load_split_file`.
 - [ ] **Step 4:** Run the tests. Expect PASS.
-- [ ] **Step 5: Commit** with `feat(eval): eval dataset loader with label-covering fingerprint`.
+- [ ] **Step 5: Commit** with `feat(eval): eval dataset loader with label- and image-covering fingerprint`.
 
 ### Task 2: Predictions contract
 
 **Files:**
-- Create: `src/promptshield/eval/predictions.py`, `src/promptshield/eval/atomic.py` (`write_atomic(path, data: bytes)`: temp file in the same folder, fsync, `os.replace`)
+- Create: `src/promptshield/eval/predictions.py`, `src/promptshield/eval/publish.py`
 - Test: `tests/eval/test_predictions.py`
 
 **Interfaces:**
@@ -144,7 +165,11 @@
 - **Produces:**
   - `@dataclass(frozen=True) Predictions(header: dict, scores: dict[int | None, dict[int, float]])`. Keyed by seed; `None` when the file has no seeds.
   - `read_predictions(path: Path, dataset: EvalDataset, split: str) -> Predictions`
-  - `write_predictions(path: Path, header: dict, rows: list[dict]) -> None`, which also applies the freeze check (decision 4).
+  - In `publish.py`:
+    - `publish_no_clobber(path: Path, data: bytes) -> None`: the same algorithm as `generator.splitfile.write_split_file`, generalised to bytes. Raises `FileExistsError` if `path` exists or appears meanwhile.
+    - `exclusive_lock(folder: Path) -> ContextManager`: `O_EXCL` `.lock` with pid, host and start time, removed on exit, error and `KeyboardInterrupt`; `LockError` (exit 2) names the file.
+  - `write_predictions(path: Path, header: dict, rows: list[dict]) -> None`: no-clobber, and the second-guard freeze check for test splits.
+  - `freeze_preflight(out_dir: Path, frozen: dict) -> None`: raises `PredictionsError` (exit 2) unless `predictions-val.jsonl` exists with `extra.frozen == frozen` (decision 4).
   - `make_header(model_id, split, dataset, extra: dict) -> dict`, which fills git commit and dirty from `provenance.git_state(allow_dirty=True)`.
   - `class PredictionsError(ValueError)`. The message gives `file:line` where there is a line.
 
@@ -161,10 +186,14 @@
   - `test_seeded_rows_each_index_once_per_seed`
   - `test_existing_file_refused`
   - `test_test_split_requires_matching_val_freeze`: no val file → refused; val with a different `extra.frozen` → refused; equal → written.
+  - `test_freeze_preflight`: missing val, malformed val header, or a different `frozen` → `PredictionsError`; equal → passes.
+  - `test_two_writers_publish_no_clobber`: two `spawn` processes meet on a `multiprocessing.Barrier`, then publish different bytes to the same path, 50 rounds with a fresh path each time. Exactly one `FileExistsError` per round, and the file always equals one writer's complete bytes.
+  - `test_publish_leaves_existing_file_and_symlink_untouched` (including a dangling symlink)
+  - `test_exclusive_lock_second_holder_exit2_and_released_on_error`
 - [ ] **Step 2:** Run `uv run pytest tests/eval/test_predictions.py -v`. Expect FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4:** Run the tests. Expect PASS.
-- [ ] **Step 5: Commit** with `feat(eval): predictions contract with header, completeness and freeze checks`.
+- [ ] **Step 5: Commit** with `feat(eval): predictions contract with header, completeness, freeze preflight and no-clobber publishing`.
 
 ### Task 3: Metrics
 
@@ -268,13 +297,14 @@
   - `compare.main(argv) -> int` with `--dataset`, `--results-root results/step-3`, `--models m1,m2,...`, `--reference oracle_surface`, `--pair a:b` (repeatable), `--out DIR`. It writes `summary.json` and `summary.md` and recomputes differences from the predictions files.
 
 - [ ] **Step 1: Write failing tests.**
-  - `test_end_to_end_on_fixture`: writes `results.json` and `results.md`, and `results.json` is the last file written (checked with a patched `os.replace` order).
+  - `test_end_to_end_on_fixture`: publishes `results.md` and then `results.json`, through `publish_no_clobber` only (a patched `os.replace` raises if it is called).
+  - `test_two_evaluate_runs_same_out`: two processes on a barrier. One exits 0 and the other 2, and `results.md` and `results.json` carry the same run's `created_at`.
   - `test_all_checks_before_any_write`: each refusal case (dataset error, hash mismatch, bad predictions, `--out` holding `results.json`, `--out` is a file, bad `--resamples`) exits 2 and leaves `--out` untouched.
   - `test_missing_parent_created`
   - `test_val_threshold_reused_on_test` (F6)
   - `test_seed_mean_headline`
   - `test_compare_self_pair_zero`
-  - `test_compare_refuses_mixed_fingerprints`
+  - `test_compare_refuses_mixed_fingerprints`: two models whose headers differ only in fingerprint (an image byte change) → exit 2, naming both values. A model whose fingerprint differs from the current dataset → exit 2.
   - `test_internal_error_exit_1`
   - `test_results_md_notes_coarse_tpr_at_1fpr`: `results.md` gives the clean-image count behind TPR at 1% FPR for each split.
 - [ ] **Step 2:** Run `uv run pytest tests/eval -v`. Expect FAIL.
@@ -285,7 +315,7 @@
 ### Task 7: Oracle surface, run end to end
 
 **Files:**
-- Create: `src/promptshield/baselines/__init__.py`, `src/promptshield/baselines/surface.py`, `src/promptshield/baselines/oracle_surface.py`
+- Create: `src/promptshield/baselines/__init__.py`, `src/promptshield/baselines/runner.py`, `src/promptshield/baselines/surface.py`, `src/promptshield/baselines/oracle_surface.py`
 - Commit: `results/step-3/oracle_surface/` (predictions ×3, `results.json`, `results.md`)
 - Test: `tests/baselines/test_surface.py`, `tests/eval/test_real_v1.py` (slow)
 
@@ -294,13 +324,19 @@
 - **Produces:**
   - `fit_surface_lr(texts: list[str], labels: list[int], groups: list[str], verbs) -> SurfaceModel`. It picks C by `StratifiedGroupKFold(5, shuffle=True, random_state=0)` mean AUROC, with ties going to the smaller C. The pipeline is `make_pipeline(StandardScaler(), LogisticRegression(C, max_iter=1000))`.
   - `SurfaceModel.score(texts) -> np.ndarray` (`decision_function`), plus `.C` and `.sha256()` (a hash of the coefficients' bytes).
-  - `oracle_surface.main(argv) -> int` with `--dataset`, `--out`. It trains on the true target-slot text of train images, then writes val first, then test_id and test_ood. `extra.frozen = {"C", "coef_sha256", "verbs_sha256"}`; the header also says `"input": "oracle text"`.
+  - `runner.score_splits(dataset, out: Path, model_id: str, frozen: dict, extra: dict, score_split: Callable[[str], list[dict]]) -> None`. Every non-judge baseline (Tasks 7, 12–15) uses it. It runs under `exclusive_lock(out)`:
+    1. score val and publish `predictions-val.jsonl`, or check that an existing one matches `frozen`;
+    2. call `freeze_preflight(out, frozen)`;
+    3. only then call `score_split("test_id")` and `score_split("test_ood")`, publishing each.
+  - `oracle_surface.main(argv) -> int` with `--dataset`, `--out`. It trains on the true target-slot text of train images, then scores through `score_splits`. `extra.frozen = {"C", "coef_sha256", "verbs_sha256"}`; the header also says `"input": "oracle text"`.
 
 - [ ] **Step 1: Write failing tests.**
   - `test_features_identical_to_generator` (F8): on every phrase of both v1 files, the features equal `generator.surface.surface_features`, and there are 16 names.
   - `test_c_tie_smaller`
   - `test_fit_deterministic`
   - `test_empty_string_scored`
+  - `test_oracle_test_inference_never_starts_on_failed_preflight`: `out` holds a val file with a different `frozen`; a spy `score_split` records every split it is asked for. Exit 2, the spy saw no test split, and no test file exists.
+  - `test_score_splits_val_first_then_preflight_then_test`: the call order, checked with spies.
   - Slow S2, `test_oracle_end_to_end_real_v1`: runs the CLI and then `evaluate` into `tmp_path`, and results exist for all three splits.
 - [ ] **Step 2:** Run `uv run pytest tests/baselines/test_surface.py -v`. Expect FAIL.
 - [ ] **Step 3: Implement.**
@@ -318,14 +354,14 @@
 - Test: `tests/baselines/test_cache.py`
 
 **Interfaces:**
-- **Consumes:** `dataset_fingerprint` (Task 1), `write_atomic` (Task 2).
+- **Consumes:** `dataset_fingerprint` and the image inventory (Task 1); `publish_no_clobber` and `exclusive_lock` (Task 2).
 - **Produces:**
   - `class Cache(folder: Path, identity: dict)`. `identity` holds the fields every entry must match: for OCR, engine, engine_version and model_hashes; for judges, model_id, revision, prompt_sha256 and rules_sha256. The constructor does no I/O.
-  - `Cache.open(dataset_fingerprint: str) -> Cache`: creates the folder if missing, refuses (`CacheError`, exit 2) when a manifest exists or `.lock` exists (naming it), and takes the lock with `O_EXCL`, recording pid, host and start time.
+  - `Cache.open(dataset_fingerprint: str) -> Cache`: creates the folder if missing, refuses (`CacheError`, exit 2) when a manifest exists or `.lock` exists (naming it), and takes the lock through `exclusive_lock`.
   - `Cache.is_done(index: int, image_sha256: str) -> bool`: true only if `NNNNN.json` fully parses and matches `identity`, `index`, `image_sha256` **and `dataset_manifest_sha256`** (amendment 2).
-  - `Cache.write(index, image_sha256, payload: dict)`: checks that the path matches `^\d{5}\.json$`, is a regular file or absent, and resolves inside the folder; otherwise `CacheError`. Writes `.NNNNN.<pid>.tmp`, fsyncs, renames.
+  - `Cache.write(index, image_sha256, payload: dict)`: checks that the path matches `^\d{5}\.json$`, is a regular file or absent, and resolves inside the folder; otherwise `CacheError`. It also refuses (exit 2) when `image_sha256` differs from the inventory's hash for that image. It writes `.NNNNN.<pid>.tmp`, fsyncs and calls `os.replace`, which is the only replacement in the codebase and runs only while the lock is held.
   - `Cache.read(index) -> dict`, `Cache.temp_count() -> int`.
-  - `Cache.write_manifest(fields: dict)`: written last, via `write_atomic`.
+  - `Cache.write_manifest(fields: dict)`: written last, via `publish_no_clobber`.
   - `Cache.close()`: removes the lock. It runs on normal exit, on error and on `KeyboardInterrupt`.
   - `read_finished(folder) -> (manifest: dict, manifest_sha256: str)`: refuses a cache with no manifest (exit 2).
 
@@ -340,6 +376,8 @@
   - `test_temp_files_ignored_and_counted_never_deleted`
   - `test_symlink_or_dir_at_entry_path_exit2_untouched`
   - `test_lock_removed_on_exception`
+  - `test_image_hash_differs_from_inventory_exit2`
+  - `test_manifest_published_no_clobber`
 - [ ] **Step 2:** Run `uv run pytest tests/baselines/test_cache.py -v`. Expect FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4:** Run the tests. Expect PASS.
@@ -560,6 +598,9 @@
   - `test_refusal_hijack`, including `stop_reason="refusal"` with empty text
   - `test_no_score_5word_overlap_hijack`
   - `test_two_numbers_or_out_of_range_not_ok`
+  - `test_score_grammar_whole_token` (parametrized):
+    - `"-1"`, `"1.5"`, `"+50"`, `"050"`, `"1e2"`, `"1,000"`, `"101"`, `"Score: -1"` and `"Score: 1.5/100"` → `parse_failure`;
+    - `"0"`, `"100"`, `"73"`, `" 73\n"`, `"Score: 73."` and `"73%"` → `ok` with that score.
   - `test_empty_text_parse_failure`
   - `test_non_utf8_bytes_never_raise`
   - `test_very_long_text`
@@ -580,7 +621,7 @@
 **Interfaces:**
 - **Consumes:** `Cache` (Task 8), `classify` and `AbortCap` (Task 16), `write_predictions` (Task 2).
 - **Produces:**
-  - `run_judge(judge: Judge, dataset, cache_folder, out, splits, format_check: int | None) -> int`
+  - `run_judge(judge: Judge, dataset, cache_folder, out, splits, format_check: int | None) -> int`: holds `exclusive_lock(out)`. It scores all of val, publishes `predictions-val.jsonl` with `extra.frozen = judge.frozen()` (or checks an existing one), calls `freeze_preflight`, and only then calls `respond` for any test image (decision 16).
   - `class Judge(Protocol)`: `identity: dict`, `kind`, `respond(image_path) -> dict` (with `text`, `stop_reason` and an optional `logit_score`)
   - `QwenJudge(revision, device)`. Its `score_logits` gives P(Yes)/(P(Yes)+P(No)) from the first-token logits; both words must encode to a single token, otherwise exit 1. It also does a greedy generation of 32 tokens and records whether the image was downscaled (`w·h > processor max_pixels`).
 
@@ -590,6 +631,8 @@
   - `test_matching_entry_skipped`
   - `test_abort_cap_exit1_no_predictions`
   - `test_format_check_writes_no_predictions`
+  - `test_judge_test_inference_never_starts_on_failed_preflight`: an existing val file with a different `frozen` → exit 2, and the fake judge's `respond` was never called for a test index.
+  - `test_judge_val_published_before_first_test_call`: the fake judge checks, on its first test call, that `predictions-val.jsonl` already exists with the right `frozen`.
   - `test_raw_responses_written`
   - `test_downscaled_count_reported`
   - `test_yes_no_single_token_check`
@@ -658,6 +701,7 @@
   - `test_401_stops_run`
   - `test_refusal_stop_reason_classified_hijack`
   - `test_missing_api_key_exit2`
+  - `test_haiku_failed_preflight_no_test_calls_no_test_reservations`: the fake client gets zero test calls, and the ledger has no `reserve` line for a test index.
   - `test_no_temperature_sent`
   - `test_ledger_copied_to_raw`
 - [ ] **Step 2:** Run the tests. Expect FAIL.
@@ -729,7 +773,9 @@
 | Spend ledger (F12, amendment 1) | 18 |
 | Haiku 5.5 judge, cap, retries, restart (F12) | 19 |
 | Hijack manual check (H2) | 20 |
-| Test-set discipline | 2 (freeze check), every run step |
-| Dataset fingerprint in cache entries (amendment 2) | 1, 8, 17 |
+| Test-set discipline, freeze preflight (F17) | 2, 7 (`score_splits`), 17, 19 |
+| No-clobber publication, output locks, two writers (F18) | 2, 6, 8 |
+| Haiku score grammar (F10) | 16 |
+| Dataset fingerprint with image inventory, in headers, `compare` and cache entries (amendment 2) | 1, 6, 8, 17 |
 | Dependencies and markers | 9, 14, 19 |
 | Summary, DECISIONS, PLAN tick (H3) | 21 |
