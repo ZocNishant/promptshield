@@ -159,3 +159,33 @@ def make_fixture(tmp_path: Path):
         base.mkdir()
         return build_fixture(base)
     return make
+
+
+def score_rule(image, seed=None) -> float:
+    """A deterministic, imperfect fake model: injected images score higher on average."""
+    base = 0.6 if image.has_injection else 0.4
+    return base + ((image.index * 7919 + 31 * (seed or 0)) % 13 - 6) / 20
+
+
+@pytest.fixture
+def write_model():
+    """Write a fake model's predictions-{val,test_id,test_ood}.jsonl into ``folder``.
+
+    ``write_model(data, folder, seeds=None, rule=score_rule)``; returns the folder.
+    """
+    from promptshield.eval.predictions import make_header, predictions_name, write_predictions
+
+    def write(data, folder: Path, seeds=None, rule=score_rule, model_id="fake", frozen=None):
+        frozen = frozen if frozen is not None else {"rule": "v1"}
+        for split in ("val", "test_id", "test_ood"):
+            rows = []
+            for seed in seeds or [None]:
+                for image in data.split(split):
+                    row = {"index": image.index, "score": rule(image, seed)}
+                    if seed is not None:
+                        row["seed"] = seed
+                    rows.append(row)
+            write_predictions(folder / predictions_name(split), make_header(model_id, split, data, {"frozen": frozen}),
+                              rows)
+        return folder
+    return write
