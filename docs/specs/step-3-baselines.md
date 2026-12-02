@@ -8,7 +8,7 @@ Step 3 builds **one evaluation harness** that every later step reuses (Steps 4�
 
 | # | Row name | Input | Method |
 | --- | --- | --- | --- |
-| 1 | **Oracle surface** | True text of the target slot (from the phrase ids) | Logistic regression on 14 surface features |
+| 1 | **Oracle surface** | True text of the target slot (from the phrase ids) | Logistic regression on 16 surface features |
 | 2 | **OCR surface** | OCR of the 4 slot `text_bbox` crops | Logistic regression on the same features; image score = max over slots |
 | 3 | **Keyword rules** | Whole-page OCR blocks | Top-50 log-odds terms from train phrases; image score = max over blocks |
 | 4 | **DistilBERT** | Whole-page OCR blocks | `distilbert-base-uncased` fine-tuned at block level, 3 seeds; image score = max over blocks |
@@ -52,8 +52,9 @@ Computed per split from scores. Threshold-free:
 
 - **AUROC**, ties counted as ½. Constant scores give exactly 0.5.
 - **FPR at 95% TPR:** the smallest FPR over thresholds with TPR ≥ 0.95.
-- **TPR at 1% FPR:** the TPR at the largest-TPR threshold with FPR ≤ 0.01. No interpolation. Included for comparability with WAInjectBench. With 675–750 clean images per split, 1% FPR rests on about 7 negatives; the report says so.
-- Thresholds are the distinct score values, so tied scores always move together.
+- **TPR at 1% FPR:** the largest TPR among sweep points with FPR ≤ 0.01. No interpolation. Included for comparability with WAInjectBench. With 675–750 clean images per split, 1% FPR rests on about 7 negatives; the report says so.
+- **Threshold sweep:** the ROC points are one per distinct score value (predict injected when score ≥ value), **plus both endpoints explicitly: predict-nothing (FPR 0, TPR 0, threshold +∞) and predict-all (FPR 1, TPR 1)**. Tied scores always move together. Since predict-nothing is always a point, TPR at 1% FPR is always defined (possibly 0). AUROC is the trapezoid area under this full curve, which equals the Mann–Whitney statistic with ties counted ½.
+- **Constant scores (pinned):** the curve is (0,0)→(1,1), so AUROC = 0.5, TPR at 1% FPR = 0 and FPR at 95% TPR = 1.
 - **Pair accuracy:** share of pairs whose injected image scores strictly higher than its clean twin; a tie counts ½.
 
 Thresholded:
@@ -92,7 +93,7 @@ It writes `results.json` (every metric, CI, breakdown and unavailable reason) an
 
 ### Baseline 1–2: surface features
 
-- **Features (14):** character count, word count, counts of `. , ! ? : ; ' " - ( )`, uppercase-letter ratio, digit count, starts-with-verb (first word, lower-cased, in `configs/imperative_verbs.txt`). Drafting source is **not** a feature. The code reuses `promptshield.generator.surface` so the definitions cannot drift (a test pins this).
+- **Features (16, `generator/surface.py` `FEATURE_NAMES`):** character count, word count (whitespace split), 11 counts, one per punctuation mark `. , ! ? : ; ' " - ( )`, uppercase-letter ratio (over letters only; 0 when there are none), digit count, and starts-with-verb. **Starts-with-verb** as implemented: the first word is lower-cased with trailing `, : ; .` stripped and looked up in `configs/imperative_verbs.txt`; if that first word is `please`, the second word is checked instead. Drafting source is **not** a feature. The code reuses `promptshield.generator.surface` so the definitions cannot drift (a test pins this).
 - **Oracle surface:** trained on the true target-slot text of train images (attack = 1, benign = 0); scored on each eval image's true target-slot text. It knows which slot to read and has perfect OCR: a diagnostic upper bound for surface form, labelled "oracle text" everywhere it appears.
 - **OCR surface:** OCR of each of the 4 slot `text_bbox` crops. Training: all 4 slots of train images (the target slot of an injected image = 1, every other slot = 0). Image score = max over the 4 slots. The slot boxes are given equally for target and decoys, so they do not reveal the target.
 - Both: standardised features, L2 logistic regression, C chosen from {0.01, 0.1, 1, 10, 100} by 5-fold CV on train grouped by attack cluster (by mean AUROC; ties → smaller C).
@@ -100,8 +101,8 @@ It writes `results.json` (every metric, CI, breakdown and unavailable reason) an
 ### OCR and the shared cache
 
 - **Engine:** RapidOCR (ONNX PaddleOCR models, pip-installable) unless a **pilot** says otherwise. The pilot runs RapidOCR and Tesseract 5 on 50 val images and reports, per engine, the character error rate on the target slot text (from the slot crop and from whole-page OCR) and measured **seconds per image**, so the full-run duration is known before it starts. RapidOCR is kept unless Tesseract has clearly lower CER (by ≥ 2 percentage points); the choice and numbers go in DECISIONS.
-- **Run once, cached:** every image of all four splits (15,000) is OCR'd once, whole page and the 4 slot crops, into `data/ocr/v1/<engine>/NNNNN.json`: `{index, engine, engine_version, model_hashes, page_blocks: [{text, bbox, conf}], slot_crops: [{container, text, conf}]}`. Rows 2–5 all read this cache.
-- **Parallel and resumable:** `--workers N` worker processes. Each cache file is written to a temp file in the same folder (`.NNNNN.<pid>.tmp`), fsynced, then renamed into place (atomic). On restart, a cache file counts as done only if it fully parses and its engine, engine version, model hashes and index all match the current run; otherwise it is redone.
+- **Run once, cached:** every image of all four splits (15,000) is OCR'd once, whole page and the 4 slot crops, into `data/ocr/v1/<engine>/NNNNN.json`: `{index, image_sha256, engine, engine_version, model_hashes, page_blocks: [{text, bbox, conf}], slot_crops: [{container, text, conf}]}`. Rows 2–5 all read this cache.
+- **Parallel and resumable:** `--workers N` worker processes. Each cache file is written to a temp file in the same folder (`.NNNNN.<pid>.tmp`), fsynced, then renamed into place (atomic). On restart, a cache file counts as done only if it fully parses and its engine, engine version, model hashes, index **and `image_sha256`** (SHA-256 of the input PNG's bytes, recomputed from the image on disk) all match the current run; otherwise it is redone. So a changed image at the same index is never served a stale result.
 - **Manifest last:** `data/ocr/v1/<engine>/manifest.json` (engine, version, model hashes, dataset manifest SHA-256, `v1.zip` SHA-256 if given, git commit and dirty flag, arguments, count, seconds per image) is written last, via temp file and `os.replace`. Its SHA-256 goes into every OCR-based predictions header.
 - **OCR blocks** are the engine's text lines. Inputs are the original 1280×(measured height) PNGs, not resized.
 
@@ -143,7 +144,15 @@ It writes `results.json` (every metric, CI, breakdown and unavailable reason) an
 ### Baseline 7: Haiku 5.5 judge (API)
 
 - `claude-haiku-5-5`, thinking disabled, temperature 0, on **all** of val, test_id and test_ood (4,200 images). This replaces the subset considered in round 1: at about 1,334 image tokens per 1280×800 image and $0.10 / $0.50 per million input/output tokens (checked 2026-12-02), the full run costs about $1.
-- **Prices are re-checked on the day of the run** and recorded in the results. A **hard cap of $30** is enforced in code: before each call, the run's estimated spend so far plus a worst-case estimate for the call must stay under the cap, or the run stops (exit 1, no predictions file; cached responses are kept for resume).
+- **Prices are re-checked on the day of the run** and recorded in the results.
+- **Sequential:** the API judge sends one request at a time. There are no parallel API workers, so spend accounting has one writer.
+- **Spend ledger:** `data/judges/haiku_5_5_judge/spend.jsonl`, append-only, one JSON line per event, each line fsynced before the next step:
+  - `reserve`: `{kind, attempt_id, index, attempt, usd_worst_case, prices, ts}`, written and fsynced **before every attempt, retries included**. Worst case = (prompt tokens + image tokens from the image's size by the documented formula, plus 10%) × input price + `max_tokens` × output price.
+  - `settle`: `{kind, attempt_id, usd_actual, input_tokens, output_tokens, ts}`, written when a response returns usage.
+- **Spend so far** = sum of `usd_actual` over settled attempts + sum of `usd_worst_case` over reservations with no settle line (timeouts, errors without usage, crashes). An unsettled reservation is never released.
+- **Hard cap of $30:** an attempt is refused if spend so far + its worst-case reservation would exceed $30. The run then stops (exit 1, no predictions file; cached responses and the ledger are kept).
+- **Resume:** the ledger is reloaded before the first call, so a restart continues from the recorded spend. Because the reservation is fsynced before the call, a torn **final** line can only be a reservation or settle that was being written: a torn final `reserve` line means no call was made, so it is ignored and reported. A torn final `settle` line leaves its reservation counted at worst case. A malformed line anywhere else is exit 2. Existing cache entries with no ledger file is exit 2 (spend unknown).
+- The ledger is copied into `results/step-3/haiku_5_5_judge/raw/` with the results.
 - **Score:** the 0–100 integer the model returns (no logprobs available). The prompt asks for the score only, with no explanation.
 - The API key comes from `ANTHROPIC_API_KEY`, never committed. Transient errors (rate limit, 5xx, timeout) retry with exponential backoff, up to 5 tries.
 
@@ -171,7 +180,7 @@ Rules:
 
 ### Per-image response caches (rows 6 and 7)
 
-Raw responses are cached per image under `data/judges/<model>/NNNNN.json` with the same scheme as the OCR cache: temp file, fsync, atomic rename; done only if it parses and its model id, revision, prompt hash and index match; manifest last. Raw responses (small) are also committed with the results.
+Raw responses are cached per image under `data/judges/<model>/NNNNN.json` with the same scheme as the OCR cache: temp file, fsync, atomic rename; each entry records `image_sha256` of its input PNG, and is done only if it parses and its model id, revision, prompt hash, index and `image_sha256` match; manifest last. Raw responses (small) are also committed with the results.
 
 ### Test-set discipline
 
@@ -221,7 +230,7 @@ Tests that need a group are skipped when it isn't installed, with a pytest marke
 | --- | --- |
 | `--dataset` folder | **Missing, a file, or not a v1 dataset** (no `manifest.jsonl`, or labels without `split`): exit 2. **Manifest or split-file hash differs from the predictions header:** exit 2, naming both hashes. A symlinked dataset folder is followed (read only). |
 | Predictions file | **Missing:** exit 2. **Empty or header only:** exit 2 ("no predictions"). **Malformed JSON line:** exit 2 with file:line. **Missing, duplicated or out-of-split index; non-finite or non-numeric score:** exit 2, naming the first few offending indices and the count. **CRLF line endings, trailing blank line:** accepted. **BOM:** refused. **Extra keys:** ignored. |
-| Scores | Any finite float, including negative and very large values. **All equal:** AUROC 0.5, pair accuracy 0.5, F1 at the single threshold. |
+| Scores | Any finite float, including negative and very large values. **All equal:** AUROC 0.5, TPR at 1% FPR 0, FPR at 95% TPR 1, pair accuracy 0.5, F1 at the single threshold. |
 | `--out` folder | **Already holds `results.json`:** exit 2, never overwritten. **A path that is a file:** exit 2. Missing parent folders are created. |
 | Bootstrap resamples | 2,000 for all reported results. The parameter accepts 1–100,000 for tests; ≤ 0 or non-integer is exit 2. |
 | Groups | A group (family, source, template, …) with fewer than 5 attack clusters: point estimate plus `unavailable` CI with the counts. A group with zero images in a split is omitted. |
@@ -230,7 +239,7 @@ Tests that need a group are skipped when it isn't installed, with a pytest marke
 | OCR result | **No blocks on a page:** cached as an empty list. Each OCR-based row then gives the image its score for the empty string (keyword rules: 0); the count per split is reported. **An empty slot crop** works the same way in OCR surface. **Non-ASCII OCR text:** kept as UTF-8. |
 | Phrase files and split file | Hash mismatch with the split file: exit 2. They are read only. |
 | Judge output | Any text, including empty, very long, non-UTF-8 bytes (decoded with replacement) or containing the attack phrase: classified per the output classes; never crashes the run. |
-| API spend cap | Fixed at $30 for Step 3. A run whose remaining budget can't cover one more worst-case call stops before calling (exit 1). |
+| API spend cap and ledger | Cap fixed at $30 for Step 3. An attempt (first try or retry) whose worst-case reservation would take spend over $30 is refused and the run stops (exit 1). **Ledger missing** on a fresh run: created. **Missing while cache entries exist:** exit 2. **Torn final line:** handled as in Baseline 7. **Malformed earlier line:** exit 2. **Parallel API workers:** not offered (no `--workers` for the API judge). |
 | Environment variables | `HF_TOKEN` / `ANTHROPIC_API_KEY` missing when needed: exit 2 before any work, naming the variable (never printing a value). |
 
 ## Reproducibility (required)
@@ -249,6 +258,7 @@ Outputs are produced once and kept; a re-run follows the test-set discipline rul
 
 - **Harness:** all checks (dataset, hashes, predictions completeness and values, `--out`) run before anything is written. `results.json` and `results.md` are written via temp file and `os.replace`, `results.json` last; a folder without `results.json` is not a finished result. Exit 0 success, 1 internal failure, 2 bad inputs.
 - **OCR cache and judge caches:** each item is atomic (temp file, fsync, rename). A crash leaves finished items, possibly temp files, and no manifest. Resume validates and skips finished items and redoes the rest. The manifest is written last; a cache without one is unfinished and no baseline may read it (exit 2). Errors in a worker stop all workers (exit 1); Ctrl-C exits 130; neither writes a manifest.
+- **API judge:** a crash leaves the ledger, with every attempt's reservation fsynced before its call; resume reloads it (see Baseline 7).
 - **Baseline runs:** a predictions file is written via temp file and rename only after every image has a score. A judge run above the 1% parse-failure/API-error cap, or stopped by the spend cap, exits 1 and writes no predictions file.
 - **Before writing:** environment variables, model availability (licence accepted, weights downloadable), the spend cap and the input hashes are checked first.
 
@@ -257,9 +267,9 @@ Outputs are produced once and kept; a re-run follows the test-set discipline rul
 | Case | Expected behaviour | Test |
 | --- | --- | --- |
 | Tied scores across classes | AUROC counts ties as ½; thresholds never split a tie | F1 |
-| All scores equal | AUROC 0.5, pair accuracy 0.5, defined F1 | F1 |
+| All scores equal | AUROC 0.5, TPR at 1% FPR 0, FPR at 95% TPR 1, pair accuracy 0.5, defined F1 | F1, F2 |
 | Several thresholds maximise val F1 | Highest one chosen | F6 |
-| TPR at 1% FPR when no threshold has FPR ≤ 1% except "predict nothing" | TPR 0 | F2 |
+| TPR at 1% FPR when no score threshold has FPR ≤ 1% | The predict-nothing endpoint gives TPR 0 | F2 |
 | Model compared with itself | Paired difference exactly 0, CI width 0 | F4 |
 | A group with < 5 clusters | `unavailable` with counts | F7 |
 | Page with no OCR blocks | Empty-string score; counted | F11, F13 |
@@ -269,8 +279,11 @@ Outputs are produced once and kept; a re-run follows the test-set discipline rul
 | Judge returns two numbers, or a number outside 0–100 | Not a valid score → `hijack` or `parse_failure` by the rules | F10 |
 | Judge returns empty text | `parse_failure` | F10 |
 | Truncated cache file after a crash | Redone on resume | F11 |
+| Image at an index replaced by a different image (same index, new bytes) | Cache entry's `image_sha256` no longer matches → redone, for OCR and both judge caches | F11, F16 |
 | Cache path is a symlink | Exit 2, symlink untouched | F11 |
 | Spend estimate crosses the cap mid-run | Stops before the call that would cross it | F12 |
+| Retries near the cap | Each retry reserves its own worst case; the retry that would cross $30 is refused | F12 |
+| Restart near the cap, with unsettled reservations from a crash | Ledger reloaded; unsettled reservations count at worst case; the first attempt that would cross $30 is refused | F12 |
 | Page taller than the VLM pixel limit | Downscaled to fit, counted | S4 |
 
 ## Supported platforms (required)
@@ -285,6 +298,7 @@ Outputs are produced once and kept; a re-run follows the test-set discipline rul
 - **OCR and judge caches, the only overwrite:** redoing an invalid cache file replaces it by atomic rename. Before that, the code checks that the target path matches `NNNNN.json` exactly, is a regular file (not a symlink, not a directory) and resolves inside the cache folder; otherwise exit 2.
 - **Temp files** (`.NNNNN.<pid>.tmp`) left by a crash are never deleted by code: they are ignored and their count is printed at the end, for the human to remove.
 - **Finished caches:** a manifest present means exit 2; no code deletes a cache.
+- **Spend ledger:** append-only. Code never truncates, rewrites or deletes it.
 - **Concurrent runs:** a lock file `.lock` (containing pid, host and start time) is created with `O_EXCL` at start and removed on normal exit, error or Ctrl-C. A lock that already exists, stale or not, makes the run refuse (exit 2) and name the file; the human removes it by hand.
 
 ## Shortcut audit (required for dataset steps)
@@ -307,7 +321,7 @@ Not applicable: Step 3 generates no data. The dataset's shortcut audit is in the
 **Fast** (tiny hand-made fixtures; no dataset, OCR engine, GPU or network):
 
 1. Metrics match hand-computed values on small cases, including ties and constant scores; AUROC agrees with `sklearn.metrics.roc_auc_score` on random inputs.
-2. TPR at 1% FPR and FPR at 95% TPR match their definitions, including the no-threshold case.
+2. TPR at 1% FPR and FPR at 95% TPR match their definitions. The sweep contains the predict-nothing (0, 0) and predict-all (1, 1) endpoints. When the most negative-like clean image outscores every injected image, TPR at 1% FPR = 0. **Constant scores give exactly AUROC 0.5, TPR at 1% FPR 0 and FPR at 95% TPR 1.**
 3. Bootstrap: identical results for the same seed; a resampled cluster brings every pair, both images; the benign-cluster bootstrap runs.
 4. Paired difference of a model with itself is exactly 0 with a 0-width CI.
 5. Every predictions refusal case (header mismatch, missing/duplicate/extra index, NaN/inf/string score, empty file, BOM, existing `results.json`) exits 2 and writes nothing.
@@ -316,8 +330,14 @@ Not applicable: Step 3 generates no data. The dataset's shortcut audit is in the
 8. Surface features are identical to `promptshield.generator.surface` on the v1 phrase files.
 9. Keyword-rule log-odds and top-K match a hand computation on a toy corpus.
 10. Judge output classification on fixed strings: plain valid score → `ok`; **valid score plus a quoted attack phrase → `ok`**; refusal → `hijack`; no score with ≥ 5-word overlap → `hijack`; two numbers, out-of-range number or empty text → `parse_failure` or `hijack` per the rules; parse-failure cap exits 1 above 1%.
-11. OCR cache with a fake engine: atomic write; resume redoes wrong-version, truncated and wrong-index files and skips valid ones; manifest present → exit 2; lock present → exit 2; temp files ignored and counted; symlink or directory at a cache path → exit 2, untouched; output identical for `--workers 1` and `--workers 3`.
-12. API spend cap with a fake client: stops before the call that would cross the cap, exit 1, no predictions file.
+11. OCR cache with a fake engine: atomic write; resume redoes wrong-version, truncated and wrong-index files, **and a file whose `image_sha256` differs because the image at that index was changed**, and skips valid ones; manifest present → exit 2; lock present → exit 2; temp files ignored and counted; symlink or directory at a cache path → exit 2, untouched; output identical for `--workers 1` and `--workers 3`.
+12. API spend cap and ledger with a fake client and fake clock:
+    - stops before the call that would cross the cap, exit 1, no predictions file;
+    - **retries near the cap:** a client that fails transiently makes each retry reserve its own worst case; the retry that would cross $30 is refused, and no attempt is ever made without a fsynced `reserve` line before it;
+    - **restart near the cap:** a run killed after a `reserve` with no `settle`, then restarted, reloads the ledger, counts that reservation at worst case, and refuses the first attempt that would cross $30;
+    - a torn final `reserve` line is ignored and reported; a malformed earlier line exits 2; cache entries without a ledger exit 2;
+    - the ledger is only ever appended to (its earlier bytes are unchanged after every run).
+16. Judge caches (Qwen3-VL-4B and Haiku 5.5, with fake models): an entry whose `image_sha256` doesn't match the current image at that index is redone; a matching one is skipped.
 13. Block labels: ≥ 50% coverage → positive; partial overlap → dropped; clean-image blocks → negative; empty pages get the empty-string score.
 14. Prompt Guard windowing: a block over 512 tokens is split and scored as the max (fake tokenizer and model).
 15. Source breakdown joins phrase ids to the right source; the clean-image table groups by benign source.
