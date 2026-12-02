@@ -159,3 +159,8 @@ Format:
   - **Canonical shortcut tests:** 6/6 pass (odd one out 0.0, plan top-1 0.242, family 0.231 vs. chance 0.225, split 0.720 vs. 0.720).
 - **Next:** Codex review; the human runs `uv run pytest`, reads the diff and merges. Then the canonical run from a clean tree, `audit_rendered` and the contact-sheet eye check (T21–T23).
 - **Blockers:** None.
+
+## PR #23 — chore-step-2a-close — 2026-12-01
+- **Done:** Closed Step 2 part 2a. DECISIONS entry "v1 dataset archived": canonical `data/generated/v1` (split file `fbe81aa9…`, commit `04c869f`) zipped without `debug/` as `v1.zip` (2.3 GB, SHA-256 `b8223315…115d9a`), stored in Google Drive `promptshield/` with `configs/splits/v1.json`. Rendered audit 0.240 clean / 0.242 injected (limit 0.30); the human accepted the 160-pair stratified sheets by eye. PLAN.md: 2a checked; 2b stays deferred until after the course deliverables (Steps 3–9). Docs only, no code changed.
+- **Next:** Codex review; the human reads the diff and merges. Then Step 3 (baselines).
+- **Blockers:** None.
