@@ -165,7 +165,7 @@ Format:
 - **Next:** Codex review; the human reads the diff and merges. Then Step 3 (baselines).
 - **Blockers:** None.
 
-## PR #TBD — step-3-baselines — 2026-12-02
+## PR #24 — step-3-baselines — 2026-12-02
 - **Done:** Wrote the Step 3 spec `docs/specs/step-3-baselines.md` from the template, as agreed in a four-round grilling session. It covers seven baseline rows (Oracle surface, OCR surface, keyword rules, DistilBERT, Prompt Guard 2, Qwen3-VL-4B, Haiku 5.5 judge) and the shared evaluation harness (predictions contract, metrics, cluster bootstrap, breakdowns, paired differences). Three DECISIONS entries added. Docs only, no code.
 - **Next:** Codex review; the human reads the diff and merges. Then PR 3a (harness + Oracle surface).
 - **Blockers:** None. Before PR 3c, the human accepts the Prompt Guard 2 licence on Hugging Face.
