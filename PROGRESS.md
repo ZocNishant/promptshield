@@ -178,7 +178,7 @@ Format:
 - **Next:** the human merges (no further review). Then start PR 3a (`step-3a-harness`). The spec's "temperature 0" for Haiku is changed in 3d, together with its DECISIONS entry (plan decision 10).
 - **Blockers:** None.
 
-## PR (number pending) — step-3a-harness — 2026-12-02
+## PR #26 — step-3a-harness — 2026-12-02
 - **Done:** Implemented PR 3a (plan Tasks 1–7), test-first.
   - **Task 1:** `eval/dataset.py`: `load_eval_dataset`, the dataset fingerprint (manifest, label and image lines) and the image inventory (`data/fingerprints/<key>/image_inventory.json` plus a `.sha256` sidecar). Every image is rehashed in full on every load, with no flag to skip it.
   - **Task 2:** `eval/predictions.py` (read and write the contract, `freeze_preflight`, `make_header`) and `eval/publish.py` (`publish_no_clobber`, `exclusive_lock`).
