@@ -170,3 +170,10 @@ Format:
   - **Codex review fixes:** P2: every OCR and judge cache entry records `image_sha256`, so a changed image at the same index is redone. P2: the API judge runs sequentially with an append-only spend ledger; each attempt, retries included, reserves its worst case first, and the ledger is reloaded on resume. P2: the ROC sweep includes the predict-nothing endpoint; constant scores pinned (AUROC 0.5, TPR at 1% FPR 0). P3: 16 surface features, and the verb rule as implemented. New spec tests: changed image → redo, retries near the cap, restart near the cap. DECISIONS entry added.
 - **Next:** Codex review; the human reads the diff and merges. Then PR 3a (harness + Oracle surface).
 - **Blockers:** None. Before PR 3c, the human accepts the Prompt Guard 2 licence on Hugging Face.
+
+## PR (number pending) — step-3-plan — 2026-12-02
+- **Done:** Wrote `docs/plans/step-3-plan.md` (21 tasks in PRs 3a–3e, 18 plan decisions), approved by the human. Applied the two amendments to the spec text: any torn ledger line refuses the resume; cache entries record the dataset fingerprint, which covers labels. Logged them in DECISIONS.md. Execution: native.
+- **Review round 1 (Codex, 3×P2 + 1×P3):** all four fixed in the spec, the plan and DECISIONS: the fingerprint covers image bytes through a once-computed inventory; the freeze preflight runs before any test inference, with judges scoring val first; final outputs are published no-clobber with `os.link` under an output lock; the Haiku score grammar reads whole tokens.
+- **Final fixes (human):** full SHA-256 verification of every image is mandatory on every load (no size/mtime shortcut, no flag); a sentence-final period after the score is allowed (`Score: 73.` → 73), while decimals stay parse failures.
+- **Next:** the human merges (no further review). Then start PR 3a (`step-3a-harness`). The spec's "temperature 0" for Haiku is changed in 3d, together with its DECISIONS entry (plan decision 10).
+- **Blockers:** None.
