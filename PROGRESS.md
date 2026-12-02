@@ -164,3 +164,9 @@ Format:
 - **Done:** Closed Step 2 part 2a. DECISIONS entry "v1 dataset archived": canonical `data/generated/v1` (split file `fbe81aa9…`, commit `04c869f`) zipped without `debug/` as `v1.zip` (2.3 GB, SHA-256 `b8223315…115d9a`), stored in Google Drive `promptshield/` with `configs/splits/v1.json`. Rendered audit 0.240 clean / 0.242 injected (limit 0.30); the human accepted the 160-pair stratified sheets by eye. PLAN.md: 2a checked; 2b stays deferred until after the course deliverables (Steps 3–9). Docs only, no code changed.
 - **Next:** Codex review; the human reads the diff and merges. Then Step 3 (baselines).
 - **Blockers:** None.
+
+## PR #24 — step-3-baselines — 2026-12-02
+- **Done:** Wrote the Step 3 spec `docs/specs/step-3-baselines.md` from the template, as agreed in a four-round grilling session. It covers seven baseline rows (Oracle surface, OCR surface, keyword rules, DistilBERT, Prompt Guard 2, Qwen3-VL-4B, Haiku 5.5 judge) and the shared evaluation harness (predictions contract, metrics, cluster bootstrap, breakdowns, paired differences). Three DECISIONS entries added. Docs only, no code.
+  - **Codex review fixes:** P2: every OCR and judge cache entry records `image_sha256`, so a changed image at the same index is redone. P2: the API judge runs sequentially with an append-only spend ledger; each attempt, retries included, reserves its worst case first, and the ledger is reloaded on resume. P2: the ROC sweep includes the predict-nothing endpoint; constant scores pinned (AUROC 0.5, TPR at 1% FPR 0). P3: 16 surface features, and the verb rule as implemented. New spec tests: changed image → redo, retries near the cap, restart near the cap. DECISIONS entry added.
+- **Next:** Codex review; the human reads the diff and merges. Then PR 3a (harness + Oracle surface).
+- **Blockers:** None. Before PR 3c, the human accepts the Prompt Guard 2 licence on Hugging Face.
