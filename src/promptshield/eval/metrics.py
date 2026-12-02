@@ -53,9 +53,16 @@ def auroc(scores, labels) -> float:
     return area / (n_pos * n_neg)
 
 
+def _rates(scores, labels) -> tuple[np.ndarray, np.ndarray]:
+    """FPR and TPR at every ROC point, predict-nothing first."""
+    _, tp, fp, n_pos, n_neg = _sweep(scores, labels)
+    return np.r_[0, fp] / n_neg, np.r_[0, tp] / n_pos
+
+
 def fpr_at_tpr(scores, labels, tpr: float = 0.95) -> float:
     """Plain words: the lowest false-alarm rate at which at least ``tpr`` of injections are caught."""
-    return min(f for _, f, t in roc_points(scores, labels) if t >= tpr)
+    fpr_, tpr_ = _rates(scores, labels)
+    return float(fpr_[tpr_ >= tpr].min())
 
 
 def tpr_at_fpr(scores, labels, fpr: float = 0.01) -> float:
@@ -63,7 +70,19 @@ def tpr_at_fpr(scores, labels, fpr: float = 0.01) -> float:
 
     No interpolation; predict-nothing is always allowed, so this is 0 at worst.
     """
-    return max(t for _, f, t in roc_points(scores, labels) if f <= fpr)
+    fpr_, tpr_ = _rates(scores, labels)
+    return float(tpr_[fpr_ <= fpr].max())
+
+
+def threshold_free(scores, labels) -> dict[str, float]:
+    """Plain words: AUROC, FPR at 95% TPR and TPR at 1% FPR from one sort (same values as the
+    separate functions; used inside the bootstrap where speed matters)."""
+    _, tp, fp, n_pos, n_neg = _sweep(scores, labels)
+    tp0, fp0 = np.r_[0, tp], np.r_[0, fp]
+    area = float(np.sum((fp0[1:] - fp0[:-1]).astype(float) * (tp0[1:] + tp0[:-1]).astype(float))) / 2.0
+    fpr_, tpr_ = fp0 / n_neg, tp0 / n_pos
+    return {"auroc": area / (n_pos * n_neg), "fpr_at_95_tpr": float(fpr_[tpr_ >= 0.95].min()),
+            "tpr_at_1_fpr": float(tpr_[fpr_ <= 0.01].max())}
 
 
 def pair_accuracy(pos_scores, neg_scores) -> float:
