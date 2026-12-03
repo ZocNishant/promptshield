@@ -31,7 +31,7 @@ from multiprocessing.connection import Connection, wait
 from pathlib import Path
 from typing import Protocol
 
-from PIL import Image
+from PIL import Image, ImageStat
 
 from promptshield.eval import cli
 from promptshield.eval.dataset import INVENTORY_ROOT, SPLIT_FILE, load_eval_dataset, verify_inventory
@@ -180,10 +180,9 @@ class FakeEngine:
         if delay:
             time.sleep(delay)
         rgb = image.convert("RGB")
-        pixels = list(rgb.getdata())
-        if not pixels:
+        if rgb.width == 0 or rgb.height == 0:
             return []
-        means = [sum(p[c] for p in pixels) // len(pixels) for c in range(3)]
+        means = [int(m) for m in ImageStat.Stat(rgb).mean]
         if sum(means) / 3 < 2:
             return []
         return [Block(f"café {means[0]}-{means[1]}-{means[2]}", (0, 0, rgb.width, rgb.height), 0.5)]
