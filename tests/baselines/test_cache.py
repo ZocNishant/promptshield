@@ -153,7 +153,7 @@ def test_symlink_or_dir_at_entry_path_exit2_untouched(opened, tmp_path):
 
 
 def test_write_refuses_bad_index(opened):
-    cache, _, hashes = opened
+    cache, _, _ = opened
     for bad in (-1, 100000, 999):  # 999 is not in the dataset
         with pytest.raises(CacheError):
             cache.write(bad, "0" * 64, PAYLOAD)
@@ -162,19 +162,17 @@ def test_write_refuses_bad_index(opened):
 def test_lock_removed_on_exception(fx, tmp_path):
     fp, hashes = _state(fx)
     folder = tmp_path / "cache"
-    with pytest.raises(RuntimeError):
-        with Cache(folder, IDENTITY).open(fp, hashes):
-            assert (folder / ".lock").exists()
-            raise RuntimeError("boom")
+    with pytest.raises(RuntimeError), Cache(folder, IDENTITY).open(fp, hashes):
+        assert (folder / ".lock").exists()
+        raise RuntimeError("boom")
     assert not (folder / ".lock").exists()
-    with pytest.raises(KeyboardInterrupt):
-        with Cache(folder, IDENTITY).open(fp, hashes):
-            raise KeyboardInterrupt
+    with pytest.raises(KeyboardInterrupt), Cache(folder, IDENTITY).open(fp, hashes):
+        raise KeyboardInterrupt
     assert not (folder / ".lock").exists()
 
 
 def test_image_hash_differs_from_inventory_exit2(opened):
-    cache, _, hashes = opened
+    cache, _, _ = opened
     with pytest.raises(CacheError, match="inventory"):
         cache.write(1, "f" * 64, PAYLOAD)
     assert not (cache.folder / "00001.json").exists()

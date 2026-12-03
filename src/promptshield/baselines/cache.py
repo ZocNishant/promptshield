@@ -18,6 +18,7 @@ import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Self
 
 from promptshield.eval.cli import InputError
 from promptshield.eval.publish import LockError, exclusive_lock, publish_no_clobber
@@ -75,7 +76,7 @@ class Cache:
             self._lock.close()
             self._lock = None
 
-    def __enter__(self) -> "Cache":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *exc) -> None:
