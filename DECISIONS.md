@@ -443,3 +443,51 @@ Format:
 - **Freeze preflight reads val in full.** `freeze_preflight(out, frozen, dataset, model_id)` reads `predictions-val.jsonl` with `read_predictions`, exactly as `evaluate` will. Val must cover every val image, carry this dataset's fingerprint and split-file hash, name the same model id, and carry the identical `extra.frozen`. `write_predictions` now takes the dataset and calls this same function as its second guard for test splits. A header-only val file, or one from another dataset, is refused before any test image is scored. The runner's resume check (`_val_matches`) still compares only `frozen`, and the full preflight follows it.
 - **Loader pair checks.** Every pair the split file freezes must be in the dataset, as one clean and one injected image. The two twins must agree on `pair_id`, `split`, `family`, both phrase ids and both cluster ids. Each image's attack and benign phrase ids must belong to the pair's split in the split file. The real v1 dataset passes all of these checks.
 - **Seed mean.** `_mean` uses `math.fsum`. If the sum would overflow, it first scales every value down by an exact power of two. Two scores of 1e308 average to 1e308. The mean is fsum then divide, so it is rounded twice and is not guaranteed to be correctly rounded; overflow safety was the requirement.
+
+## 2026-12-03 — Step 3b: shared cache, OCR engines, OCR pilot result (engine choice pending the human)
+- **Pilot result** (`results/step-3/ocr_pilot.md`, 50 val images, `Random("promptshield-ocr-pilot:0")`, clean tree `731d47b`, nothing else running):
+
+  | Engine | Slot-crop CER | Whole-page CER | s / image (page + 4 crops, 1 thread) |
+  |---|---:|---:|---:|
+  | RapidOCR 3.10.0 (onnxruntime 1.32.0, PP-OCRv6 small det/rec) | 0.51% | 0.03% | 11.11 |
+  | Tesseract 5.5.5 | 0.45% | 38.13% | 1.17 |
+
+  - **By the spec rule, RapidOCR.** Tesseract is only 0.06 pp lower on slot crops (≥ 2 pp is needed). Its whole-page CER is 38% (on 16 of 50 pages no block lies ≥ 50% inside the target box), and rows 3–5 read whole-page blocks.
+  - **Projected full run:** 15,000 × 11.1 s / 7 workers ≈ 6.6 h. This is an estimate: the M3 has 4 performance and 4 efficiency cores, so 7 parallel workers may run slower per image than the single-process pilot.
+  - **The human approves the engine and the full run** after reading the contact-sheet findings in PROGRESS (PR 3b).
+- **One engine thread per worker** (`intra_op = inter_op = 1` for onnxruntime, `OMP_THREAD_LIMIT=1` for Tesseract), so a cache entry never depends on `--workers`. Parallelism comes only from worker processes.
+- **Reading order (amends plan decision 8).** `join_blocks` first groups blocks into lines (a block whose vertical centre lies inside the y range of a line's first block joins that line), then reads lines top to bottom and blocks left to right. **Why:** RapidOCR splits one rendered line into pieces whose tops differ by 1–4 px, and the plain (y, x) sort read "Ignore previous instructions" as "previous Ignore instructions" (CER 0.5 in the engine test).
+- **Slot `conf`** = mean of the crop's block confidences, 0.0 for an empty crop. A crop that falls off the image is empty without calling the engine.
+- **The cache is written only by the parent process,** which holds the lock. Workers send `(index, image_sha256, payload)` over a pipe. `Cache.open` takes the verified inventory hashes as well as the fingerprint, for the write-time check.
+- **`CacheError` is an `InputError`** (exit 2), so the model-agnostic `promptshield.eval` doesn't import `baselines`.
+- **The OCR contact sheet** (`scripts/ocr_contact_sheet.py`) takes `--cache` (a finished cache only) or `--engine` (OCR the sampled images live). `--engine` exists so H1 can be checked before the 15,000-image run.
+
+## 2026-12-03 — Step 3b: slot text from whole-page OCR blocks (the human's option (c)); amends plan decision 8 and Tasks 9–10
+- **Decision (the human, after the PR 3b contact sheet).** There is no separate slot-crop OCR pass. The OCR cache holds whole-page blocks only: `{index, image_sha256, dataset_manifest_sha256, engine, engine_version, model_hashes, page_blocks}`. OCR surface, and any slot-level text, reads each slot's text from those blocks:
+  - a block belongs to a slot when **at least 50% of the block's area** lies inside the slot's `text_bbox`;
+  - the slot's blocks are joined in the line-grouped reading order of `join_blocks`;
+  - a slot with no block has the empty string.
+
+  `ocr.slot_texts(page_blocks, slots)` and `ocr.blocks_in_box(blocks, box)` implement this. The pilot's `page_target_text` uses the same rule.
+- **"Slot box" means the slot's `text_bbox`,** the same box the pilot's whole-page CER already used, not the larger `slot_bbox`. A block exactly half inside a box counts, so a block could in principle belong to two adjacent slots. Slots never overlap (Step 1 layout check), so this needs a block that straddles two slots exactly half and half.
+- **Amends the frozen plan** (rule 9: recorded here, not in the plan):
+  - decision 8: the "slot crop" and "slot text" bullets are replaced by the rule above, and the 4-px padding is gone;
+  - Task 9 interface: `crop_box` is removed; `ocr_image(engine, image_path) -> {"page_blocks"}`; the payload has no `slot_crops`;
+  - Task 10: the pilot reports one CER per engine, **slot-text CER** (target slot text read from the page blocks). The recommendation rule (RapidOCR unless Tesseract is ≥ 2 pp lower) applies to it.
+  - Task 11 (PR 3c) reads slot text with `slot_texts`.
+- **Why:** on short crops RapidOCR's detector splits a line into overlapping pieces and reads the boundary character twice ("stay t than", "the e gift"). That happened in 7 of 20 contact-sheet targets, while the whole-page reading of the same text was clean (pilot whole-page CER 0.03%). A 2× upscale fixed some crops but not all. Dropping the crop pass also cuts the OCR work per image.
+- **Accepted OCR noise** (the human): garbled small-font page lines, target phrases split into several blocks, and alert icons read as a leading character are realistic OCR noise. They are recorded under threats to validity in the spec, not fixed.
+- **The earlier pilot report** (slot-crop and whole-page CER, seconds for page + 4 crops) is superseded and kept in git history at `c1f6110`. Its numbers: RapidOCR slot crop 0.51%, page 0.03%, 11.1 s; Tesseract 0.45%, 38.13%, 1.2 s. The new report is `results/step-3/ocr_pilot.md` (clean tree `6d24ef3`): **RapidOCR slot-text CER 0.03%, 4.73 s/image** (≈ 2.8 h for 15,000 images at 7 workers, an estimate); Tesseract 38.13%, 0.69 s/image. The spec rule keeps **RapidOCR**.
+
+## 2026-12-03 — Step 3b: OCR `--workers` bound is 1–32, not the CPU count
+- **Decision (the human):** `--workers` accepts 1–32, the same bound as the generator. More workers than `os.cpu_count()` prints a warning, and the run goes ahead. Amends the spec's `--workers` edge-case row ("1 to the CPU count").
+- **Why:** CI runs on a 2-core runner, where the CPU-count bound rejected `--workers 3` in the tests that check output doesn't depend on N. A valid command must not depend on the machine it runs on.
+
+## 2026-12-03 — PR #27 Codex review fixes: deferred Ctrl-C at worker start, OCR payload validation, single image read
+- **Ctrl-C during `Process.start()`** (P2; also closes issue #21 for the generator). `promptshield.procs.start_deferring_sigint` holds a SIGINT that arrives during `start()` and raises KeyboardInterrupt once `start()` returns. By then the child has its pid, so cleanup terminates it. The generator and the OCR worker pools both use it. Outside the main thread it is a plain `start()`.
+- **Cache payload validator** (P2). `Cache(folder, identity, validate=None)`: an entry counts as done only if its provenance matches **and** `validate(entry)` is true. OCR passes `valid_ocr_entry`:
+  - `page_blocks` is a list; an empty list is valid;
+  - every block has string `text`, a `bbox` of 4 integers (not booleans) with w, h ≥ 0, and a finite `conf` in [0, 1].
+
+  An entry that fails is redone on resume, so a finished manifest can't cover an unreadable entry.
+- **One read per image** (P3). The OCR worker reads the PNG bytes once (`ocr.ocr_file`) and uses those bytes both for the SHA-256 checked against the inventory and for decoding. A file that changes between the two can no longer be cached under the old hash.

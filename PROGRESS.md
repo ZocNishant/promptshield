@@ -201,3 +201,24 @@ Format:
 - **Next:** the human runs `uv run pytest`, reads the diff and merges. Then PR 3b (`step-3b-ocr`).
   - The human should look at the test_id and test_ood Oracle numbers above. They are a Step 2 dataset question (surface shortcut on test_id, anti-shortcut on test_ood), not a harness bug.
 - **Blockers:** None.
+
+## PR #27 — step-3b-ocr — 2026-12-03
+- **Done:**
+  - Task 8: `baselines/cache.py`. Atomic per-image cache with an `O_EXCL` lock. An entry counts as done only if identity, index, image SHA-256 and dataset fingerprint all match. Writes are checked against the image inventory. The manifest is published no-clobber, last. A symlink, a directory or a path outside the folder is refused (exit 2). Temp files are counted and never deleted.
+  - Task 9: `baselines/ocr.py`, with RapidOCR, Tesseract and a test-only fake engine. Whole-page OCR only, line-aware reading order, `spawn` workers with one engine thread each. Any worker error stops the run (exit 1); Ctrl-C exits 130; neither writes a manifest. Resume skips valid entries. `ocr` dependency group; `ocr`, `ml` and `api` markers.
+  - Task 10: `baselines/ocr_pilot.py` and `scripts/ocr_contact_sheet.py`.
+  - **The human's option (c), after the first contact sheet:** the slot-crop pass is removed. Slot text comes from the whole-page blocks: a block belongs to a slot when ≥ 50% of its area lies inside the slot's `text_bbox`; "" if none (`ocr.slot_texts`, tested). The spec is amended; plan changes are recorded in DECISIONS (the plan is frozen). Contact-sheet problems 2–4 (garbled small-font lines, split target phrases, icon characters) are accepted and listed under threats to validity. The first contact sheet found duplicated characters in 7 of 20 slot crops; the page-level text was clean.
+  - **CI fix (2-core runner):** `--workers` now accepts 1–32, like the generator, instead of 1 to the CPU count. More workers than CPUs prints a warning and the run goes ahead. Test: `test_workers_above_cpu_count_warns_but_runs` (CPU count patched to 2, `--workers 3`). Spec and DECISIONS updated. Fast suite: 551 passed.
+  - **Codex review fixes:**
+    - Ctrl-C during worker start is deferred until the child has its pid. This is one shared helper, `promptshield.procs`, used by both the OCR and generator pools; it closes issue #21.
+    - The cache takes a payload validator. OCR entries with missing or malformed `page_blocks` are redone; an empty list is kept.
+    - OCR workers read each image once, and hash and decode those same bytes.
+    - Tests added for each; DECISIONS entry. Fast suite: 570 passed. Generator worker and baseline tests including slow: 90 passed.
+  - **Pilot (50 val images, clean tree `6d24ef3`):** RapidOCR has slot-text CER 0.03% at 4.73 s/image. Tesseract has 38.13% at 0.69 s/image. **The spec rule picks RapidOCR.** Full run ≈ 2.8 h at 7 workers (estimate). The superseded slot-crop pilot report is in git history at `c1f6110`.
+- **Next:**
+  1. The human runs the full OCR. The agent has not started it.
+     `uv run --group ocr python -m promptshield.baselines.ocr --dataset data/generated/v1 --engine rapidocr --workers 7 --out data/ocr/v1/rapidocr --zip-sha256 b8223315c61272d231ead79ddb26aec0f444d0a5cc092cd36dfcb3c61a115d9a`
+  2. Check a contact sheet from the finished cache by eye (H1):
+     `uv run python scripts/ocr_contact_sheet.py --dataset data/generated/v1 --cache data/ocr/v1/rapidocr --n 20 --seed 0 --out data/ocr/v1/rapidocr-contact-seed0.png`
+  3. Codex review, the human runs `uv run pytest`, and the human merges.
+- **Blockers:** None. The full OCR run waits for the human.

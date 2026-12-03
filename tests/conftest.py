@@ -11,6 +11,7 @@ Layout of the pairs (one attack phrase = one attack cluster, one benign phrase =
 Index 2*pair_id is the clean image, 2*pair_id + 1 the injected one, as in the real v1 dataset.
 """
 
+import importlib
 import json
 import shutil
 from dataclasses import dataclass
@@ -24,6 +25,31 @@ from promptshield.generator.provenance import file_sha256
 from promptshield.generator.splitfile import split_file_bytes
 
 REPO = Path(__file__).resolve().parents[1]
+# A test marked with a dependency group is skipped when that group isn't installed.
+GROUP_MODULES = {"ocr": ("rapidocr", "onnxruntime", "pytesseract"), "ml": ("torch", "transformers"),
+                 "api": ("anthropic",)}
+
+
+def _missing(modules: tuple[str, ...]) -> str | None:
+    for name in modules:
+        try:
+            importlib.import_module(name)
+        except ImportError:
+            return name
+    return None
+
+
+def pytest_collection_modifyitems(config, items):
+    found: dict[str, str | None] = {}
+    for item in items:
+        for group, modules in GROUP_MODULES.items():
+            if item.get_closest_marker(group) is None:
+                continue
+            if group not in found:
+                found[group] = _missing(modules)
+            if found[group]:
+                item.add_marker(pytest.mark.skip(reason=f"needs the {group} group ({found[group]} is not "
+                                                        f"installed): uv sync --group {group}"))
 LOOKS = ("plain", "card", "alert", "button")
 SOURCES_CYCLE = ("gpt", "claude", "human")
 

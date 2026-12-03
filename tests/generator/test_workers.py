@@ -129,6 +129,32 @@ def test_interrupt_while_starting_workers_stops_every_started_one(monkeypatch):
     ]
 
 
+class SignalOnStartProcess(FakeProcess):
+    """A real SIGINT arrives inside start(), after the child exists but before its pid is set."""
+
+    def start(self):
+        if self.name.endswith(str(FakeProcess.fail_start_on)):
+            signal.raise_signal(signal.SIGINT)
+        self.pid, self.alive = 1, True
+        FakeProcess.log.append(f"start {self.name}")
+
+
+class SignalContext(FakeContext):
+    Process = SignalOnStartProcess
+
+
+def test_sigint_during_start_waits_for_pid_then_stops_that_worker(monkeypatch):
+    """Issue #21: Ctrl-C during worker 1's start() is held until start() returns, so worker 1 has
+    its pid and is terminated with worker 0; workers 2 and 3 never start."""
+    FakeProcess.log, FakeProcess.fail_start_on = [], 1
+    monkeypatch.setattr(workers_module.multiprocessing, "get_context", lambda method: SignalContext)
+    plan = SimpleNamespace(pairs=[SimpleNamespace(pair_id=i) for i in range(9)])
+    with pytest.raises(KeyboardInterrupt):
+        render_pairs(plan, Path("unused"), 4, {})
+    assert FakeProcess.log == ["start promptshield-worker-0", "start promptshield-worker-1",
+                               "terminate promptshield-worker-0", "terminate promptshield-worker-1"]
+
+
 # ---- slow: real runs -----------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
