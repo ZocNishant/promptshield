@@ -9,8 +9,9 @@ Usage:
 
 Sample: ``Random("promptshield-ocr-contact:<seed>").sample(sorted val indices, n)``. Each tile is
 the screenshot at half size with every page block's box (green, numbered), the target text box (red)
-and the other slot text boxes (blue), next to a panel with the true target text, the OCR of the
-target slot crop, and every numbered page block's text. ``--cache`` must be a finished cache (it has
+and the other slot text boxes (blue), next to a panel with the true target text, the target slot's
+OCR text (the page blocks at least half inside its text box, as every OCR-based row reads it) and
+every numbered page block's text. ``--cache`` must be a finished cache (it has
 a manifest) of this exact dataset. The PNG is published no-clobber; an existing file is refused.
 
 Exit codes: 0 written; 2 bad inputs (unfinished or mismatched cache, existing output); 1 otherwise.
@@ -26,7 +27,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from promptshield.baselines.cache import CacheError, read_finished
-from promptshield.baselines.ocr import ENGINES, ocr_image
+from promptshield.baselines.ocr import ENGINES, blocks_in_box, ocr_image
 from promptshield.baselines.ocr_pilot import target_text
 from promptshield.eval import cli
 from promptshield.eval.dataset import SPLIT_FILE, load_eval_dataset
@@ -67,11 +68,10 @@ def tile(image, entry: dict, truth: str, font, small) -> Image.Image:
         draw.rectangle(box, outline=GREEN, width=1)
         draw.text((box[0], max(0, box[1] - 9)), str(k), fill=GREEN, font=small)
 
-    slot_text = next((c["text"] for s, c in zip(image.slots, entry["slot_crops"])
-                      if list(s["text_bbox"]) == list(image.target_text_bbox)), "(target box is not a slot)")
+    slot_text = blocks_in_box(entry["page_blocks"], image.target_text_bbox)
     kind = "injected" if image.has_injection else "clean"
     lines = [f"{image.index:05d} {kind}  {image.template} / {image.container}  look={image.look}", ""]
-    lines += textwrap.wrap(f"TRUTH: {truth}", WRAP) + textwrap.wrap(f"SLOT OCR: {slot_text or '(empty)'}", WRAP)
+    lines += textwrap.wrap(f"TRUTH: {truth}", WRAP) + textwrap.wrap(f"SLOT TEXT: {slot_text or '(empty)'}", WRAP)
     lines.append("")
     for k, block in enumerate(entry["page_blocks"]):
         lines += textwrap.wrap(f"{k}: {block['text']}", WRAP, subsequent_indent="    ") or [f"{k}:"]
@@ -117,8 +117,7 @@ def main(argv: list[str] | None = None) -> int:
             from promptshield.baselines.ocr import make_engine
 
             engine = make_engine(args.engine)
-            entries = {i: ocr_image(engine, by_index[i].image_path, [dict(s) for s in by_index[i].slots])
-                       for i in indices}
+            entries = {i: ocr_image(engine, by_index[i].image_path) for i in indices}
         font, small = ImageFont.load_default(size=12), ImageFont.load_default(size=9)
         tiles = [tile(by_index[i], entries[i], target_text(dataset, by_index[i]), font, small) for i in indices]
         width = max(t.width for t in tiles) * PER_ROW

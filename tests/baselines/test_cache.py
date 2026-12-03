@@ -10,7 +10,7 @@ from promptshield.baselines.cache import Cache, CacheError, image_hashes_by_inde
 from promptshield.eval.dataset import dataset_fingerprint, verify_inventory
 
 IDENTITY = {"engine": "fake", "engine_version": "1", "model_hashes": {"m": "abc"}}
-PAYLOAD = {"page_blocks": [{"text": "hi", "bbox": [0, 0, 2, 2], "conf": 0.9}], "slot_crops": []}
+PAYLOAD = {"page_blocks": [{"text": "hi", "bbox": [0, 0, 2, 2], "conf": 0.9}]}
 
 
 def _state(fx):

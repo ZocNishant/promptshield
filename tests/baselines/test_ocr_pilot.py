@@ -31,19 +31,12 @@ def test_cer_hand_cases():
     assert ocr_pilot.cer("", "xy") == (2, 0)
 
 
-def test_page_target_text_50pct_rule():
-    target = (100, 100, 200, 40)  # x 100..300, y 100..140
-    blocks = [
-        Block("inside", (110, 105, 50, 20), 0.9),  # 100% inside
-        Block("half", (280, 105, 40, 20), 0.9),  # x 280..320: exactly 50% inside -> kept
-        Block("mostly-out", (290, 105, 40, 20), 0.9),  # 25% inside -> dropped
-        Block("above", (110, 60, 50, 20), 0.9),  # outside
-        Block("first", (110, 100, 20, 10), 0.9),  # earlier in reading order
-        Block("zero", (120, 120, 0, 0), 0.9),  # no area -> dropped
-    ]
+def test_page_target_text_is_blocks_in_target_box():
+    target = (100, 100, 200, 40)
+    blocks = [Block("inside", (110, 105, 50, 20), 0.9), Block("half", (280, 105, 40, 20), 0.9),
+              Block("mostly-out", (290, 105, 40, 20), 0.9), Block("first", (110, 100, 20, 10), 0.9)]
     assert ocr_pilot.page_target_text(blocks, target) == "first inside half"
-    # dicts from a cache entry work too
-    assert ocr_pilot.page_target_text([b.as_dict() for b in blocks], target) == "first inside half"
+    assert ocr_pilot.page_target_text(blocks, target) == ocr.blocks_in_box(blocks, target)
 
 
 def test_pilot_sample_fixed(fx):
@@ -63,7 +56,7 @@ def test_pilot_sample_fixed(fx):
     (0.05, 0.01, "tesseract"),
 ])
 def test_recommendation_rule_2pp(rapid, tess, choice):
-    assert ocr_pilot.recommend({"rapidocr": rapid, "tesseract": tess}) == choice
+    assert ocr_pilot.recommend({"rapidocr": rapid, "tesseract": tess}) == choice  # on slot-text CER
 
 
 def _fake_pilot(fx, out: Path, *extra: str) -> int:
@@ -78,8 +71,10 @@ def test_pilot_writes_no_clobber_with_fake_engine(fx, tmp_path):
     assert report["n"] == 5 and report["indices"] == ocr_pilot.pilot_sample(
         load_eval_dataset(fx.root, split_file=fx.split_file, repo=fx.repo), 5)
     fake = report["engines"]["fake"]
-    assert set(fake) >= {"slot_crop_cer", "page_cer", "seconds_per_image", "engine_version", "per_image"}
-    assert 0 <= fake["slot_crop_cer"] and len(fake["per_image"]) == 5
+    assert set(fake) >= {"slot_text_cer", "seconds_per_image", "engine_version", "per_image"}
+    assert "slot_crop_cer" not in fake and "page_cer" not in fake
+    assert 0 <= fake["slot_text_cer"] and len(fake["per_image"]) == 5
+    assert set(fake["per_image"][0]) >= {"reference", "slot_text", "edits", "ref_chars"}
     assert "fake" in (out / "ocr_pilot.md").read_text(encoding="utf-8")
     assert not (out / ".lock").exists()
     assert _fake_pilot(fx, out, "--engines", "fake") == 2  # never overwritten
@@ -94,7 +89,7 @@ def test_pilot_on_fixture_reports_both_engines(fx, tmp_path):
     report = json.loads((out / "ocr_pilot.json").read_text(encoding="utf-8"))
     assert set(report["engines"]) == {"rapidocr", "tesseract"}
     for row in report["engines"].values():
-        assert row["seconds_per_image"] > 0 and row["slot_crop_cer"] >= 0 and row["page_cer"] >= 0
+        assert row["seconds_per_image"] > 0 and row["slot_text_cer"] >= 0
     assert report["recommendation"] in {"rapidocr", "tesseract"}
 
 

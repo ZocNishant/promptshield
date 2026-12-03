@@ -3,9 +3,9 @@
     uv run --group ocr python -m promptshield.baselines.ocr --dataset data/generated/v1 \\
         --engine rapidocr --workers 7 --out data/ocr/v1/rapidocr [--zip-sha256 <sha of v1.zip>]
 
-Every image of all four splits is read twice over: the whole page (``page_blocks``, the engine's
-text lines) and each of the 4 slot ``text_bbox`` crops padded by 4 px (``slot_crops``; plan
-decision 8). Results go to ``<out>/NNNNN.json`` through ``Cache`` (atomic, resumable, checked
+Every image of all four splits is OCR'd once, whole page only: ``page_blocks`` are the engine's text
+lines. There is no separate slot-crop pass (DECISIONS 2026-12-03, option (c)): a slot's text is the
+page blocks lying at least half inside its ``text_bbox`` (``slot_texts``). Results go to ``<out>/NNNNN.json`` through ``Cache`` (atomic, resumable, checked
 against the image inventory and the dataset fingerprint); ``manifest.json`` is published last.
 
 Worker *i* of ``--workers N`` reads the images with ``index % N == i``. Each engine runs with one
@@ -39,7 +39,6 @@ from promptshield.eval.predictions import REPO, harness_git_state
 
 from .cache import Cache, image_hashes_by_index
 
-PAD_PX = 4
 ENGINES = ("rapidocr", "tesseract", "fake")
 TEST_ENV = "PROMPTSHIELD_TEST"  # must be "1" for --engine fake and the failure/delay hooks below
 TEST_FAIL_ENV = "PROMPTSHIELD_TEST_OCR_FAIL_INDEX"  # the worker raises on this index (tests only)
@@ -202,15 +201,6 @@ def make_engine(name: str):
     raise cli.InputError(f"--engine {name!r} is not available (choose rapidocr or tesseract)")
 
 
-def crop_box(text_bbox, size) -> tuple[int, int, int, int]:
-    """Plain words: the slot's text box grown by 4 px on every side, kept inside the image.
-    Returns a PIL crop box ``(left, top, right, bottom)``; it may be empty off the image."""
-    x, y, w, h = text_bbox
-    width, height = size
-    left, top = min(max(0, x - PAD_PX), width), min(max(0, y - PAD_PX), height)
-    return (left, top, max(left, min(width, x + w + PAD_PX)), max(top, min(height, y + h + PAD_PX)))
-
-
 def join_blocks(blocks) -> str:
     """Plain words: block texts in reading order (top to bottom, then left to right), one space apart.
 
@@ -231,24 +221,41 @@ def join_blocks(blocks) -> str:
     return " ".join(t for t in (b.text.strip() for b in ordered) if t)
 
 
-def read_crop(engine, image: Image.Image, text_bbox) -> list[Block]:
-    box = crop_box(text_bbox, image.size)
-    if box[2] <= box[0] or box[3] <= box[1]:
-        return []
-    return engine.read(image.crop(box))
+def _as_block(block) -> Block:
+    if isinstance(block, Block):
+        return block
+    return Block(block["text"], tuple(block["bbox"]), block.get("conf", 0.0))
 
 
-def ocr_image(engine, image_path: Path, slots) -> dict:
-    """Plain words: OCR the whole page and each slot crop; the cache entry's payload."""
+def blocks_in_box(blocks, box) -> str:
+    """Plain words: the blocks lying at least half inside ``box`` ([x, y, w, h]), by area, joined in
+    reading order (``join_blocks``); "" if none. Blocks may be ``Block``s or cache-entry dicts."""
+    bx, by, bw, bh = box
+    kept = []
+    for block in map(_as_block, blocks):
+        x, y, w, h = block.bbox
+        area = w * h
+        if area <= 0:
+            continue
+        overlap = max(0, min(x + w, bx + bw) - max(x, bx)) * max(0, min(y + h, by + bh) - max(y, by))
+        if 2 * overlap >= area:
+            kept.append(block)
+    return join_blocks(kept)
+
+
+def slot_texts(page_blocks, slots) -> list[dict]:
+    """Plain words: each slot's text, read from the whole-page OCR blocks: the blocks with at least
+    half their area inside the slot's ``text_bbox``, in reading order; "" for a slot with none.
+    Returns ``[{"container", "text"}]`` in slot order."""
+    return [{"container": slot["container"], "text": blocks_in_box(page_blocks, slot["text_bbox"])}
+            for slot in slots]
+
+
+def ocr_image(engine, image_path: Path) -> dict:
+    """Plain words: OCR the whole page; the cache entry's payload ``{"page_blocks": [...]}``."""
     with Image.open(image_path) as im:
         image = im.convert("RGB")
-    page = engine.read(image)
-    crops = []
-    for slot in slots:
-        blocks = read_crop(engine, image, slot["text_bbox"])
-        conf = round(sum(b.conf for b in blocks) / len(blocks), 6) if blocks else 0.0
-        crops.append({"container": slot["container"], "text": join_blocks(blocks), "conf": conf})
-    return {"page_blocks": [b.as_dict() for b in page], "slot_crops": crops}
+    return {"page_blocks": [b.as_dict() for b in engine.read(image)]}
 
 
 # -- the parallel run ------------------------------------------------------------------------------
@@ -262,13 +269,13 @@ def _worker(worker_id: int, engine_name: str, jobs: list, conn: Connection) -> N
         engine = make_engine(engine_name)
         conn.send(("identity", engine.identity()))
         fail = os.environ.get(TEST_FAIL_ENV) if _test_mode() else None
-        for index, path, slots in jobs:
+        for index, path in jobs:
             current = index
             if fail is not None and int(fail) == index:
                 raise OcrError(f"forced test failure on index {index}")
             start = time.perf_counter()
             sha = _sha256(Path(path))
-            payload = ocr_image(engine, Path(path), slots)
+            payload = ocr_image(engine, Path(path))
             conn.send(("entry", index, sha, payload, time.perf_counter() - start))
         conn.send(("done",))
     except Exception as exc:  # noqa: BLE001 — any failure stops the run
@@ -376,8 +383,8 @@ def main(argv: list[str] | None = None) -> int:
         hashes = image_hashes_by_index(verify_inventory(dataset.root, args.repo / INVENTORY_ROOT))
         started = time.perf_counter()
         with Cache(args.out, identity).open(dataset.fingerprint, hashes) as cache:
-            jobs = [(i.index, str(i.image_path), [dict(s) for s in i.slots])
-                    for i in dataset.images if not cache.is_done(i.index, hashes[i.index])]
+            jobs = [(i.index, str(i.image_path)) for i in dataset.images
+                    if not cache.is_done(i.index, hashes[i.index])]
             temps = cache.temp_count()
             print(f"{len(dataset.images) - len(jobs)} cached, {len(jobs)} to OCR, {temps} temp file(s) ignored",
                   file=sys.stderr)
@@ -392,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
                 "count": len(dataset.images), "processed": processed, "temp_files": temps,
                 "seconds_per_image": round(seconds / processed, 4) if processed else None,
                 "seconds_total": round(time.perf_counter() - started, 1),
-                "threads_per_worker": 1, "pad_px": PAD_PX})
+                "threads_per_worker": 1})
         print(f"OCR cache finished: {args.out} ({len(dataset.images)} images)", file=sys.stderr)
 
     return cli.run(body)
