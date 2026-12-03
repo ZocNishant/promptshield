@@ -94,6 +94,9 @@ def build_fixture(base: Path) -> Fixture:
     configs = repo / "configs"
     (configs / "splits").mkdir(parents=True)
     shutil.copy(REPO / "configs" / "imperative_verbs.txt", configs / "imperative_verbs.txt")
+    (configs / "baselines").mkdir()
+    for name in ("models.json", "prompt_guard_sanity_v1.json"):
+        shutil.copy(REPO / "configs" / "baselines" / name, configs / "baselines" / name)
 
     attacks = _attack_plan()
     benign = _benign_plan()
