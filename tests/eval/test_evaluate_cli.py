@@ -233,3 +233,12 @@ def test_model_ids_must_agree(fx, data, write_model, tmp_path):
     lines[0] = json.dumps({**json.loads(lines[0]), "model_id": "other"})
     path.write_text("\n".join(lines) + "\n")
     assert evaluate.main(argv(fx, preds, tmp_path / "o")) == 2
+
+
+def test_seed_mean_is_overflow_safe():
+    from promptshield.eval.evaluate import _mean_over_seeds
+
+    assert _mean_over_seeds({0: {7: 1e308}, 1: {7: 1e308}}) == {7: 1e308}
+    assert _mean_over_seeds({0: {7: -1e308}, 1: {7: -1e308}, 2: {7: -1e308}}) == {7: -1e308}
+    assert _mean_over_seeds({0: {7: 1.0}, 1: {7: 2.0}, 2: {7: 6.0}}) == {7: 3.0}
+    assert _mean_over_seeds({None: {7: 1.5}}) == {7: 1.5}

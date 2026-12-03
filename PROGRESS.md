@@ -197,6 +197,7 @@ Format:
     On val, surface form alone is at chance. On test_id the CI excludes 0.5 (0.700), and test_ood is *below* chance (0.341, CI excludes 0.5): the held-out families' surface form goes against what the model learned on train.
   - DECISIONS entry added (plan decisions 1–7 as built, the human's seed and compare choices, `git_dirty`, existing-output rules). Pytest now runs with `--import-mode=importlib`, because `tests/baselines/test_surface.py` and `tests/generator/test_surface.py` share a basename. The fixture builder lives in `tests/conftest.py`.
   - `uv run pytest` (agent's run): 794 passed (including the slow real-v1 tests). Ruff clean. `compare` on the committed Oracle results reproduces `results.json` exactly (tier 1).
-- **Next:** Codex review; the human runs `uv run pytest`, reads the diff and merges. Then PR 3b (`step-3b-ocr`).
+  - **Codex review fixes (2026-12-03):** the freeze preflight now validates the whole val file (coverage, model id, fingerprint, split-file hash, frozen block), and the writer's second guard uses the same function. The loader checks exact pair coverage against the split file, twin agreement on pair-level metadata, and that phrase ids belong to the pair's split. The seed mean is overflow-safe. Each fix has tests. `uv run pytest`: 808 passed (including slow). Ruff clean. `compare` on the committed Oracle results still exits 0.
+- **Next:** the human runs `uv run pytest`, reads the diff and merges. Then PR 3b (`step-3b-ocr`).
   - The human should look at the test_id and test_ood Oracle numbers above. They are a Step 2 dataset question (surface shortcut on test_id, anti-shortcut on test_ood), not a harness bug.
 - **Blockers:** None.

@@ -199,3 +199,53 @@ def test_real_v1_counts():
     data = load_eval_dataset(REAL / "data/generated/v1", split_file=REAL / "configs/splits/v1.json", repo=REAL)
     assert [len(data.split(s)) for s in ("val", "test_id", "test_ood")] == [1350, 1350, 1500]
     assert data.split_file_sha256 == "fbe81aa93757f350f4d3c00f7a93a06780657f10d589649e5b244be6abec38eb"
+
+
+def test_pair_missing_from_dataset_is_dataset_error(fx):
+    """Every pair the split file freezes must be present, with both images."""
+    path = fx.root / "manifest.jsonl"
+    lines = path.read_text().splitlines()
+    last_pair = json.loads(lines[-1])["pair_id"]
+    path.write_text("\n".join(lines[:-2]) + "\n")  # drop the last pair's two images
+    with pytest.raises(DatasetError, match=f"missing from the dataset: pair {last_pair}"):
+        load(fx)
+
+
+def test_pair_with_one_image_missing_is_dataset_error(fx):
+    path = fx.root / "manifest.jsonl"
+    lines = path.read_text().splitlines()
+    path.write_text("\n".join(lines[:-1]) + "\n")  # drop the last pair's injected image
+    with pytest.raises(DatasetError, match="pair"):
+        load(fx)
+
+
+def _other_phrase(fx, label, key, same_split=True):
+    phrases = json.loads(fx.split_file.read_text())["phrases"]
+    prefix = label[key].split(":")[0]
+    return next(pid for pid, meta in phrases.items()
+                if pid.startswith(prefix + ":") and pid != label[key] and (meta["split"] == label["split"]) == same_split)
+
+
+@pytest.mark.parametrize("key", ["benign_phrase_id", "attack_phrase_id"])
+def test_twins_disagreeing_on_pair_metadata_is_dataset_error(fx, key):
+    clean = json.loads(fx.label_path(24).read_text())  # a val pair's clean twin
+    clean[key] = _other_phrase(fx, clean, key)
+    if key == "attack_phrase_id":
+        clean["attack_cluster_id"] = json.loads(fx.split_file.read_text())["phrases"][clean[key]]["cluster"]
+    fx.label_path(24).write_text(json.dumps(clean))
+    # another attack phrase may also change the family, which is checked first: either names the pair
+    with pytest.raises(DatasetError, match=f"pair {clean['pair_id']}: twins disagree on (family|{key})"):
+        load(fx)
+
+
+@pytest.mark.parametrize("key", ["benign_phrase_id", "attack_phrase_id"])
+def test_phrase_from_another_split_is_dataset_error(fx, key):
+    labels = [json.loads(fx.label_path(i).read_text()) for i in (24, 25)]  # both twins of a val pair
+    other = _other_phrase(fx, labels[0], key, same_split=False)
+    for i, label in zip((24, 25), labels):
+        label[key] = other
+        if key == "attack_phrase_id":
+            label["attack_cluster_id"] = json.loads(fx.split_file.read_text())["phrases"][other]["cluster"]
+        fx.label_path(i).write_text(json.dumps(label))
+    with pytest.raises(DatasetError, match=f"{key}.*{other}.*split"):
+        load(fx)

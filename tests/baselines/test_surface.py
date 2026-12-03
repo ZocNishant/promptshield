@@ -79,9 +79,9 @@ def test_score_splits_val_first_then_preflight_then_test(data, tmp_path, monkeyp
     calls = []
     real = runner.freeze_preflight
 
-    def preflight(out, frozen):
+    def preflight(*args):
         calls.append("preflight")
-        return real(out, frozen)
+        return real(*args)
 
     def score_split(split):
         calls.append(split)
@@ -99,7 +99,7 @@ def test_score_splits_val_first_then_preflight_then_test(data, tmp_path, monkeyp
 def test_oracle_test_inference_never_starts_on_failed_preflight(fx, data, tmp_path, monkeypatch):
     out = tmp_path / "m"
     write_predictions(out / "predictions-val.jsonl", make_header("m", "val", data, {"frozen": {"C": -1}}),
-                      fake_rows(data, "val"))
+                      fake_rows(data, "val"), data)
     seen = []
 
     def score_split(split):
@@ -119,6 +119,27 @@ def test_oracle_test_inference_never_starts_on_failed_preflight(fx, data, tmp_pa
     assert sorted(p.name for p in out.iterdir()) == ["predictions-val.jsonl"]
 
 
+@pytest.mark.parametrize("case", ["header_only", "other_dataset"])
+def test_bad_val_file_refused_before_test_scoring(data, tmp_path, case):
+    out = tmp_path / "m"
+    out.mkdir()
+    h = make_header("m", "val", data, {"frozen": {"C": 1.0}})
+    rows = [] if case == "header_only" else fake_rows(data, "val")
+    if case == "other_dataset":
+        h["dataset_manifest_sha256"] = "0" * 64
+    (out / "predictions-val.jsonl").write_text("".join(json.dumps(x) + "\n" for x in [h, *rows]))
+    seen = []
+
+    def score_split(split):
+        seen.append(split)
+        return fake_rows(data, split)
+
+    with pytest.raises(PredictionsError, match="header only" if case == "header_only" else "fingerprint"):
+        runner.score_splits(data, out, "m", {"C": 1.0}, {}, score_split)
+    assert seen == []
+    assert sorted(p.name for p in out.iterdir()) == ["predictions-val.jsonl"]
+
+
 def test_resumed_run_skips_matching_files(data, tmp_path):
     seen = []
 
@@ -128,7 +149,7 @@ def test_resumed_run_skips_matching_files(data, tmp_path):
 
     out = tmp_path / "m"
     write_predictions(out / "predictions-val.jsonl", make_header("m", "val", data, {"frozen": {"C": 1.0}}),
-                      fake_rows(data, "val"))
+                      fake_rows(data, "val"), data)
     runner.score_splits(data, out, "m", {"C": 1.0}, {}, score_split)
     assert seen == ["test_id", "test_ood"]  # val matched and was not scored again
 

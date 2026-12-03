@@ -43,7 +43,7 @@ def _publish(dataset: EvalDataset, out: Path, model_id: str, split: str, frozen:
     if sorted(got) != sorted(expected):
         raise RuntimeError(f"{model_id}: score_split({split!r}) returned {len(got)} rows for {len(expected)} images")
     header = make_header(model_id, split, dataset, {**extra, "frozen": frozen})
-    write_predictions(out / predictions_name(split), header, rows)
+    write_predictions(out / predictions_name(split), header, rows, dataset)
 
 
 def score_splits(dataset: EvalDataset, out: Path, model_id: str, frozen: dict, extra: dict,
@@ -64,6 +64,6 @@ def score_splits(dataset: EvalDataset, out: Path, model_id: str, frozen: dict, e
                                    f"re-run)")
         if not _val_matches(out / predictions_name("val"), frozen):
             _publish(dataset, out, model_id, "val", frozen, extra, score_split("val"))
-        freeze_preflight(out, frozen)
+        freeze_preflight(out, frozen, dataset, model_id)
         for split in TEST_SPLITS:
             _publish(dataset, out, model_id, split, frozen, extra, score_split(split))

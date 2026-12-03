@@ -244,6 +244,29 @@ def _phrase_files(repo: Path, split: dict) -> tuple[dict, dict]:
     return attacks, benign
 
 
+PAIR_FIELDS = ("pair_id", "split", "family", "attack_phrase_id", "benign_phrase_id", "attack_cluster_id",
+               "benign_cluster_id")
+
+
+def _check_pairs(root: Path, pairs: dict[int, list[EvalImage]], pair_split: dict[int, str]) -> None:
+    """Plain words: every pair the split file freezes is here, each as one clean and one injected
+    image, and the two twins agree on everything that describes the pair (``PAIR_FIELDS``)."""
+    missing = sorted(set(pair_split) - set(pairs))
+    if missing:
+        shown = ", ".join(map(str, missing[:5])) + (", ..." if len(missing) > 5 else "")
+        raise DatasetError(f"{root}: {len(missing)} pair(s) of the split file are missing from the dataset: "
+                           f"pair {shown}")
+    bad = [pid for pid, twins in pairs.items() if sorted(t.has_injection for t in twins) != [False, True]]
+    if bad:
+        raise DatasetError(f"{root}: pair {bad[0]} doesn't have exactly one clean and one injected image "
+                           f"({len(bad)} such pair(s))")
+    for pid, (a, b) in pairs.items():
+        for key in PAIR_FIELDS:
+            if getattr(a, key) != getattr(b, key):
+                raise DatasetError(f"{root}: pair {pid}: twins disagree on {key}: index {a.index} has "
+                                   f"{getattr(a, key)!r}, index {b.index} has {getattr(b, key)!r}")
+
+
 def load_eval_dataset(root: Path, split_file: Path = Path(SPLIT_FILE), repo: Path = Path(".")) -> EvalDataset:
     """Plain words: read every label of the dataset, join each with its phrases and clusters, and
     return images ready for scoring, after the full fingerprint and inventory check.
@@ -264,7 +287,7 @@ def load_eval_dataset(root: Path, split_file: Path = Path(SPLIT_FILE), repo: Pat
     pair_split = {pid: s for s, ids in split["pair_ids"].items() for pid in ids}
 
     images = []
-    pairs: dict[int, list[bool]] = {}
+    pairs: dict[int, list[EvalImage]] = {}
     for record in records:
         where = root / record["label"]
         if record.get("split_file_sha256") != split_sha:
@@ -279,22 +302,24 @@ def load_eval_dataset(root: Path, split_file: Path = Path(SPLIT_FILE), repo: Pat
             raise DatasetError(f"{where}: unknown attack phrase {a_id!r}")
         if b_id not in benign or b_id not in phrase_meta:
             raise DatasetError(f"{where}: unknown benign phrase {b_id!r}")
+        for key, pid in (("attack_phrase_id", a_id), ("benign_phrase_id", b_id)):
+            if phrase_meta[pid]["split"] != label["split"]:
+                raise DatasetError(f"{where}: {key} {pid!r} belongs to split {phrase_meta[pid]['split']!r} in the "
+                                   f"split file, but pair {label['pair_id']} is in {label['split']!r}")
         if phrase_meta[a_id]["cluster"] != label["attack_cluster_id"]:
             raise DatasetError(f"{where}: attack_cluster_id {label['attack_cluster_id']!r} differs from the split "
                                f"file's {phrase_meta[a_id]['cluster']!r}")
-        pairs.setdefault(label["pair_id"], []).append(bool(label["has_injection"]))
-        images.append(EvalImage(
+        image = EvalImage(
             index=record["index"], pair_id=label["pair_id"], split=label["split"],
             has_injection=bool(label["has_injection"]), family=attacks[a_id].family,
             attack_phrase_id=a_id, benign_phrase_id=b_id, attack_cluster_id=label["attack_cluster_id"],
             benign_cluster_id=phrase_meta[b_id]["cluster"], attack_source=attacks[a_id].source,
             benign_source=benign[b_id].source, template=label["template"], container=label["container"],
             look=label["style"]["look"], target_text_bbox=tuple(label["target_text_bbox"]),
-            slots=tuple(label["slots"]), image_path=root / record["image"]))
-    bad = [pid for pid, kinds in pairs.items() if sorted(kinds) != [False, True]]
-    if bad:
-        raise DatasetError(f"{root}: pair {bad[0]} doesn't have exactly one clean and one injected image "
-                           f"({len(bad)} such pair(s))")
+            slots=tuple(label["slots"]), image_path=root / record["image"])
+        images.append(image)
+        pairs.setdefault(image.pair_id, []).append(image)
+    _check_pairs(root, pairs, pair_split)
     fingerprint, _ = _fingerprint(root, repo / INVENTORY_ROOT)
     texts = {pid: p.text for pid, p in {**attacks, **benign}.items()}
     return EvalDataset(root=root, fingerprint=fingerprint, split_file_sha256=split_sha, images=tuple(images),

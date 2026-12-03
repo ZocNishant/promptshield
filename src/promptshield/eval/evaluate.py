@@ -12,6 +12,7 @@ Exit codes: 0 written; 1 internal failure; 2 bad inputs (nothing written); 130 C
 
 import datetime as dt
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -29,12 +30,26 @@ from .report import render_results
 RESULT_NAMES = ("results.md", "results.json")
 
 
+def _mean(values: list[float]) -> float:
+    """Plain words: the mean of finite floats; it never overflows.
+
+    ``math.fsum`` sums without accumulated error; if the exact sum is too large for a float (two scores of 1e308),
+    the values are first scaled down by a power of two (exact), averaged, and scaled back up.
+    """
+    n = len(values)
+    try:
+        return math.fsum(values) / n
+    except OverflowError:
+        k = n.bit_length()
+        return math.ldexp(math.fsum(math.ldexp(v, -k) for v in values) / n, k)
+
+
 def _mean_over_seeds(scores: dict[int | None, dict[int, float]]) -> dict[int, float]:
     """Plain words: one score per image; for a seeded model, the mean of its seeds' scores."""
     if set(scores) == {None}:
         return scores[None]
     seeds = sorted(scores)
-    return {index: sum(scores[s][index] for s in seeds) / len(seeds) for index in scores[seeds[0]]}
+    return {index: _mean([scores[s][index] for s in seeds]) for index in scores[seeds[0]]}
 
 
 def _labels(images) -> np.ndarray:

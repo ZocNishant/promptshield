@@ -438,3 +438,8 @@ Format:
   - 5: the spec forbids overwriting, and plan decision 4 allows reusing a matching val file.
   - 6: they cost nothing and catch a dataset built from another split file.
   - 8: the frozen hash must change whenever the model's scores could.
+
+## 2026-12-03 — PR #26 Codex review fixes: full-val preflight, pair checks, overflow-safe seed mean
+- **Freeze preflight reads val in full.** `freeze_preflight(out, frozen, dataset, model_id)` reads `predictions-val.jsonl` with `read_predictions`, exactly as `evaluate` will. Val must cover every val image, carry this dataset's fingerprint and split-file hash, name the same model id, and carry the identical `extra.frozen`. `write_predictions` now takes the dataset and calls this same function as its second guard for test splits. A header-only val file, or one from another dataset, is refused before any test image is scored. The runner's resume check (`_val_matches`) still compares only `frozen`, and the full preflight follows it.
+- **Loader pair checks.** Every pair the split file freezes must be in the dataset, as one clean and one injected image. The two twins must agree on `pair_id`, `split`, `family`, both phrase ids and both cluster ids. Each image's attack and benign phrase ids must belong to the pair's split in the split file. The real v1 dataset passes all of these checks.
+- **Seed mean.** `_mean` uses `math.fsum`. If the sum would overflow, it first scales every value down by an exact power of two. Two scores of 1e308 average to 1e308. The mean is fsum then divide, so it is rounded twice and is not guaranteed to be correctly rounded; overflow safety was the requirement.

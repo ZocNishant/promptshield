@@ -188,26 +188,31 @@ def read_header(path: Path) -> dict:
     return _parse_header(lines[0], f"{path}:1")
 
 
-def freeze_preflight(out_dir: Path, frozen: dict) -> None:
+def freeze_preflight(out_dir: Path, frozen: dict, dataset: EvalDataset, model_id: str) -> None:
     """Plain words: before any test image is scored, prove val was scored by this exact model.
 
-    ``out_dir/predictions-val.jsonl`` must exist and its header's ``extra.frozen`` must equal
-    ``frozen`` (weights, rules, prompt hashes and fixed hyperparameters). Otherwise refuse.
+    ``out_dir/predictions-val.jsonl`` is read exactly as the harness will read it: it must cover
+    every val image of this dataset (same fingerprint and split-file hash), name ``model_id``,
+    and carry ``extra.frozen`` equal to ``frozen`` (weights, rules, prompt hashes and fixed
+    hyperparameters). Otherwise refuse. ``write_predictions`` repeats this same check.
     """
     path = Path(out_dir) / predictions_name("val")
     if not path.exists():
         raise PredictionsError(f"{path}: missing; val must be scored and published before any test split")
-    recorded = read_header(path)["extra"].get("frozen")
+    header = read_predictions(path, dataset, "val").header
+    if header["model_id"] != model_id:
+        raise PredictionsError(f"{path}: model_id {header['model_id']!r} differs from this run's {model_id!r}")
+    recorded = header["extra"].get("frozen")
     if recorded != frozen:
         raise PredictionsError(f"{path}: frozen configuration {recorded!r} differs from this run's {frozen!r}; "
                                f"the model changed after val was scored")
 
 
-def write_predictions(path: Path, header: dict, rows: list[dict]) -> None:
+def write_predictions(path: Path, header: dict, rows: list[dict], dataset: EvalDataset) -> None:
     """Plain words: check the rows, then publish the file once, never overwriting anything.
 
-    For a test split this repeats the freeze preflight against the val file next to it, as a
-    second guard. Every row must have an integer index and a finite score.
+    For a test split this runs ``freeze_preflight`` against the val file next to it, as a second
+    guard. Every row must have an integer index and a finite score.
     """
     path = Path(path)
     if header.get("kind") != "header" or any(f not in header for f in HEADER_FIELDS):
@@ -215,7 +220,7 @@ def write_predictions(path: Path, header: dict, rows: list[dict]) -> None:
     if header["split"] != "val":
         if "frozen" not in header["extra"]:
             raise PredictionsError(f"{path}: a test split's header needs extra.frozen")
-        freeze_preflight(path.parent, header["extra"]["frozen"])
+        freeze_preflight(path.parent, header["extra"]["frozen"], dataset, header["model_id"])
     bad = [r.get("index") for r in rows if not _is_int(r.get("index")) or not _is_finite_number(r.get("score"))]
     if bad:
         raise PredictionsError(f"{path}: rows with a bad index or a non-finite score: {_listed(bad)}")

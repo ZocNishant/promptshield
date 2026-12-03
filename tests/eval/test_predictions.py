@@ -52,7 +52,7 @@ def write_raw(path: Path, lines: list, newline="\n", trailer=""):
 
 def test_round_trip(data, tmp_path):
     path = tmp_path / "predictions-val.jsonl"
-    write_predictions(path, header(data), rows_for(data, "val"))
+    write_predictions(path, header(data), rows_for(data, "val"), data)
     pred = read_predictions(path, data, "val")
     assert pred.header["model_id"] == "m" and pred.header["kind"] == "header"
     assert set(pred.header) >= {"split", "dataset_manifest_sha256", "split_file_sha256", "git_commit", "git_dirty",
@@ -164,14 +164,14 @@ def test_existing_file_refused(data, tmp_path):
     path = tmp_path / "predictions-val.jsonl"
     path.write_bytes(b"theirs")
     with pytest.raises(PredictionsError, match="exists"):
-        write_predictions(path, header(data), rows_for(data, "val"))
+        write_predictions(path, header(data), rows_for(data, "val"), data)
     assert path.read_bytes() == b"theirs"
 
 
 def test_write_refuses_bad_rows_before_writing(data, tmp_path):
     path = tmp_path / "out" / "predictions-val.jsonl"
     with pytest.raises(PredictionsError, match="score"):
-        write_predictions(path, header(data), [{"index": 0, "score": float("nan")}])
+        write_predictions(path, header(data), [{"index": 0, "score": float("nan")}], data)
     assert not path.exists() and not path.parent.exists()
 
 
@@ -179,29 +179,55 @@ def test_test_split_requires_matching_val_freeze(data, tmp_path):
     out = tmp_path / "m"
     test_path = out / "predictions-test_id.jsonl"
     with pytest.raises(PredictionsError, match="predictions-val.jsonl"):
-        write_predictions(test_path, header(data, "test_id"), rows_for(data, "test_id"))
+        write_predictions(test_path, header(data, "test_id"), rows_for(data, "test_id"), data)
     assert not test_path.exists()
-    write_predictions(out / "predictions-val.jsonl", header(data, frozen={"C": 10.0}), rows_for(data, "val"))
+    write_predictions(out / "predictions-val.jsonl", header(data, frozen={"C": 10.0}), rows_for(data, "val"), data)
     with pytest.raises(PredictionsError, match="frozen"):
-        write_predictions(test_path, header(data, "test_id"), rows_for(data, "test_id"))
+        write_predictions(test_path, header(data, "test_id"), rows_for(data, "test_id"), data)
     assert not test_path.exists()
     other = tmp_path / "n"
-    write_predictions(other / "predictions-val.jsonl", header(data), rows_for(data, "val"))
-    write_predictions(other / "predictions-test_id.jsonl", header(data, "test_id"), rows_for(data, "test_id"))
+    write_predictions(other / "predictions-val.jsonl", header(data), rows_for(data, "val"), data)
+    write_predictions(other / "predictions-test_id.jsonl", header(data, "test_id"), rows_for(data, "test_id"), data)
     assert (other / "predictions-test_id.jsonl").exists()
 
 
 def test_freeze_preflight(data, tmp_path):
     with pytest.raises(PredictionsError, match="missing"):
-        freeze_preflight(tmp_path, FROZEN)
+        freeze_preflight(tmp_path, FROZEN, data, "m")
     (tmp_path / "predictions-val.jsonl").write_text("{not json\n")
     with pytest.raises(PredictionsError, match="header"):
-        freeze_preflight(tmp_path, FROZEN)
+        freeze_preflight(tmp_path, FROZEN, data, "m")
     (tmp_path / "predictions-val.jsonl").unlink()
-    write_predictions(tmp_path / "predictions-val.jsonl", header(data), rows_for(data, "val"))
+    write_predictions(tmp_path / "predictions-val.jsonl", header(data), rows_for(data, "val"), data)
     with pytest.raises(PredictionsError, match="frozen"):
-        freeze_preflight(tmp_path, {**FROZEN, "C": 0.01})
-    freeze_preflight(tmp_path, dict(FROZEN))
+        freeze_preflight(tmp_path, {**FROZEN, "C": 0.01}, data, "m")
+    freeze_preflight(tmp_path, dict(FROZEN), data, "m")
+
+
+@pytest.mark.parametrize("case", ["header_only", "other_dataset", "other_split_file", "missing_rows", "other_model"])
+def test_freeze_preflight_validates_the_whole_val_file(data, tmp_path, case):
+    """The preflight reads val as the harness will: complete coverage, same model, same inputs."""
+    h, rows = header(data), rows_for(data, "val")
+    if case == "header_only":
+        rows = []
+    elif case == "other_dataset":
+        h["dataset_manifest_sha256"] = "0" * 64
+    elif case == "other_split_file":
+        h["split_file_sha256"] = "0" * 64
+    elif case == "missing_rows":
+        rows = rows[1:]
+    elif case == "other_model":
+        h["model_id"] = "someone_else"
+    write_raw(tmp_path / "predictions-val.jsonl", [h, *rows])
+    match = {"header_only": "header only", "other_dataset": "fingerprint", "other_split_file": "split_file_sha256",
+             "missing_rows": "missing", "other_model": "model"}[case]
+    with pytest.raises(PredictionsError, match=match):
+        freeze_preflight(tmp_path, FROZEN, data, "m")
+    # the writer's second guard is the same check
+    test_path = tmp_path / "predictions-test_id.jsonl"
+    with pytest.raises(PredictionsError, match=match):
+        write_predictions(test_path, header(data, "test_id"), rows_for(data, "test_id"), data)
+    assert not test_path.exists()
 
 
 def test_two_writers_publish_no_clobber(tmp_path, monkeypatch):

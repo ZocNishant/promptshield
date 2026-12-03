@@ -186,6 +186,6 @@ def write_model():
                         row["seed"] = seed
                     rows.append(row)
             write_predictions(folder / predictions_name(split), make_header(model_id, split, data, {"frozen": frozen}),
-                              rows)
+                              rows, data)
         return folder
     return write
