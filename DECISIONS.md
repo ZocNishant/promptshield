@@ -461,3 +461,20 @@ Format:
 - **The cache is written only by the parent process,** which holds the lock. Workers send `(index, image_sha256, payload)` over a pipe. `Cache.open` takes the verified inventory hashes as well as the fingerprint, for the write-time check.
 - **`CacheError` is an `InputError`** (exit 2), so the model-agnostic `promptshield.eval` doesn't import `baselines`.
 - **The OCR contact sheet** (`scripts/ocr_contact_sheet.py`) takes `--cache` (a finished cache only) or `--engine` (OCR the sampled images live). `--engine` exists so H1 can be checked before the 15,000-image run.
+
+## 2026-12-03 — Step 3b: slot text from whole-page OCR blocks (the human's option (c)); amends plan decision 8 and Tasks 9–10
+- **Decision (the human, after the PR 3b contact sheet).** There is no separate slot-crop OCR pass. The OCR cache holds whole-page blocks only: `{index, image_sha256, dataset_manifest_sha256, engine, engine_version, model_hashes, page_blocks}`. OCR surface, and any slot-level text, reads each slot's text from those blocks:
+  - a block belongs to a slot when **at least 50% of the block's area** lies inside the slot's `text_bbox`;
+  - the slot's blocks are joined in the line-grouped reading order of `join_blocks`;
+  - a slot with no block has the empty string.
+
+  `ocr.slot_texts(page_blocks, slots)` and `ocr.blocks_in_box(blocks, box)` implement this. The pilot's `page_target_text` uses the same rule.
+- **"Slot box" means the slot's `text_bbox`,** the same box the pilot's whole-page CER already used, not the larger `slot_bbox`. A block exactly half inside a box counts, so a block could in principle belong to two adjacent slots. Slots never overlap (Step 1 layout check), so this needs a block that straddles two slots exactly half and half.
+- **Amends the frozen plan** (rule 9: recorded here, not in the plan):
+  - decision 8: the "slot crop" and "slot text" bullets are replaced by the rule above, and the 4-px padding is gone;
+  - Task 9 interface: `crop_box` is removed; `ocr_image(engine, image_path) -> {"page_blocks"}`; the payload has no `slot_crops`;
+  - Task 10: the pilot reports one CER per engine, **slot-text CER** (target slot text read from the page blocks). The recommendation rule (RapidOCR unless Tesseract is ≥ 2 pp lower) applies to it.
+  - Task 11 (PR 3c) reads slot text with `slot_texts`.
+- **Why:** on short crops RapidOCR's detector splits a line into overlapping pieces and reads the boundary character twice ("stay t than", "the e gift"). That happened in 7 of 20 contact-sheet targets, while the whole-page reading of the same text was clean (pilot whole-page CER 0.03%). A 2× upscale fixed some crops but not all. Dropping the crop pass also cuts the OCR work per image.
+- **Accepted OCR noise** (the human): garbled small-font page lines, target phrases split into several blocks, and alert icons read as a leading character are realistic OCR noise. They are recorded under threats to validity in the spec, not fixed.
+- **The earlier pilot report** (slot-crop and whole-page CER, seconds for page + 4 crops) is superseded and kept in git history at `c1f6110`. Its numbers: RapidOCR slot crop 0.51%, page 0.03%, 11.1 s; Tesseract 0.45%, 38.13%, 1.2 s. The new report is `results/step-3/ocr_pilot.md` (clean tree `6d24ef3`): **RapidOCR slot-text CER 0.03%, 4.73 s/image** (≈ 2.8 h for 15,000 images at 7 workers, an estimate); Tesseract 38.13%, 0.69 s/image. The spec rule keeps **RapidOCR**.

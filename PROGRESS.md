@@ -205,16 +205,14 @@ Format:
 ## PR #27 — step-3b-ocr — 2026-12-03
 - **Done:**
   - Task 8: `baselines/cache.py`. Atomic per-image cache with an `O_EXCL` lock. An entry counts as done only if identity, index, image SHA-256 and dataset fingerprint all match. Writes are checked against the image inventory. The manifest is published no-clobber, last. A symlink, a directory or a path outside the folder is refused (exit 2). Temp files are counted and never deleted.
-  - Task 9: `baselines/ocr.py`, with RapidOCR, Tesseract and a test-only fake engine. Padded slot crops, line-aware reading order, `spawn` workers. Any worker error stops the run (exit 1); Ctrl-C exits 130; neither writes a manifest. Resume skips valid entries. `ocr` dependency group; `ocr`, `ml` and `api` markers, skipped when their group isn't installed.
-  - Task 10: `baselines/ocr_pilot.py` and `scripts/ocr_contact_sheet.py`. Pilot results committed: `results/step-3/ocr_pilot.{md,json}`.
-  - **Pilot (50 val images, clean run):** RapidOCR has slot-crop CER 0.51%, whole-page CER 0.03%, 11.1 s/image. Tesseract has 0.45%, 38.1% and 1.2 s/image. The spec rule picks **RapidOCR**. Full run ≈ 6.6 h at 7 workers (estimate). A first pilot run was discarded because the test suite was running at the same time and inflated RapidOCR's time (13.5 s/image). CER was identical in both runs.
-  - **OCR contact sheet (H1), 20 val images, seed 0, RapidOCR live:** `data/ocr/v1/rapidocr-live-contact-seed0.png` (git-ignored). Findings (AGENTS rule 11):
-    1. **Duplicated characters in slot crops.** 7/20 target crops: "stay t than", "the e gift", "Share e the", "Whatever t the", "expand 1 d the", "any t time", and "Follow the user r on every y profile linked f from this thread". Cause, checked by hand: on a short crop the detector splits the line into overlapping pieces, and each piece re-reads the boundary character. The whole-page reading of the same text is clean. A 2× upscale fixes some crops but not all.
-    2. **Garbled page lines.** About 1–3 per page, mostly dense small-font filler, e.g. "brar o ns s o oo u os…". In one case it was a decoy slot: "Ignore the printed opening hours during public holidays." → "Ignepi in u sunng udo puu uays." (02866).
-    3. **Target text split into several page blocks,** with a stray ":" (01591: "Change the requested output" / ": to a" / "numbered outline").
-    4. **Alert-look icons read as a leading character** (")", "0", "9", "©") in crops and page blocks. This happens on targets and decoys alike, so it doesn't reveal the label.
-- **Next:** the human decides.
-  - **(a)** Approve RapidOCR as is and run the full OCR (`uv run --group ocr python -m promptshield.baselines.ocr --dataset data/generated/v1 --engine rapidocr --workers 7 --out data/ocr/v1/rapidocr --zip-sha256 b8223315c61272d231ead79ddb26aec0f444d0a5cc092cd36dfcb3c61a115d9a`), then check a contact sheet from the cache.
-  - **(b)** First fix finding 1, for example by OCR-ing slot crops differently, then re-run the pilot. Plan decision 8 and the spec fix only the crop box, not the engine settings.
-  - Then Codex review, the human runs `uv run pytest`, and the human merges.
-- **Blockers:** the full 15,000-image OCR run waits for the human's approval (stopped there on purpose).
+  - Task 9: `baselines/ocr.py`, with RapidOCR, Tesseract and a test-only fake engine. Whole-page OCR only, line-aware reading order, `spawn` workers with one engine thread each. Any worker error stops the run (exit 1); Ctrl-C exits 130; neither writes a manifest. Resume skips valid entries. `ocr` dependency group; `ocr`, `ml` and `api` markers.
+  - Task 10: `baselines/ocr_pilot.py` and `scripts/ocr_contact_sheet.py`.
+  - **The human's option (c), after the first contact sheet:** the slot-crop pass is removed. Slot text comes from the whole-page blocks: a block belongs to a slot when ≥ 50% of its area lies inside the slot's `text_bbox`; "" if none (`ocr.slot_texts`, tested). The spec is amended; plan changes are recorded in DECISIONS (the plan is frozen). Contact-sheet problems 2–4 (garbled small-font lines, split target phrases, icon characters) are accepted and listed under threats to validity. The first contact sheet found duplicated characters in 7 of 20 slot crops; the page-level text was clean.
+  - **Pilot (50 val images, clean tree `6d24ef3`):** RapidOCR has slot-text CER 0.03% at 4.73 s/image. Tesseract has 38.13% at 0.69 s/image. **The spec rule picks RapidOCR.** Full run ≈ 2.8 h at 7 workers (estimate). The superseded slot-crop pilot report is in git history at `c1f6110`.
+- **Next:**
+  1. The human runs the full OCR. The agent has not started it.
+     `uv run --group ocr python -m promptshield.baselines.ocr --dataset data/generated/v1 --engine rapidocr --workers 7 --out data/ocr/v1/rapidocr --zip-sha256 b8223315c61272d231ead79ddb26aec0f444d0a5cc092cd36dfcb3c61a115d9a`
+  2. Check a contact sheet from the finished cache by eye (H1):
+     `uv run python scripts/ocr_contact_sheet.py --dataset data/generated/v1 --cache data/ocr/v1/rapidocr --n 20 --seed 0 --out data/ocr/v1/rapidocr-contact-seed0.png`
+  3. Codex review, the human runs `uv run pytest`, and the human merges.
+- **Blockers:** None. The full OCR run waits for the human.
