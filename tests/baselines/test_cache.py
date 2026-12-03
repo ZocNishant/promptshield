@@ -75,6 +75,17 @@ def test_redo_truncated_wrong_version_wrong_index(opened):
     assert cache.is_done(0, hashes[0])
 
 
+def test_payload_validator_decides_done(fx, tmp_path):
+    fp, hashes = _state(fx)
+    valid = lambda entry: isinstance(entry.get("page_blocks"), list)
+    with Cache(tmp_path / "cache", IDENTITY, validate=valid).open(fp, hashes) as cache:
+        cache.write(1, hashes[1], PAYLOAD)
+        cache.write(2, hashes[2], {"page_blocks": []})
+        cache.write(3, hashes[3], {"something_else": 1})
+        assert cache.is_done(1, hashes[1]) and cache.is_done(2, hashes[2])
+        assert not cache.is_done(3, hashes[3])
+
+
 def test_redo_changed_image_sha(opened):
     cache, _, hashes = opened
     cache.write(4, hashes[4], PAYLOAD)

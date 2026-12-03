@@ -16,7 +16,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Self
 
@@ -38,9 +38,12 @@ def image_hashes_by_index(inventory: Mapping[str, str]) -> dict[int, str]:
 
 
 class Cache:
-    def __init__(self, folder: Path, identity: dict):
+    def __init__(self, folder: Path, identity: dict, validate: Callable[[dict], bool] | None = None):
+        """``validate(entry) -> bool`` is the caller's payload check (for OCR, ``valid_ocr_entry``):
+        an entry whose provenance matches but whose payload fails it is not done, and is redone."""
         self.folder = Path(folder)
         self.identity = dict(identity)
+        self._validate = validate
         self.fingerprint: str | None = None
         self._hashes: dict[int, str] = {}
         self._lock: contextlib.ExitStack | None = None
@@ -104,7 +107,8 @@ class Cache:
         return path
 
     def is_done(self, index: int, image_sha256: str) -> bool:
-        """True only if the entry fully parses and matches identity, index, image and dataset."""
+        """True only if the entry fully parses, matches identity, index, image and dataset, and its
+        payload passes the caller's validator."""
         self._require_open()
         path = self._entry_path(index)
         if not path.exists():
@@ -117,7 +121,9 @@ class Cache:
             return False
         expected = {**self.identity, "index": index, "image_sha256": image_sha256,
                     "dataset_manifest_sha256": self.fingerprint}
-        return all(key in entry and entry[key] == value for key, value in expected.items())
+        if not all(key in entry and entry[key] == value for key, value in expected.items()):
+            return False
+        return self._validate is None or bool(self._validate(entry))
 
     def write(self, index: int, image_sha256: str, payload: dict) -> None:
         """Atomically (re)write one entry, after the path and inventory checks."""

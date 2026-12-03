@@ -15,6 +15,8 @@ import signal
 from multiprocessing.connection import Connection, wait
 from pathlib import Path
 
+from promptshield.procs import start_deferring_sigint
+
 from .debug import draw_debug
 from .pair import GenerationError, PairPlan, generate_pair
 from .planning import DatasetPlan
@@ -122,7 +124,7 @@ def render_pairs(plan: DatasetPlan, out: Path, workers: int, run_fields: dict) -
                                       name=f"promptshield-worker-{i}", daemon=True)
             processes.append(process)  # in the cleanup list before it starts, so an interrupt can't miss it
             conns[receive] = i
-            process.start()
+            start_deferring_sigint(process)  # Ctrl-C during start waits until the pid is set
             send.close()  # the worker holds the only sending end, so its exit closes the pipe
 
         records, versions, finished = [], set(), set()

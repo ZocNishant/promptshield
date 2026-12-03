@@ -19,6 +19,7 @@ cache, image changed); 130 Ctrl-C.
 
 import hashlib
 import importlib.metadata
+import io
 import math
 import os
 import re
@@ -36,6 +37,7 @@ from PIL import Image, ImageStat
 from promptshield.eval import cli
 from promptshield.eval.dataset import INVENTORY_ROOT, SPLIT_FILE, load_eval_dataset, verify_inventory
 from promptshield.eval.predictions import REPO, harness_git_state
+from promptshield.procs import start_deferring_sigint
 
 from .cache import Cache, image_hashes_by_index
 
@@ -252,11 +254,40 @@ def slot_texts(page_blocks, slots) -> list[dict]:
             for slot in slots]
 
 
-def ocr_image(engine, image_path: Path) -> dict:
-    """Plain words: OCR the whole page; the cache entry's payload ``{"page_blocks": [...]}``."""
-    with Image.open(image_path) as im:
+def ocr_image(engine, source) -> dict:
+    """Plain words: OCR the whole page; the cache entry's payload ``{"page_blocks": [...]}``.
+    ``source`` is a path or a binary file object (``io.BytesIO``)."""
+    with Image.open(source) as im:
         image = im.convert("RGB")
     return {"page_blocks": [b.as_dict() for b in engine.read(image)]}
+
+
+def ocr_file(engine, path: Path) -> tuple[str, dict]:
+    """Plain words: read the image file once, then hash and OCR those same bytes, so the hash the
+    cache checks against the inventory is the hash of exactly the pixels that were read (Codex P3)."""
+    data = Path(path).read_bytes()
+    return hashlib.sha256(data).hexdigest(), ocr_image(engine, io.BytesIO(data))
+
+
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _valid_block(block) -> bool:
+    if not isinstance(block, dict) or not isinstance(block.get("text"), str):
+        return False
+    box, conf = block.get("bbox"), block.get("conf")
+    if not (isinstance(box, list) and len(box) == 4 and all(_is_int(v) for v in box) and box[2] >= 0 and box[3] >= 0):
+        return False
+    return isinstance(conf, int | float) and not isinstance(conf, bool) and math.isfinite(conf) and 0 <= conf <= 1
+
+
+def valid_ocr_entry(entry: dict) -> bool:
+    """Plain words: the OCR payload is usable: ``page_blocks`` is a list (empty is fine) and every
+    block has string text, an [x, y, w, h] box of integers with w, h >= 0, and a confidence in [0, 1].
+    The cache uses this to decide that an entry is done (Codex P2)."""
+    blocks = entry.get("page_blocks")
+    return isinstance(blocks, list) and all(_valid_block(b) for b in blocks)
 
 
 # -- the parallel run ------------------------------------------------------------------------------
@@ -275,8 +306,7 @@ def _worker(worker_id: int, engine_name: str, jobs: list, conn: Connection) -> N
             if fail is not None and int(fail) == index:
                 raise OcrError(f"forced test failure on index {index}")
             start = time.perf_counter()
-            sha = _sha256(Path(path))
-            payload = ocr_image(engine, Path(path))
+            sha, payload = ocr_file(engine, Path(path))
             conn.send(("entry", index, sha, payload, time.perf_counter() - start))
         conn.send(("done",))
     except Exception as exc:  # noqa: BLE001 — any failure stops the run
@@ -313,7 +343,7 @@ def run_workers(engine_name: str, identity: dict, jobs: list, workers: int, cach
                                       name=f"promptshield-ocr-{i}", daemon=True)
             processes.append(process)
             conns[receive] = i
-            process.start()
+            start_deferring_sigint(process)  # Ctrl-C during start waits until the pid is set
             send.close()
         finished = set()
         while conns:
@@ -393,7 +423,7 @@ def main(argv: list[str] | None = None) -> int:
         dataset = load_eval_dataset(args.dataset, split_file=args.split_file, repo=args.repo)
         hashes = image_hashes_by_index(verify_inventory(dataset.root, args.repo / INVENTORY_ROOT))
         started = time.perf_counter()
-        with Cache(args.out, identity).open(dataset.fingerprint, hashes) as cache:
+        with Cache(args.out, identity, validate=valid_ocr_entry).open(dataset.fingerprint, hashes) as cache:
             jobs = [(i.index, str(i.image_path)) for i in dataset.images
                     if not cache.is_done(i.index, hashes[i.index])]
             temps = cache.temp_count()

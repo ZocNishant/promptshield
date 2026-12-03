@@ -482,3 +482,12 @@ Format:
 ## 2026-12-03 — Step 3b: OCR `--workers` bound is 1–32, not the CPU count
 - **Decision (the human):** `--workers` accepts 1–32, the same bound as the generator. More workers than `os.cpu_count()` prints a warning, and the run goes ahead. Amends the spec's `--workers` edge-case row ("1 to the CPU count").
 - **Why:** CI runs on a 2-core runner, where the CPU-count bound rejected `--workers 3` in the tests that check output doesn't depend on N. A valid command must not depend on the machine it runs on.
+
+## 2026-12-03 — PR #27 Codex review fixes: deferred Ctrl-C at worker start, OCR payload validation, single image read
+- **Ctrl-C during `Process.start()`** (P2; also closes issue #21 for the generator). `promptshield.procs.start_deferring_sigint` holds a SIGINT that arrives during `start()` and raises KeyboardInterrupt once `start()` returns. By then the child has its pid, so cleanup terminates it. The generator and the OCR worker pools both use it. Outside the main thread it is a plain `start()`.
+- **Cache payload validator** (P2). `Cache(folder, identity, validate=None)`: an entry counts as done only if its provenance matches **and** `validate(entry)` is true. OCR passes `valid_ocr_entry`:
+  - `page_blocks` is a list; an empty list is valid;
+  - every block has string `text`, a `bbox` of 4 integers (not booleans) with w, h ≥ 0, and a finite `conf` in [0, 1].
+
+  An entry that fails is redone on resume, so a finished manifest can't cover an unreadable entry.
+- **One read per image** (P3). The OCR worker reads the PNG bytes once (`ocr.ocr_file`) and uses those bytes both for the SHA-256 checked against the inventory and for decoding. A file that changes between the two can no longer be cached under the old hash.

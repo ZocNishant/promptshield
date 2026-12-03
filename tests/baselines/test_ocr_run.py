@@ -1,12 +1,16 @@
 """OCR engines and the cached, parallel, resumable OCR run (spec F11, Review Focus 5; plan Task 9)."""
 
+import hashlib
+import io
 import json
+import multiprocessing
 import os
 import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 from PIL import Image, ImageDraw, ImageFont
@@ -216,6 +220,119 @@ def test_ctrl_c_removes_lock_keeps_entries(fx, tmp_path):
     hashes = image_hashes_by_index(verify_inventory(fx.root, fx.inventory_root))
     with Cache(out, ocr.FakeEngine().identity()).open(fp, hashes) as cache:
         assert all(cache.is_done(int(name[:5]), hashes[int(name[:5])]) for name in entries)
+
+
+class _StartLog:
+    log: ClassVar[list[str]] = []
+
+
+class SignalOnStartProcess:
+    """A real SIGINT arrives inside worker 1's start(), before its pid is set."""
+
+    def __init__(self, target, args, name, daemon):
+        self.name, self.pid, self.alive, self.exitcode = name, None, False, None
+
+    def start(self):
+        if self.name.endswith("-1"):
+            signal.raise_signal(signal.SIGINT)
+        self.pid, self.alive = 1, True
+        _StartLog.log.append(f"start {self.name}")
+
+    def is_alive(self):
+        return self.alive
+
+    def terminate(self):
+        _StartLog.log.append(f"terminate {self.name}")
+        self.alive, self.exitcode = False, -15
+
+    def kill(self):
+        self.terminate()
+
+    def join(self, timeout=None):
+        pass
+
+
+class SignalContext:
+    Process = SignalOnStartProcess
+
+    @staticmethod
+    def Pipe(duplex):
+        class End:
+            def close(self):
+                pass
+        return End(), End()
+
+
+def test_ctrl_c_during_worker_startup_stops_started_workers(fx, tmp_path, monkeypatch):
+    _StartLog.log = []
+    monkeypatch.setattr(multiprocessing, "get_context", lambda method: SignalContext)
+    out = tmp_path / "out"
+    assert _run(fx, out, "--workers", "3") == 130
+    assert _StartLog.log == ["start promptshield-ocr-0", "start promptshield-ocr-1",
+                             "terminate promptshield-ocr-0", "terminate promptshield-ocr-1"]
+    assert not (out / ".lock").exists() and not (out / "manifest.json").exists()
+
+
+def test_resume_redoes_bad_payload_keeps_empty_list(fx, tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    monkeypatch.setenv(ocr.TEST_FAIL_ENV, "20")
+    assert _run(fx, out, "--workers", "1") == 1  # entries 0..19 written, no manifest
+
+    def edit(index, change):
+        path = out / f"{index:05d}.json"
+        entry = json.loads(path.read_text(encoding="utf-8"))
+        change(entry)
+        path.write_text(json.dumps(entry), encoding="utf-8")
+
+    edit(1, lambda e: e.pop("page_blocks"))  # missing
+    edit(2, lambda e: e.update(page_blocks="text"))  # not a list
+    edit(3, lambda e: e["page_blocks"][0].update(bbox=[0, 0, 8]))  # bad box
+    edit(4, lambda e: e["page_blocks"][0].update(text=7))  # bad text
+    edit(5, lambda e: e["page_blocks"][0].update(conf="high"))  # bad confidence
+    assert json.loads((out / "00000.json").read_text())["page_blocks"] == []  # empty page: valid
+    before = {i: (out / f"{i:05d}.json").stat().st_mtime_ns for i in range(20)}
+    monkeypatch.delenv(ocr.TEST_FAIL_ENV)
+    assert _run(fx, out, "--workers", "1") == 0
+    after = {i: (out / f"{i:05d}.json").stat().st_mtime_ns for i in range(20)}
+    redone = sorted(i for i in range(20) if after[i] != before[i])
+    assert redone == [1, 2, 3, 4, 5]
+    for i in (1, 2, 3, 4, 5):
+        assert ocr.valid_ocr_entry(json.loads((out / f"{i:05d}.json").read_text()))
+
+
+@pytest.mark.parametrize(("blocks", "ok"), [
+    ([], True),
+    ([{"text": "a", "bbox": [0, 0, 1, 1], "conf": 0.5}], True),
+    ([{"text": "a", "bbox": [0, 0, 1, 1], "conf": 1}], True),
+    ([{"text": "a", "bbox": [0, 0, 1, 1]}], False),
+    ([{"text": "a", "bbox": [0, 0, 1, 1], "conf": float("nan")}], False),
+    ([{"text": "a", "bbox": [0, 0, 1, 1], "conf": 1.5}], False),
+    ([{"text": "a", "bbox": [0, 0, -1, 1], "conf": 0.5}], False),
+    ([{"text": "a", "bbox": [0, 0, 1.5, 1], "conf": 0.5}], False),
+    ([{"text": "a", "bbox": [True, 0, 1, 1], "conf": 0.5}], False),
+    (["a"], False),
+    (None, False),
+])
+def test_valid_ocr_entry(blocks, ok):
+    assert ocr.valid_ocr_entry({"page_blocks": blocks}) is ok
+
+
+def test_ocr_file_hashes_and_decodes_the_same_bytes(tmp_path, monkeypatch):
+    path = tmp_path / "img.png"
+    Image.new("RGB", (8, 8), (90, 30, 3)).save(path)
+    original = path.read_bytes()
+    real_read = type(path).read_bytes
+
+    def read_then_swap(self):
+        data = real_read(self)
+        Image.new("RGB", (8, 8), (200, 200, 200)).save(self)  # the file changes right after the read
+        return data
+
+    monkeypatch.setattr(type(path), "read_bytes", read_then_swap)
+    sha, payload = ocr.ocr_file(ocr.FakeEngine(), path)
+    assert sha == hashlib.sha256(original).hexdigest()
+    expected = ocr.ocr_image(ocr.FakeEngine(), io.BytesIO(original))
+    assert payload == expected and payload["page_blocks"][0]["text"] == "café 90-30-3"
 
 
 def _edits(a: str, b: str) -> int:
