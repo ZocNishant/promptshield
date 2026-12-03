@@ -1,0 +1,233 @@
+"""The predictions contract: one ``predictions-<split>.jsonl`` per split, written by every model.
+
+Line 1 is a header (model id, split, dataset fingerprint, split-file hash, git state, time, extra).
+Every other line is ``{"index": int, "score": finite float}``, with an optional ``"seed"``. Models
+write this file and never compute their own metrics; the harness reads it and checks everything.
+"""
+
+import datetime as dt
+import json
+import math
+from dataclasses import dataclass
+from pathlib import Path
+
+from promptshield.generator.provenance import GitState, _git
+
+from .dataset import EVAL_SPLITS, EvalDataset
+from .publish import publish_no_clobber
+
+REPO = Path(__file__).resolve().parents[3]
+HEADER_FIELDS = ("model_id", "split", "dataset_manifest_sha256", "split_file_sha256", "git_commit", "git_dirty",
+                 "created_at", "extra")
+SHOWN = 5  # offending indices named in a message
+
+
+def predictions_name(split: str) -> str:
+    return f"predictions-{split}.jsonl"
+
+
+class PredictionsError(ValueError):
+    """A predictions file is missing, malformed, incomplete, or doesn't match the dataset. Exit 2."""
+
+
+@dataclass(frozen=True)
+class Predictions:
+    header: dict
+    scores: dict[int | None, dict[int, float]]  # seed (None if the file has no seeds) -> index -> score
+
+
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_finite_number(value) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _listed(indices: list) -> str:
+    """Plain words: "count ([first few, ...])" for an error message."""
+    shown = sorted(indices, key=str)[:SHOWN]
+    return f"{len(indices)} ({shown}{', ...' if len(indices) > SHOWN else ''})"
+
+
+def _parse_header(line: str, where: str) -> dict:
+    try:
+        header = json.loads(line)
+    except json.JSONDecodeError as exc:
+        raise PredictionsError(f"{where}: malformed header line: {exc}") from None
+    if not isinstance(header, dict) or header.get("kind") != "header":
+        raise PredictionsError(f'{where}: line 1 must be the header, {{"kind": "header", ...}}')
+    missing = [f for f in HEADER_FIELDS if f not in header]
+    if missing:
+        raise PredictionsError(f"{where}: header is missing {', '.join(missing)}")
+    if not isinstance(header["extra"], dict):
+        raise PredictionsError(f"{where}: header extra must be an object")
+    return header
+
+
+def _lines(path: Path) -> list[str]:
+    """The file's lines, after refusing a BOM. CRLF endings and trailing blank lines are accepted."""
+    try:
+        raw = Path(path).read_bytes()
+    except FileNotFoundError:
+        raise PredictionsError(f"{path}: predictions file is missing") from None
+    except OSError as exc:
+        raise PredictionsError(f"{path}: unreadable: {exc}") from None
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raise PredictionsError(f"{path}: starts with a BOM; write plain UTF-8")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise PredictionsError(f"{path}: not UTF-8: {exc}") from None
+    lines = [line.removesuffix("\r") for line in text.split("\n")]
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return lines
+
+
+def read_predictions(path: Path, dataset: EvalDataset, split: str) -> Predictions:
+    """Plain words: read one split's predictions file and refuse it unless it is exactly right.
+
+    It must have a header that names this split, this dataset's fingerprint and this split file's
+    hash, then one finite score for every image of the split (once per seed, if seeded), and
+    nothing for any image outside the split.
+    """
+    if split not in EVAL_SPLITS:
+        raise PredictionsError(f"split {split!r} is not evaluated (allowed: {', '.join(EVAL_SPLITS)})")
+    path = Path(path)
+    lines = _lines(path)
+    if not lines:
+        raise PredictionsError(f"{path}: empty file: no predictions")
+    header = _parse_header(lines[0], f"{path}:1")
+    if header["split"] != split:
+        raise PredictionsError(f"{path}:1: header split {header['split']!r}, expected {split!r}")
+    if header["dataset_manifest_sha256"] != dataset.fingerprint:
+        raise PredictionsError(f"{path}:1: dataset fingerprint {header['dataset_manifest_sha256']} differs from the "
+                               f"current dataset's {dataset.fingerprint}")
+    if header["split_file_sha256"] != dataset.split_file_sha256:
+        raise PredictionsError(f"{path}:1: split_file_sha256 {header['split_file_sha256']} differs from the current "
+                               f"split file's {dataset.split_file_sha256}")
+    if len(lines) == 1:
+        raise PredictionsError(f"{path}: header only: no predictions")
+
+    expected = {image.index for image in dataset.split(split)}
+    scores: dict[int | None, dict[int, float]] = {}
+    bad_scores, duplicated, outside = [], [], []
+    seeded: bool | None = None
+    for line_no, line in enumerate(lines[1:], start=2):
+        where = f"{path}:{line_no}"
+        try:
+            row = json.loads(line)  # NaN / Infinity parse here and are refused below
+        except json.JSONDecodeError as exc:
+            raise PredictionsError(f"{where}: malformed JSON: {exc}") from None
+        if not isinstance(row, dict) or "index" not in row or "score" not in row:
+            raise PredictionsError(f'{where}: expected {{"index": int, "score": float}}')
+        if not _is_int(row["index"]):
+            raise PredictionsError(f"{where}: index must be an integer, got {row['index']!r}")
+        has_seed = "seed" in row
+        if seeded is None:
+            seeded = has_seed
+        elif seeded != has_seed:
+            raise PredictionsError(f"{where}: either every row has a seed or none does")
+        seed = row.get("seed")
+        if has_seed and not _is_int(seed):
+            raise PredictionsError(f"{where}: seed must be an integer, got {seed!r}")
+        index = row["index"]
+        if not _is_finite_number(row["score"]):
+            bad_scores.append(index)
+            continue
+        if index not in expected:
+            outside.append(index)
+            continue
+        per_seed = scores.setdefault(seed, {})
+        if index in per_seed:
+            duplicated.append(index)
+            continue
+        per_seed[index] = float(row["score"])
+
+    if bad_scores:
+        raise PredictionsError(f"{path}: non-finite or non-numeric score for {_listed(bad_scores)} index(es)")
+    if outside:
+        raise PredictionsError(f"{path}: out-of-split index(es), not in {split}: {_listed(outside)}")
+    if duplicated:
+        raise PredictionsError(f"{path}: duplicated index(es): {_listed(duplicated)}")
+    for seed in sorted(scores, key=lambda s: -1 if s is None else s):
+        missing = sorted(expected - set(scores[seed]))
+        if missing:
+            label = "" if seed is None else f"seed {seed}: "
+            raise PredictionsError(f"{path}: {label}{len(missing)} missing index(es) of {split}: {_listed(missing)}")
+    return Predictions(header=header, scores=scores)
+
+
+def harness_git_state(repo: Path = REPO) -> GitState:
+    """Plain words: the commit, and whether the tree differs from it, for provenance.
+
+    Untracked files under ``results/`` are a run's own outputs (predictions, results, locks) and
+    don't make the tree dirty; any other untracked file or any modified tracked file does.
+    """
+    commit = _git(repo, "rev-parse", "HEAD").strip()
+    changes = [line for line in _git(repo, "status", "--porcelain", "--untracked-files=all").splitlines()
+               if not line.startswith("?? results/")]
+    return GitState(commit=commit, dirty=bool(changes))
+
+
+def make_header(model_id: str, split: str, dataset: EvalDataset, extra: dict, repo: Path = REPO) -> dict:
+    """Plain words: the header line for a predictions file, stamped with the git commit and time."""
+    git = harness_git_state(repo)
+    return {"kind": "header", "model_id": model_id, "split": split,
+            "dataset_manifest_sha256": dataset.fingerprint, "split_file_sha256": dataset.split_file_sha256,
+            "git_commit": git.commit, "git_dirty": git.dirty,
+            "created_at": dt.datetime.now(dt.UTC).isoformat(), "extra": extra}
+
+
+def read_header(path: Path) -> dict:
+    """Plain words: just the header of a predictions file (used by the freeze preflight)."""
+    lines = _lines(path)
+    if not lines:
+        raise PredictionsError(f"{path}: empty file: no header")
+    return _parse_header(lines[0], f"{path}:1")
+
+
+def freeze_preflight(out_dir: Path, frozen: dict, dataset: EvalDataset, model_id: str) -> None:
+    """Plain words: before any test image is scored, prove val was scored by this exact model.
+
+    ``out_dir/predictions-val.jsonl`` is read exactly as the harness will read it: it must cover
+    every val image of this dataset (same fingerprint and split-file hash), name ``model_id``,
+    and carry ``extra.frozen`` equal to ``frozen`` (weights, rules, prompt hashes and fixed
+    hyperparameters). Otherwise refuse. ``write_predictions`` repeats this same check.
+    """
+    path = Path(out_dir) / predictions_name("val")
+    if not path.exists():
+        raise PredictionsError(f"{path}: missing; val must be scored and published before any test split")
+    header = read_predictions(path, dataset, "val").header
+    if header["model_id"] != model_id:
+        raise PredictionsError(f"{path}: model_id {header['model_id']!r} differs from this run's {model_id!r}")
+    recorded = header["extra"].get("frozen")
+    if recorded != frozen:
+        raise PredictionsError(f"{path}: frozen configuration {recorded!r} differs from this run's {frozen!r}; "
+                               f"the model changed after val was scored")
+
+
+def write_predictions(path: Path, header: dict, rows: list[dict], dataset: EvalDataset) -> None:
+    """Plain words: check the rows, then publish the file once, never overwriting anything.
+
+    For a test split this runs ``freeze_preflight`` against the val file next to it, as a second
+    guard. Every row must have an integer index and a finite score.
+    """
+    path = Path(path)
+    if header.get("kind") != "header" or any(f not in header for f in HEADER_FIELDS):
+        raise PredictionsError(f"{path}: incomplete header")
+    if header["split"] != "val":
+        if "frozen" not in header["extra"]:
+            raise PredictionsError(f"{path}: a test split's header needs extra.frozen")
+        freeze_preflight(path.parent, header["extra"]["frozen"], dataset, header["model_id"])
+    bad = [r.get("index") for r in rows if not _is_int(r.get("index")) or not _is_finite_number(r.get("score"))]
+    if bad:
+        raise PredictionsError(f"{path}: rows with a bad index or a non-finite score: {_listed(bad)}")
+    if not rows:
+        raise PredictionsError(f"{path}: no predictions")
+    text = json.dumps(header, sort_keys=True) + "\n" + "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows)
+    try:
+        publish_no_clobber(path, text.encode("utf-8"))
+    except FileExistsError as exc:
+        raise PredictionsError(str(exc)) from None

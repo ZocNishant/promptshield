@@ -29,7 +29,8 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["slow: launches headless Chromium"]
+addopts = "--import-mode=importlib"
+markers = ["slow: launches headless Chromium or reads the real v1 dataset"]
 
 [tool.ruff]
 line-length = 120
