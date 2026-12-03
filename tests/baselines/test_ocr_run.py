@@ -106,10 +106,18 @@ def test_workers_1_vs_3_identical_entries_and_manifest_except_args(fx, tmp_path)
     assert not (tmp_path / "w1" / ".lock").exists()
 
 
-@pytest.mark.parametrize("n", ["0", "-1", str((os.cpu_count() or 1) + 1)])
+@pytest.mark.parametrize("n", ["0", "-1", "33", "three"])
 def test_workers_bounds_exit2(fx, tmp_path, n):
     assert _run(fx, tmp_path / "out", "--workers", n) == 2
     assert not (tmp_path / "out").exists()
+
+
+def test_workers_above_cpu_count_warns_but_runs(fx, tmp_path, monkeypatch, capsys):
+    # A 2-core CI runner must still accept --workers 3: the bound is 1-32, as in the generator.
+    monkeypatch.setattr(os, "cpu_count", lambda: 2)
+    assert _run(fx, tmp_path / "out", "--workers", "3") == 0
+    assert "warning" in capsys.readouterr().err.lower()
+    assert _manifest(tmp_path / "out")["args"]["workers"] == 3
 
 
 def test_fake_engine_refused_outside_test_mode(fx, tmp_path, monkeypatch):

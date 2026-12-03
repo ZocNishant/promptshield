@@ -44,6 +44,7 @@ TEST_ENV = "PROMPTSHIELD_TEST"  # must be "1" for --engine fake and the failure/
 TEST_FAIL_ENV = "PROMPTSHIELD_TEST_OCR_FAIL_INDEX"  # the worker raises on this index (tests only)
 TEST_DELAY_ENV = "PROMPTSHIELD_TEST_OCR_DELAY"  # seconds slept per image (tests only)
 STOP_TIMEOUT_S = 15
+MIN_WORKERS, MAX_WORKERS = 1, 32  # as the generator (generator/run.py)
 
 
 class OcrError(RuntimeError):
@@ -351,14 +352,23 @@ def run_workers(engine_name: str, identity: dict, jobs: list, workers: int, cach
 
 
 def _workers_arg(text: str) -> int:
-    cpus = os.cpu_count() or 1
+    """Plain words: ``--workers`` is a whole number from 1 to 32, as in the generator. It never
+    depends on this machine's CPU count, so the same command works on a 2-core CI runner."""
     try:
         n = int(text)
     except ValueError:
-        raise cli.InputError(f"--workers must be an integer from 1 to {cpus}, got {text!r}") from None
-    if not 1 <= n <= cpus:
-        raise cli.InputError(f"--workers must be from 1 to the CPU count ({cpus}), got {n}")
+        raise cli.InputError(f"--workers must be an integer from {MIN_WORKERS} to {MAX_WORKERS}, "
+                             f"got {text!r}") from None
+    if not MIN_WORKERS <= n <= MAX_WORKERS:
+        raise cli.InputError(f"--workers must be from {MIN_WORKERS} to {MAX_WORKERS}, got {n}")
     return n
+
+
+def _warn_if_oversubscribed(workers: int) -> None:
+    cpus = os.cpu_count() or 1
+    if workers > cpus:
+        print(f"warning: --workers {workers} is more than this machine's {cpus} CPUs; running anyway, "
+              f"each image's result is the same for any --workers", file=sys.stderr)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -376,6 +386,7 @@ def main(argv: list[str] | None = None) -> int:
             raise cli.InputError("--zip-sha256 must be 64 lower-case hex characters")
         if args.out.exists() and not args.out.is_dir():
             raise cli.InputError(f"--out {args.out} is a file, not a folder")
+        _warn_if_oversubscribed(args.workers)
         engine = make_engine(args.engine)  # also refuses --engine fake outside tests
         identity = engine.identity()
         del engine
