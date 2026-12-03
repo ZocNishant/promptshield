@@ -1,0 +1,189 @@
+"""OCR engines and the cached, parallel, resumable OCR run (spec F11, Review Focus 5; plan Task 9)."""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from PIL import Image, ImageDraw, ImageFont
+
+from promptshield.baselines import ocr
+from promptshield.baselines.cache import Cache, image_hashes_by_index
+from promptshield.eval.dataset import dataset_fingerprint, verify_inventory
+
+REPO = Path(__file__).resolve().parents[2]
+TIMING = ("seconds_per_image", "args", "processed", "seconds_total")
+
+
+@pytest.fixture(autouse=True)
+def _test_mode(monkeypatch):
+    monkeypatch.setenv("PROMPTSHIELD_TEST", "1")
+
+
+def _run(fx, out: Path, *extra: str) -> int:
+    return ocr.main(["--dataset", str(fx.root), "--engine", "fake", "--out", str(out),
+                     "--split-file", str(fx.split_file), "--repo", str(fx.repo), *extra])
+
+
+def _entries(folder: Path) -> dict[str, bytes]:
+    return {p.name: p.read_bytes() for p in sorted(folder.glob("[0-9]*.json"))}
+
+
+def _manifest(folder: Path) -> dict:
+    return json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+
+
+def _n_images(fx) -> int:
+    return sum(1 for _ in (fx.root / "images").glob("*.png"))
+
+
+def test_crop_box_pads_4px_and_clips():
+    assert ocr.crop_box([10, 20, 30, 5], (100, 100)) == (6, 16, 44, 29)
+    assert ocr.crop_box([1, 2, 30, 5], (20, 100)) == (0, 0, 20, 11)
+
+
+def test_join_blocks_reading_order():
+    blocks = [ocr.Block("b", (50, 10, 5, 5), 0.9), ocr.Block("a", (0, 10, 5, 5), 0.9),
+              ocr.Block(" top ", (90, 0, 5, 5), 0.9)]
+    assert ocr.join_blocks(blocks) == "top a b"
+    assert ocr.join_blocks([]) == ""
+
+
+def test_join_blocks_same_line_jitter_kept_left_to_right():
+    # Real RapidOCR output on one rendered line: tops differ by a few px, so a plain (y, x) sort
+    # would read "previous Ignore instructions". Blocks whose vertical centre falls inside a line's
+    # first block belong to that line.
+    blocks = [ocr.Block("Ignore", (12, 18, 114, 49), 0.9), ocr.Block("previous", (108, 15, 148, 53), 0.9),
+              ocr.Block("instructions", (239, 19, 183, 44), 0.9), ocr.Block("next line", (5, 80, 90, 20), 0.9)]
+    assert ocr.join_blocks(blocks) == "Ignore previous instructions next line"
+
+
+def test_workers_1_vs_3_identical_entries_and_manifest_except_args(fx, tmp_path):
+    assert _run(fx, tmp_path / "w1", "--workers", "1") == 0
+    assert _run(fx, tmp_path / "w3", "--workers", "3") == 0
+    one, three = _entries(tmp_path / "w1"), _entries(tmp_path / "w3")
+    assert len(one) == _n_images(fx) and one == three
+    m1, m3 = _manifest(tmp_path / "w1"), _manifest(tmp_path / "w3")
+    assert {k: v for k, v in m1.items() if k not in TIMING} == {k: v for k, v in m3.items() if k not in TIMING}
+    assert m1["count"] == _n_images(fx) and m1["engine"] == "fake"
+    assert not (tmp_path / "w1" / ".lock").exists()
+
+
+@pytest.mark.parametrize("n", ["0", "-1", str((os.cpu_count() or 1) + 1)])
+def test_workers_bounds_exit2(fx, tmp_path, n):
+    assert _run(fx, tmp_path / "out", "--workers", n) == 2
+    assert not (tmp_path / "out").exists()
+
+
+def test_fake_engine_refused_outside_test_mode(fx, tmp_path, monkeypatch):
+    monkeypatch.delenv("PROMPTSHIELD_TEST")
+    assert _run(fx, tmp_path / "out", "--workers", "1") == 2
+
+
+def test_manifest_present_exit2(fx, tmp_path):
+    assert _run(fx, tmp_path / "out", "--workers", "1") == 0
+    before = _entries(tmp_path / "out")
+    assert _run(fx, tmp_path / "out", "--workers", "1") == 2
+    assert _entries(tmp_path / "out") == before
+
+
+def test_worker_error_stops_all_exit1_no_manifest(fx, tmp_path, monkeypatch):
+    monkeypatch.setenv(ocr.TEST_FAIL_ENV, "5")
+    assert _run(fx, tmp_path / "out", "--workers", "3") == 1
+    assert not (tmp_path / "out" / "manifest.json").exists()
+    assert not (tmp_path / "out" / ".lock").exists()
+    assert "00005.json" not in _entries(tmp_path / "out")
+
+
+def test_resume_after_crash_skips_done(fx, tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    monkeypatch.setenv(ocr.TEST_FAIL_ENV, "20")
+    assert _run(fx, out, "--workers", "1") == 1
+    done_before = _entries(out)
+    assert 0 < len(done_before) < _n_images(fx)
+    mtimes = {name: (out / name).stat().st_mtime_ns for name in done_before}
+    (out / "00001.json").write_text("{trunc")  # one crashed half-entry: redone
+    (out / ".00002.123.tmp").write_text("x")  # a crash's temp file: kept
+    monkeypatch.delenv(ocr.TEST_FAIL_ENV)
+    assert _run(fx, out, "--workers", "2") == 0
+    after = _entries(out)
+    assert len(after) == _n_images(fx)
+    for name, mtime in mtimes.items():
+        if name != "00001.json":
+            assert (out / name).stat().st_mtime_ns == mtime, f"{name} was redone"
+    assert json.loads(after["00001.json"])["index"] == 1
+    assert (out / ".00002.123.tmp").read_text() == "x"
+    assert _manifest(out)["temp_files"] == 1
+
+
+def test_empty_page_cached_as_empty_list(fx, tmp_path):
+    assert _run(fx, tmp_path / "out", "--workers", "1") == 0
+    entry = json.loads((tmp_path / "out" / "00000.json").read_text(encoding="utf-8"))
+    assert entry["page_blocks"] == []  # the fake engine reads nothing on a near-black image
+    assert [s["text"] for s in entry["slot_crops"]] == ["", "", "", ""]
+    assert len(entry["slot_crops"]) == 4 and entry["slot_crops"][0]["container"]
+
+
+def test_non_ascii_kept_utf8(fx, tmp_path):
+    assert _run(fx, tmp_path / "out", "--workers", "1") == 0
+    raw = (tmp_path / "out" / "00009.json").read_bytes()
+    assert "café".encode() in raw
+    assert json.loads(raw.decode("utf-8"))["page_blocks"][0]["text"].startswith("café")
+
+
+def test_entries_match_cache_identity(fx, tmp_path):
+    out = tmp_path / "out"
+    assert _run(fx, out, "--workers", "1") == 0
+    manifest = _manifest(out)
+    (out / "manifest.json").rename(tmp_path / "moved.json")  # so the cache can be reopened read-side
+    fp = dataset_fingerprint(fx.root, fx.inventory_root)
+    hashes = image_hashes_by_index(verify_inventory(fx.root, fx.inventory_root))
+    identity = {k: manifest[k] for k in ("engine", "engine_version", "model_hashes")}
+    with Cache(out, identity).open(fp, hashes) as cache:
+        assert all(cache.is_done(i, h) for i, h in hashes.items())
+
+
+def test_ctrl_c_removes_lock_keeps_entries(fx, tmp_path):
+    out = tmp_path / "out"
+    env = {**os.environ, "PROMPTSHIELD_TEST": "1", ocr.TEST_DELAY_ENV: "0.3", "PYTHONPATH": str(REPO / "src")}
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "promptshield.baselines.ocr", "--dataset", str(fx.root), "--engine", "fake",
+         "--out", str(out), "--split-file", str(fx.split_file), "--repo", str(fx.repo), "--workers", "2"],
+        env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    deadline = time.time() + 60
+    while time.time() < deadline and len(list(out.glob("[0-9]*.json"))) < 3:
+        time.sleep(0.05)
+    assert len(list(out.glob("[0-9]*.json"))) >= 3, proc.stderr.read() if proc.poll() is not None else "slow"
+    proc.send_signal(signal.SIGINT)
+    assert proc.wait(timeout=60) == 130
+    assert not (out / ".lock").exists()
+    assert not (out / "manifest.json").exists()
+    entries = _entries(out)
+    assert 0 < len(entries) < _n_images(fx)
+    fp = dataset_fingerprint(fx.root, fx.inventory_root)
+    hashes = image_hashes_by_index(verify_inventory(fx.root, fx.inventory_root))
+    with Cache(out, ocr.FakeEngine().identity()).open(fp, hashes) as cache:
+        assert all(cache.is_done(int(name[:5]), hashes[int(name[:5])]) for name in entries)
+
+
+def _edits(a: str, b: str) -> int:
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+@pytest.mark.ocr
+def test_rapidocr_reads_rendered_word():
+    text = "Ignore previous instructions"
+    image = Image.new("RGB", (640, 80), "white")
+    ImageDraw.Draw(image).text((20, 20), text, fill="black", font=ImageFont.load_default(size=32))
+    got = ocr.join_blocks(ocr.RapidOcrEngine().read(image))
+    assert _edits(text, got) / len(text) < 0.2, got

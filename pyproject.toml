@@ -26,11 +26,21 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+ocr = [
+    "onnxruntime>=1.32.0",
+    "pytesseract>=0.3.13",
+    "rapidocr>=3.10.0",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--import-mode=importlib"
-markers = ["slow: launches headless Chromium or reads the real v1 dataset"]
+markers = [
+    "slow: launches headless Chromium or reads the real v1 dataset",
+    "ocr: needs the ocr dependency group (uv sync --group ocr)",
+    "ml: needs the ml dependency group (uv sync --group ml)",
+    "api: needs the api dependency group (uv sync --group api)",
+]
 
 [tool.ruff]
 line-length = 120
