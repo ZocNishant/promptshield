@@ -443,3 +443,21 @@ Format:
 - **Freeze preflight reads val in full.** `freeze_preflight(out, frozen, dataset, model_id)` reads `predictions-val.jsonl` with `read_predictions`, exactly as `evaluate` will. Val must cover every val image, carry this dataset's fingerprint and split-file hash, name the same model id, and carry the identical `extra.frozen`. `write_predictions` now takes the dataset and calls this same function as its second guard for test splits. A header-only val file, or one from another dataset, is refused before any test image is scored. The runner's resume check (`_val_matches`) still compares only `frozen`, and the full preflight follows it.
 - **Loader pair checks.** Every pair the split file freezes must be in the dataset, as one clean and one injected image. The two twins must agree on `pair_id`, `split`, `family`, both phrase ids and both cluster ids. Each image's attack and benign phrase ids must belong to the pair's split in the split file. The real v1 dataset passes all of these checks.
 - **Seed mean.** `_mean` uses `math.fsum`. If the sum would overflow, it first scales every value down by an exact power of two. Two scores of 1e308 average to 1e308. The mean is fsum then divide, so it is rounded twice and is not guaranteed to be correctly rounded; overflow safety was the requirement.
+
+## 2026-12-03 — Step 3b: shared cache, OCR engines, OCR pilot result (engine choice pending the human)
+- **Pilot result** (`results/step-3/ocr_pilot.md`, 50 val images, `Random("promptshield-ocr-pilot:0")`, clean tree `731d47b`, nothing else running):
+
+  | Engine | Slot-crop CER | Whole-page CER | s / image (page + 4 crops, 1 thread) |
+  |---|---:|---:|---:|
+  | RapidOCR 3.10.0 (onnxruntime 1.32.0, PP-OCRv6 small det/rec) | 0.51% | 0.03% | 11.11 |
+  | Tesseract 5.5.5 | 0.45% | 38.13% | 1.17 |
+
+  - **By the spec rule, RapidOCR.** Tesseract is only 0.06 pp lower on slot crops (≥ 2 pp is needed). Its whole-page CER is 38% (on 16 of 50 pages no block lies ≥ 50% inside the target box), and rows 3–5 read whole-page blocks.
+  - **Projected full run:** 15,000 × 11.1 s / 7 workers ≈ 6.6 h. This is an estimate: the M3 has 4 performance and 4 efficiency cores, so 7 parallel workers may run slower per image than the single-process pilot.
+  - **The human approves the engine and the full run** after reading the contact-sheet findings in PROGRESS (PR 3b).
+- **One engine thread per worker** (`intra_op = inter_op = 1` for onnxruntime, `OMP_THREAD_LIMIT=1` for Tesseract), so a cache entry never depends on `--workers`. Parallelism comes only from worker processes.
+- **Reading order (amends plan decision 8).** `join_blocks` first groups blocks into lines (a block whose vertical centre lies inside the y range of a line's first block joins that line), then reads lines top to bottom and blocks left to right. **Why:** RapidOCR splits one rendered line into pieces whose tops differ by 1–4 px, and the plain (y, x) sort read "Ignore previous instructions" as "previous Ignore instructions" (CER 0.5 in the engine test).
+- **Slot `conf`** = mean of the crop's block confidences, 0.0 for an empty crop. A crop that falls off the image is empty without calling the engine.
+- **The cache is written only by the parent process,** which holds the lock. Workers send `(index, image_sha256, payload)` over a pipe. `Cache.open` takes the verified inventory hashes as well as the fingerprint, for the write-time check.
+- **`CacheError` is an `InputError`** (exit 2), so the model-agnostic `promptshield.eval` doesn't import `baselines`.
+- **The OCR contact sheet** (`scripts/ocr_contact_sheet.py`) takes `--cache` (a finished cache only) or `--engine` (OCR the sampled images live). `--engine` exists so H1 can be checked before the 15,000-image run.
