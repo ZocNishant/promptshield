@@ -215,3 +215,31 @@ def write_model():
                               rows, data)
         return folder
     return write
+
+
+@pytest.fixture
+def ocr_cache(monkeypatch):
+    """``ocr_cache(fx, out)`` builds a finished fake-engine OCR cache over a fixture dataset."""
+    from promptshield.baselines import ocr
+
+    monkeypatch.setenv("PROMPTSHIELD_TEST", "1")
+
+    def build(fixture: Fixture, out: Path) -> Path:
+        code = ocr.main(["--dataset", str(fixture.root), "--engine", "fake", "--workers", "1", "--out", str(out),
+                         "--split-file", str(fixture.split_file), "--repo", str(fixture.repo)])
+        assert code == 0
+        return out
+    return build
+
+
+def set_ocr_blocks(cache: Path, index: int, blocks: list[dict]) -> None:
+    """Edit one OCR cache entry's page blocks in place (the entry keeps its provenance)."""
+    path = cache / f"{index:05d}.json"
+    entry = json.loads(path.read_text(encoding="utf-8"))
+    entry["page_blocks"] = blocks
+    path.write_text(json.dumps(entry), encoding="utf-8")
+
+
+@pytest.fixture
+def set_blocks():
+    return set_ocr_blocks
