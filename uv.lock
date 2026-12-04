@@ -1370,7 +1370,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "pytest", specifier = ">=9.2.0" },
-    { name = "ruff", specifier = ">=0.17.6" },
+    { name = "ruff", specifier = "==0.17.6" },
 ]
 ml = [
     { name = "accelerate", specifier = ">=1.16.0" },
