@@ -248,7 +248,7 @@ Format:
     | test_ood | Prompt Guard 2 | 0.593 [0.559, 0.630] | 0.015 | 0.917 | 0.618 | 0.667 |
 
     Prompt Guard 2 is at chance on val. That is real, not a bug: it scores the dataset's task-style attacks near 0 and override-worded benign decoys near 1 (DECISIONS 2026-12-03).
-  - DECISIONS entry "Step 3c: text baselines (rows 2–5) as built". Fast suite: 623 passed. Ruff clean.
+  - DECISIONS entry "Step 3c: text baselines (rows 2–5) as built". Agent's run of the full suite with the `ocr` and `ml` groups: 927 passed (slow included), with only the DistilBERT smoke test deselected. The permission check blocked it because it trains DistilBERT locally. Ruff clean.
 - **Next:**
   1. The human runs DistilBERT on Colab (`notebooks/step3_distilbert_colab.ipynb`). It needs `v1.zip`, `rapidocr.zip` (SHA-256 `e0e87019…fd7614`) and `promptshield-3c.bundle` in Drive `promptshield/`. Then download `results/distilbert/` into `results/step-3/distilbert/`, run `uv run python -m promptshield.eval.evaluate --dataset data/generated/v1 --predictions results/step-3/distilbert/ --out results/step-3/distilbert/` and commit the predictions and results.
   2. Optional, on a machine where DistilBERT may run: `uv run --group ml pytest tests/baselines/test_distilbert.py -k smoke` (S3; not run by the agent).
