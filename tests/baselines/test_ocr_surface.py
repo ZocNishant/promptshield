@@ -84,6 +84,7 @@ def test_end_to_end_fake_ocr(fx, data, tmp_path, ocr_cache):
         assert header["model_id"] == "ocr_surface"
         assert header["extra"]["ocr_manifest_sha256"] == manifest_sha
         assert header["extra"]["frozen"]["ocr_manifest_sha256"] == manifest_sha
+        assert header["extra"]["frozen"]["ocr_entries_sha256"] == load_ocr(cache, data, fx.inventory_root).entries_sha256
         assert {"C", "coef_sha256", "verbs_sha256"} <= set(header["extra"]["frozen"])
         assert len(lines) - 1 == len(data.split(split))
     assert evaluate.main(["--dataset", str(fx.root), "--predictions", str(out), "--out", str(out),

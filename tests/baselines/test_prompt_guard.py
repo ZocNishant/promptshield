@@ -192,7 +192,7 @@ def test_end_to_end_fake_model(fx, data, tmp_path, ocr_cache, fake_load):
         frozen = header["extra"]["frozen"]
         assert frozen["revision"] == json.loads((REPO / pg.MODELS_FILE).read_text())[pg.HF_ID]["revision"]
         assert frozen["weights_sha256"] == "f" * 64 and frozen["malicious_index"] == 1
-        assert {"sanity_sha256", "ocr_manifest_sha256", "window"} <= set(frozen)
+        assert {"sanity_sha256", "ocr_manifest_sha256", "ocr_entries_sha256", "window"} <= set(frozen)
         assert len(lines) - 1 == len(data.split(split))
     assert fake_load == [(pg.HF_ID, frozen["revision"], "cpu")]
 

@@ -243,7 +243,8 @@ def main(argv: list[str] | None = None) -> int:
               f"benign {[round(x, 4) for x in sanity['benign']]}", file=sys.stderr)
         frozen = {"hf_id": HF_ID, "revision": pinned["revision"], "weights_sha256": weights_sha,
                   "malicious_index": index, "window": WINDOW, "sanity_sha256": hashlib.sha256(sanity_raw).hexdigest(),
-                  "ocr_manifest_sha256": view.manifest_sha256}
+                  "ocr_manifest_sha256": view.manifest_sha256,
+                  "ocr_entries_sha256": view.entries_sha256}
         extra = {"input": "whole-page OCR blocks", "ocr_manifest_sha256": view.manifest_sha256,
                  "ocr_engine": view.manifest.get("engine_version"), "device": args.device,
                  "batch_size": args.batch_size, "versions": _versions(), "sanity_probs": sanity,

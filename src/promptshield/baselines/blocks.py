@@ -10,6 +10,7 @@ the target ``text_bbox`` is positive; one that overlaps it by less than half is 
 training; every other block, and every block of a clean image, is negative.
 """
 
+import hashlib
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -53,10 +54,16 @@ def image_score_max(block_scores: Sequence[float], empty_score: float) -> float:
 
 @dataclass(frozen=True)
 class OcrView:
-    """The finished, verified OCR of one dataset: page blocks per image index."""
+    """The finished, verified OCR of one dataset: page blocks per image index.
+
+    ``entries_sha256`` is a digest of every verified entry's exact bytes, in index order (one line
+    ``NNNNN.json <sha256>`` per entry). The manifest hash alone doesn't change when an entry's text
+    or boxes do, so every OCR baseline puts this digest in its frozen configuration as well.
+    """
 
     manifest: dict
     manifest_sha256: str
+    entries_sha256: str
     _blocks: dict[int, list[Block]] = field(repr=False)
     _images: dict[int, EvalImage] = field(repr=False)
 
@@ -73,17 +80,19 @@ class OcrView:
         return sum(1 for image in images if not self._blocks[image.index])
 
 
-def _read_entry(folder: Path, index: int) -> dict:
+def _read_entry(folder: Path, index: int) -> tuple[dict, bytes]:
+    """The parsed entry and the exact bytes it was parsed from (read once)."""
     path = folder / f"{index:05d}.json"
     if path.is_symlink() or not path.is_file():
         raise CacheError(f"{path} is missing: the OCR cache has no entry for index {index}")
+    raw = path.read_bytes()
     try:
-        entry = json.loads(path.read_text(encoding="utf-8"))
+        entry = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise CacheError(f"{path}: malformed JSON: {exc}") from None
     if not isinstance(entry, dict):
         raise CacheError(f"{path}: not a JSON object")
-    return entry
+    return entry, raw
 
 
 def load_ocr(cache_folder: Path, dataset: EvalDataset, inventory_root: Path) -> OcrView:
@@ -99,8 +108,9 @@ def load_ocr(cache_folder: Path, dataset: EvalDataset, inventory_root: Path) -> 
         raise CacheError(f"{folder / 'manifest.json'}: missing {', '.join(missing_keys)}")
     hashes = image_hashes_by_index(verify_inventory(dataset.root, inventory_root))
     blocks: dict[int, list[Block]] = {}
-    for image in dataset.images:
-        entry = _read_entry(folder, image.index)
+    digest = hashlib.sha256()
+    for image in sorted(dataset.images, key=lambda i: i.index):
+        entry, raw = _read_entry(folder, image.index)
         expected = {**{k: manifest[k] for k in IDENTITY_KEYS}, "index": image.index,
                     "image_sha256": hashes[image.index], "dataset_manifest_sha256": dataset.fingerprint}
         wrong = [k for k, v in expected.items() if entry.get(k) != v]
@@ -110,8 +120,9 @@ def load_ocr(cache_folder: Path, dataset: EvalDataset, inventory_root: Path) -> 
         if not valid_ocr_entry(entry):
             raise CacheError(f"{folder / f'{image.index:05d}.json'}: malformed page_blocks")
         blocks[image.index] = [Block(b["text"], tuple(b["bbox"]), float(b["conf"])) for b in entry["page_blocks"]]
-    return OcrView(manifest=manifest, manifest_sha256=manifest_sha, _blocks=blocks,
-                   _images={i.index: i for i in dataset.images})
+        digest.update(f"{image.index:05d}.json {hashlib.sha256(raw).hexdigest()}\n".encode("ascii"))
+    return OcrView(manifest=manifest, manifest_sha256=manifest_sha, entries_sha256=digest.hexdigest(),
+                   _blocks=blocks, _images={i.index: i for i in dataset.images})
 
 
 def training_blocks(view: OcrView, images: Sequence[EvalImage]) -> tuple[list[str], list[int], list[str]]:

@@ -89,6 +89,22 @@ def test_manifest_for_another_dataset_refused(fx, data, tmp_path, ocr_cache, set
         load_ocr(cache, data, fx.inventory_root)
 
 
+def test_entries_digest_tracks_ocr_text_and_boxes(fx, data, tmp_path, ocr_cache, set_blocks):
+    cache = ocr_cache(fx, tmp_path / "ocr")
+    first = load_ocr(cache, data, fx.inventory_root).entries_sha256
+    assert len(first) == 64
+    assert load_ocr(cache, data, fx.inventory_root).entries_sha256 == first  # same entries, same digest
+    image = data.split("val")[2]
+    box = list(image.target_text_bbox)
+    set_blocks(cache, image.index, [{"text": "one", "bbox": box, "conf": 0.9}])
+    text_a = load_ocr(cache, data, fx.inventory_root).entries_sha256
+    set_blocks(cache, image.index, [{"text": "two", "bbox": box, "conf": 0.9}])  # valid edit: text only
+    text_b = load_ocr(cache, data, fx.inventory_root).entries_sha256
+    set_blocks(cache, image.index, [{"text": "two", "bbox": [box[0] + 1, *box[1:]], "conf": 0.9}])  # box only
+    box_c = load_ocr(cache, data, fx.inventory_root).entries_sha256
+    assert len({first, text_a, text_b, box_c}) == 4
+
+
 def test_missing_entry_refused(fx, data, tmp_path, ocr_cache, set_blocks):
     cache = ocr_cache(fx, tmp_path / "ocr")
     (cache / "00005.json").unlink()

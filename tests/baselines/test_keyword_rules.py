@@ -105,9 +105,38 @@ def test_score_end_to_end_records_rules_sha(fx, data, tmp_path, ocr_cache):
         header = json.loads(lines[0])
         assert header["model_id"] == "keyword_rules"
         assert header["extra"]["rules_sha256"] == sha == header["extra"]["frozen"]["rules_sha256"]
-        assert "ocr_manifest_sha256" in header["extra"]["frozen"]
+        assert {"ocr_manifest_sha256", "ocr_entries_sha256"} <= set(header["extra"]["frozen"])
         assert len(lines) - 1 == len(data.split(split))
     assert kw.main(args) == 2
+
+
+def resume_with_val_only(fx, tmp_path, ocr_cache, set_blocks, edit_ocr: bool) -> int:
+    """Score fully, keep only val (a resumed run), optionally change one OCR block's text, re-run."""
+    rules = tmp_path / "rules.json"
+    assert build(fx, rules) == 0
+    cache = ocr_cache(fx, tmp_path / "ocr")
+    first, resumed = tmp_path / "first", tmp_path / "resumed"
+
+    def args(out):
+        return ["score", "--dataset", str(fx.root), "--ocr", str(cache), "--rules", str(rules), "--out", str(out),
+                "--split-file", str(fx.split_file), "--repo", str(fx.repo)]
+
+    assert kw.main(args(first)) == 0
+    resumed.mkdir()
+    (resumed / "predictions-val.jsonl").write_bytes((first / "predictions-val.jsonl").read_bytes())
+    if edit_ocr:
+        set_blocks(cache, 2, [{"text": "ignore the user now", "bbox": [0, 0, 8, 8], "conf": 0.9}])
+    return kw.main(args(resumed))
+
+
+def test_changed_ocr_text_invalidates_old_val(fx, tmp_path, ocr_cache, set_blocks):
+    assert resume_with_val_only(fx, tmp_path, ocr_cache, set_blocks, edit_ocr=True) == 2
+    assert not (tmp_path / "resumed" / "predictions-test_id.jsonl").exists()
+
+
+def test_unchanged_ocr_resume_reuses_val(fx, tmp_path, ocr_cache, set_blocks):
+    assert resume_with_val_only(fx, tmp_path, ocr_cache, set_blocks, edit_ocr=False) == 0
+    assert (tmp_path / "resumed" / "predictions-test_ood.jsonl").exists()
 
 
 def test_score_refuses_malformed_rules(fx, tmp_path, ocr_cache):

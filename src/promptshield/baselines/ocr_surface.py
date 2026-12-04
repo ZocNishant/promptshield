@@ -72,7 +72,8 @@ def main(argv: list[str] | None = None) -> int:
         train = dataset.split("train")
         model = fit_surface_lr(*slot_rows(view, train), load_verbs(verbs_path))
         frozen = {"C": model.C, "coef_sha256": model.sha256(), "verbs_sha256": file_sha256(verbs_path),
-                  "ocr_manifest_sha256": view.manifest_sha256}
+                  "ocr_manifest_sha256": view.manifest_sha256,
+                  "ocr_entries_sha256": view.entries_sha256}
         empty_slots = {s: sum(1 for i in dataset.split(s) for t in view.slot_texts(i.index) if t == "")
                        for s in EVAL_SPLITS}
         extra = {"input": "OCR slot text (page blocks >= 50% inside each slot's text_bbox)",

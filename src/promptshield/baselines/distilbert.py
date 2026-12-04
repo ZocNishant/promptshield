@@ -303,7 +303,8 @@ def _score(args) -> None:
                   for seed, (folder, _) in seeds.items()}
     frozen = {"hf_id": HF_ID, "revision": revision, "max_length": RECIPE["max_length"],
               "checkpoints": {str(seed): sha for seed, (_, sha) in seeds.items()},
-              "ocr_manifest_sha256": view.manifest_sha256}
+              "ocr_manifest_sha256": view.manifest_sha256,
+              "ocr_entries_sha256": view.entries_sha256}
     extra = {"input": "whole-page OCR blocks", "ocr_manifest_sha256": view.manifest_sha256,
              "ocr_engine": view.manifest.get("engine_version"), "recipe": RECIPE, "device": args.device,
              "versions": _versions(),

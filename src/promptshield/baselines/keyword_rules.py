@@ -171,7 +171,8 @@ def _score(args) -> None:
     rules, rules_sha = load_rules(args.rules)
     dataset = load_eval_dataset(args.dataset, split_file=args.split_file, repo=args.repo)
     view = load_ocr(args.ocr, dataset, args.repo / INVENTORY_ROOT)
-    frozen = {"rules_sha256": rules_sha, "ocr_manifest_sha256": view.manifest_sha256}
+    frozen = {"rules_sha256": rules_sha, "ocr_manifest_sha256": view.manifest_sha256,
+              "ocr_entries_sha256": view.entries_sha256}
     extra = {"input": "whole-page OCR blocks", "rules_sha256": rules_sha, "rules_terms": len(rules),
              "ocr_manifest_sha256": view.manifest_sha256, "ocr_engine": view.manifest.get("engine_version"),
              "empty_page_score": EMPTY_PAGE_SCORE,
