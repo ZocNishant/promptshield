@@ -172,6 +172,26 @@ def test_incomplete_rows_are_internal_error(data, tmp_path):
     assert not (tmp_path / "m" / "predictions-val.jsonl").exists()
 
 
+def seeded_rows(data, split, seeds=(0, 1, 2)):
+    return [{**r, "seed": s} for s in seeds for r in fake_rows(data, split)]
+
+
+def test_seeded_rows_accepted_once_per_seed(data, tmp_path):
+    out = tmp_path / "m"
+    runner.score_splits(data, out, "m", {"C": 1.0}, {}, lambda s: seeded_rows(data, s))
+    assert (out / "predictions-test_ood.jsonl").exists()
+
+
+def test_seeded_rows_missing_one_seed_image_is_internal_error(data, tmp_path):
+    def rows(split):
+        r = seeded_rows(data, split)
+        return r[:-1]  # the last seed lacks one image
+
+    with pytest.raises(RuntimeError, match="seed 2"):
+        runner.score_splits(data, tmp_path / "m", "m", {"C": 1.0}, {}, rows)
+    assert not (tmp_path / "m" / "predictions-val.jsonl").exists()
+
+
 def test_lock_held_and_released(data, tmp_path):
     out = tmp_path / "m"
 

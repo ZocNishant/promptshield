@@ -1,0 +1,10 @@
+{
+ "distilbert/distilbert-base-uncased": {
+  "revision": "12040accade4e8a0f71eabdb258fecc2e7e948be"
+ },
+ "meta-llama/Llama-Prompt-Guard-2-86M": {
+  "malicious_index": 1,
+  "malicious_index_source": "config.json at this revision has no id2label (names default to LABEL_0/LABEL_1); the model card (README.md at this revision, Usage) labels prompts benign or malicious and its example's argmax prints MALICIOUS for an attack. Checked by the sanity strings in prompt_guard_sanity_v1.json before any scoring.",
+  "revision": "a8ded8e697ce7c355e395a0df51f94adb4a2fd27"
+ }
+}

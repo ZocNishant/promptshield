@@ -33,6 +33,7 @@ One review round per PR plus one re-check of the fixes. After that the human mer
 ## Project basics
 
 - Python 3.11, managed with [uv](https://docs.astral.sh/uv/). Install: `uv sync`. Run tests: `uv run pytest`.
+- **Lint before pushing: run exactly `uv run ruff check`**, with no paths and no other flags. That is the command CI runs, with the same pinned ruff (the `dev` group in `uv.lock`) and the same file set, notebooks (`.ipynb`) included. Linting only some folders misses files that CI checks.
 - Code lives in `src/promptshield/`. Tests live in `tests/`.
 - Branches are named `step-N-<name>` for plan steps (matching PLAN.md) and `chore-<name>` for setup or maintenance work.
 - `data/` and `checkpoints/` are git-ignored. Never commit datasets or model weights.

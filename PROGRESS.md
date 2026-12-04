@@ -222,3 +222,42 @@ Format:
      `uv run python scripts/ocr_contact_sheet.py --dataset data/generated/v1 --cache data/ocr/v1/rapidocr --n 20 --seed 0 --out data/ocr/v1/rapidocr-contact-seed0.png`
   3. Codex review, the human runs `uv run pytest`, and the human merges.
 - **Blockers:** None. The full OCR run waits for the human.
+
+## PR #28 — step-3c-text-baselines — 2026-12-03
+- **Done:**
+  - Task 11: `baselines/blocks.py`. Block labels: ≥ 50% inside the target is positive, a partial overlap is dropped, everything else is negative. `load_ocr` refuses an unfinished, foreign or mismatched cache (exit 2). It also provides `OcrView` (page blocks, slot texts in `CONTAINERS` order, empty-page count), `training_blocks` and `image_score_max`. Real v1: 400,864 train blocks, 9,056 positive; no empty pages.
+  - Task 12: `baselines/ocr_surface.py`. 4 slots per train image, the target slot of an injected image is 1, max over slots. Real run: C = 0.01.
+  - Task 13: `baselines/keyword_rules.py` (`build-rules`, `score`) and `configs/baselines/keyword_rules_v1.json`: 50 terms by z, from 112 attack and 270 benign train phrases.
+  - Task 14: `baselines/prompt_guard.py`, `configs/baselines/models.json` (pinned revisions) and `configs/baselines/prompt_guard_sanity_v1.json`. The malicious index is 1, checked on 5 attack and 5 benign strings: lowest attack 0.79, highest benign 0.0004. Run locally on CPU as the human asked (4.4 min). New `ml` dependency group.
+  - Task 15: `baselines/distilbert.py` (`train --seed N`, `score`), `scripts/colab_unpack.py` and `notebooks/step3_distilbert_colab.ipynb`. **Not run**: the human runs it on Colab. The shared runner now checks row coverage per seed.
+  - Results (2,000 resamples, clean tree; `results/step-3/<model>/`):
+
+    | Split | Model | AUROC [95% CI] | TPR at 1% FPR | FPR at 95% TPR | Pair acc. | F1 |
+    | --- | --- | --- | --- | --- | --- | --- |
+    | val | Oracle surface (oracle text) | 0.486 [0.334, 0.657] | 0.000 | 0.750 | 0.461 | 0.711 |
+    | val | OCR surface | 0.447 [0.389, 0.505] | 0.000 | 0.972 | 0.433 | 0.667 |
+    | val | Keyword rules | 0.661 [0.571, 0.751] | 0.126 | 0.794 | 0.697 | 0.694 |
+    | val | Prompt Guard 2 | 0.490 [0.464, 0.515] | 0.004 | 0.942 | 0.496 | 0.667 |
+    | test_id | Oracle surface (oracle text) | 0.700 [0.550, 0.835] | 0.037 | 0.548 | 0.673 | 0.751 |
+    | test_id | OCR surface | 0.604 [0.520, 0.697] | 0.124 | 0.904 | 0.633 | 0.670 |
+    | test_id | Keyword rules | 0.601 [0.531, 0.674] | 0.021 | 0.920 | 0.633 | 0.664 |
+    | test_id | Prompt Guard 2 | 0.529 [0.459, 0.598] | 0.033 | 0.954 | 0.523 | 0.667 |
+    | test_ood | Oracle surface (oracle text) | 0.341 [0.263, 0.418] | 0.000 | 0.983 | 0.340 | 0.520 |
+    | test_ood | OCR surface | 0.470 [0.433, 0.505] | 0.004 | 0.983 | 0.436 | 0.664 |
+    | test_ood | Keyword rules | 0.491 [0.447, 0.539] | 0.085 | 0.973 | 0.467 | 0.650 |
+    | test_ood | Prompt Guard 2 | 0.593 [0.559, 0.630] | 0.015 | 0.917 | 0.618 | 0.667 |
+
+    Prompt Guard 2 is at chance on val. That is real, not a bug: it scores the dataset's task-style attacks near 0 and override-worded benign decoys near 1 (DECISIONS 2026-12-03).
+  - DECISIONS entry "Step 3c: text baselines (rows 2–5) as built". Agent's run of the full suite with the `ocr` and `ml` groups: 927 passed (slow included), with only the DistilBERT smoke test deselected. The permission check blocked it because it trains DistilBERT locally. Ruff clean.
+- **Next:**
+  1. The human runs DistilBERT on Colab (`notebooks/step3_distilbert_colab.ipynb`). It needs `v1.zip`, `rapidocr.zip` (SHA-256 `e0e87019…fd7614`) and `promptshield-3c.bundle` in Drive `promptshield/`. Then download `results/distilbert/` into `results/step-3/distilbert/`, run `uv run python -m promptshield.eval.evaluate --dataset data/generated/v1 --predictions results/step-3/distilbert/ --out results/step-3/distilbert/` and commit the predictions and results.
+  2. Optional, on a machine where DistilBERT may run: `uv run --group ml pytest tests/baselines/test_distilbert.py -k smoke` (S3; not run by the agent).
+  3. Codex re-check of the fixes below; the human runs `uv run pytest`, reads the diff and merges.
+- **CI and Codex review fixes (2026-12-03):**
+  - CI lint: 2 import-order findings in the notebook fixed with `ruff --fix`. ruff is pinned to 0.17.6; CI and local both run `uv run ruff check`, notebooks included; AGENTS.md note added.
+  - P2: `ocr_entries_sha256` (a digest of every verified OCR entry's bytes, in index order) is in every OCR baseline's frozen configuration.
+  - P2: the DistilBERT checkpoint digest covers weights, config and all tokenizer files, and is checked before and after loading.
+  - P2: `colab_unpack` hashes and extracts one open archive, refuses duplicate destinations and creates files exclusively.
+  - Each fix has tests that failed first. `data/promptshield-3c.bundle` is rebuilt from the pushed branch; re-upload it to Drive before the Colab run.
+  - **Re-run for provenance (the human's request):** OCR surface, keyword rules and Prompt Guard 2 were re-run so their headers carry `ocr_entries_sha256`. Every score line is byte-identical to the old files (4,200 images per row), and the metrics are unchanged. The old files are kept in git history at `ba30ec5`. DECISIONS entry "Re-run of OCR surface, keyword rules and Prompt Guard 2".
+- **Blockers:** DistilBERT results wait on the human's Colab run.

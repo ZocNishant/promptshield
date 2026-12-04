@@ -24,7 +24,12 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
-    "ruff>=0.17.6",
+    "ruff==0.17.6",
+]
+ml = [
+    "accelerate>=1.16.0",
+    "torch>=2.15.0",
+    "transformers>=5.25.1",
 ]
 ocr = [
     "onnxruntime>=1.32.0",
@@ -44,4 +49,5 @@ markers = [
 
 [tool.ruff]
 line-length = 120
+extend-include = ["*.ipynb"]  # explicit: notebooks are linted, locally and in CI
 target-version = "py311"
