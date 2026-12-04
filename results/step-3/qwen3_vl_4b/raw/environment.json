@@ -1,0 +1,7 @@
+{
+ "cuda": "13.2",
+ "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+ "max_pixels": 16777216,
+ "torch": "2.15.0",
+ "transformers": "5.25.1"
+}
