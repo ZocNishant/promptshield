@@ -38,10 +38,17 @@ def _val_matches(path: Path, frozen: dict) -> bool:
 
 def _publish(dataset: EvalDataset, out: Path, model_id: str, split: str, frozen: dict, extra: dict,
              rows: list[dict]) -> None:
-    expected = {i.index for i in dataset.split(split)}
-    got = [r["index"] for r in rows]
-    if sorted(got) != sorted(expected):
-        raise RuntimeError(f"{model_id}: score_split({split!r}) returned {len(got)} rows for {len(expected)} images")
+    expected = sorted(i.index for i in dataset.split(split))
+    by_seed: dict = {}
+    for r in rows:  # a multi-seed model returns every image once per seed
+        by_seed.setdefault(r.get("seed"), []).append(r["index"])
+    for seed, got in by_seed.items():
+        if sorted(got) != expected:
+            which = "" if seed is None else f" for seed {seed}"
+            raise RuntimeError(f"{model_id}: score_split({split!r}) returned {len(got)} rows{which} for "
+                               f"{len(expected)} images")
+    if not by_seed:
+        raise RuntimeError(f"{model_id}: score_split({split!r}) returned no rows for {len(expected)} images")
     header = make_header(model_id, split, dataset, {**extra, "frozen": frozen})
     write_predictions(out / predictions_name(split), header, rows, dataset)
 
