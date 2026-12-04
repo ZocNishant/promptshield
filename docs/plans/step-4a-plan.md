@@ -31,7 +31,7 @@
   - Gradients are clipped once (global norm 1.0) after the last micro-batch, then the AdamW step runs.
 - **Optimizer:** AdamW.
   - Learning rate 1e-4 for the backbone and 1e-3 for the heads.
-  - Weight decay 0.05, but 0 on biases, BN γ/β and head biases.
+  - Weight decay 0.05, but 0 on biases, BN γ/β and head biases. *(Corrected by the human after the plan was approved: also 0 on LayerNorm weights and timm's `no_weight_decay()` names; see the spec and DECISIONS 2026-12-04.)*
 - **Precision:** bf16 autocast for the backbone. The heads run in fp32 with autocast disabled.
 - **BN:** every `BatchNorm2d` is replaced by `FrozenStatsBatchNorm2d` (pretrained running stats, buffers never updated, γ/β trainable). This applies to ResNet-50 and to any BN inside MambaVision.
 - **Timing:** 5 warm-up updates (excluded), then 20 timed updates. Report the mean and max per update (`torch.cuda.synchronize` around each), and the peak memory from `max_memory_allocated` / `max_memory_reserved`, reset after warm-up so optimizer state is already allocated.

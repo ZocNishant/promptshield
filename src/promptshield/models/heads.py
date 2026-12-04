@@ -70,18 +70,34 @@ class TwoHeadModel(nn.Module):
             return self.image_head(feat), self.patch_head(feat)
 
 
+NORM_TYPES = (FrozenStatsBatchNorm2d, nn.modules.batchnorm._NormBase, nn.LayerNorm, nn.GroupNorm)
+
+
+def no_decay_names(model: nn.Module) -> set[str]:
+    """Parameter names that get no weight decay: every bias, every parameter of a norm layer (frozen
+    BN, BatchNorm, LayerNorm including timm's LayerNorm2d, GroupNorm), and the names a submodule lists
+    in its timm-style ``no_weight_decay()`` (DeiT: ``pos_embed``, ``cls_token``)."""
+    names = {n for n, _ in model.named_parameters() if n.split(".")[-1] == "bias"}
+    for prefix, module in model.named_modules():
+        dot = f"{prefix}." if prefix else ""
+        if isinstance(module, NORM_TYPES):
+            names |= {dot + n for n, _ in module.named_parameters(recurse=False)}
+        hook = getattr(module, "no_weight_decay", None)
+        if callable(hook):
+            names |= {dot + n for n in hook()}
+    return names
+
+
 def param_groups(model: TwoHeadModel, lr_backbone: float = 1e-4, lr_head: float = 1e-3,
                  wd: float = 0.05) -> list[dict]:
-    """AdamW groups per the spec: learning rate 1e-4 for the backbone and 1e-3 for the heads; weight
-    decay 0.05 except none on biases (head biases included) and frozen-BN gamma/beta."""
-    no_decay_ids = {id(p) for m in model.modules() if isinstance(m, FrozenStatsBatchNorm2d)
-                    for p in (m.weight, m.bias)}
+    """AdamW groups: learning rate 1e-4 for the backbone and 1e-3 for the heads; weight decay 0.05
+    except none on the ``no_decay_names`` (spec Training recipe, amended 2026-12-04 in 4a)."""
+    skip = no_decay_names(model)
     groups: dict[tuple[bool, bool], list] = {}
     for name, p in model.named_parameters():
         if not p.requires_grad:
             continue
         head = name.startswith(("image_head.", "patch_head."))
-        decay = not (name.endswith(".bias") or name == "bias" or id(p) in no_decay_ids)
-        groups.setdefault((head, decay), []).append(p)
+        groups.setdefault((head, name not in skip), []).append(p)
     return [{"params": ps, "lr": lr_head if head else lr_backbone, "weight_decay": wd if decay else 0.0}
             for (head, decay), ps in sorted(groups.items())]

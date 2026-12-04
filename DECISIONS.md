@@ -775,3 +775,18 @@ Format:
   - L4 "measured" only if the GPU name is an L4;
   - torch tests are marked `ml` and skip in CI (which doesn't install the `ml` group); the budget, report, config, geometry, augmentation-proxy and notebook tests run in CI.
 - **Found while building (for the human's decision, not worked around):** the pinned MambaVision remote code **fails to load under transformers 5.25.1**: `AttributeError: 'MambaVisionModel' object has no attribute 'all_tied_weights_keys'` (the 2024 remote code predates transformers 5). Reproduced on the Mac on CPU, with mamba-ssm's reference scan standing in for the CUDA kernel; pinned by a strict xfail (`tests/models/test_backbones.py::test_mambavision_pinned_loads_on_cpu_with_reference_scan`). As built, the spike will record `mambavision_t` as failed with this error, which sets `reopen_input`.
+
+## 2026-12-04 — Step 4a: MambaVision loaded from its pinned code with a strict state-dict load; weight-decay correction (human)
+- **MambaVision-T loader (option (a), replacing the failing transformers 5 path):** transformers only imports the pinned remote code (`get_class_from_dynamic_module`). We build its plain `MambaVision` module with the config's arguments, exactly as its `MambaVisionModel` wrapper does, and load the pinned `model.safetensors` with the `model.` prefix removed (`load_mambavision` in `src/promptshield/models/backbones.py`). The 2024 wrapper itself is never instantiated.
+  - **Strict load (human requirement 1):** all 252 checkpoint tensors, with zero missing and zero unexpected keys. Any mismatch is a `BackboneFailure` naming the keys. Tested (`test_mambavision_strict_state_dict_load`), and the counts go in the report.
+  - **Output equivalence (human requirement 2):** `tests/fixtures/mambavision_reference/reference.json` holds ImageNet logits from transformers **4.57.6**'s own loader (`AutoModelForImageClassification`, `trust_remote_code`). It was produced in a throwaway environment (torch 2.15.0, timm 1.0.31) on CPU, fp32, eval mode, with mamba-ssm's pure-torch reference scan. The pinned revision is `b1de77e1…`. The inputs are `torch.manual_seed(s); torch.rand(*shape)` for seed 0 at 1×3×224×224 (no window padding) and seed 1 at 1×3×160×256 (padded windows), and their SHA-256s are checked. That loader reported no missing, unexpected or mismatched keys. The generator is committed beside the fixture (`make_reference.py`).
+  - **Tolerance:** 1e-4 absolute; observed maximum difference 4.8e-7 on both inputs. `test_mambavision_matches_transformers4_reference` asserts it, and the strict xfail is removed.
+  - The backbone drops the ImageNet classifier (`head` → Identity) and freezes the 11 BatchNorms.
+  - **Not changed:** the model's default stochastic depth (drop-path rate 0.2, active only in train mode), as in the HF wrapper. Recorded for Step 5.
+- **Weight-decay correction (human; applies to 4e; spec Training recipe amended):** no weight decay on:
+  - every bias;
+  - every norm layer's parameters (frozen BN γ/β, BatchNorm, LayerNorm including timm's LayerNorm2d, GroupNorm);
+  - the names a module lists in timm's `no_weight_decay()` (DeiT-S: `pos_embed`, `cls_token`).
+
+  Everything else decays at 0.05 (`no_decay_names` / `param_groups` in `src/promptshield/models/heads.py`).
+  - **Open for the human (Step 5):** MambaVision's Mamba mixers flag `A_log` and `D` with `_no_weight_decay = True` (the Mamba convention). The rule above doesn't cover these flags, so they currently decay. Its `no_weight_decay_keywords()` (`rpb`) matches no parameter.
