@@ -345,3 +345,42 @@ Format:
   2. Step 4 spec, including the new threshold rule and the DistilBERT novelty finding.
 - **Blockers:** none.
 
+
+## PR #32 — step-4-spec — 2026-12-04
+- **Done:**
+  - `docs/specs/step-4-training.md` written from TEMPLATE.md after a grilling session (Q1–Q15 plus the human's corrections), with every required heading, including the shortcut audit.
+  - DECISIONS: four entries:
+    - statistics and pre-registration;
+    - v1-aux;
+    - native 1280×800 replacing tiling (the human's decision);
+    - model, loss, recipe, augmentation and compute.
+  - `paper/notes.md`: the Claude-only families threat.
+  - No code changed.
+  - **Codex review fixes (2026-12-04):** all P1–P3 handled per the human's decisions:
+    - two locks (before training; after val, before test);
+    - all three matched seeds needed for the confirmatory claim, with run-failure classes and exact loss windows;
+    - the centred Hall & Wilson bootstrap;
+    - the "MDD" renamed to an interval half-width trigger;
+    - raw logits in predictions for the incremental-value analysis;
+    - complete accumulated-update spike and an L4 marked unmeasured;
+    - the exposure gate scoped to the aux arm;
+    - exact step-matched stops (9,564 updates);
+    - an explicit threshold mode;
+    - verifiable curation and OOD guard;
+    - P3 wording and T11.
+  - **Codex re-check fixes (2026-12-04):** P1, all P2s and the P3 fixed minimally:
+    - the full lock chain (Lock 2 bound to the committed Lock 1, actual inputs verified, replacement only before the first test image);
+    - failure precedence and copy-failure handling;
+    - a separate threshold publisher and verifier;
+    - zero-spread bootstrap → no confirmatory decision;
+    - an incremental-value reference test and logit binding;
+    - dataset-qualified stream ids and the no-aux executed prefix;
+    - approval decisions and reconstructed routes;
+    - U-based projections;
+    - a pointwise contrast transform.
+
+    DECISIONS records the spec as frozen.
+- **Next:**
+  1. The human reads the diff and merges.
+  2. 4a: feasibility spike, with N and R_gpu recorded from the human's Colab page.
+- **Blockers:** none.
