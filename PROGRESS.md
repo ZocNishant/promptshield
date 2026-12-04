@@ -391,11 +391,15 @@ Format:
   - Model wrappers in `src/promptshield/models/`: frozen-statistics BN; ResNet-50, DeiT-S and MambaVision-T backbones at native 1280×800, each giving a 25×40 map (a wrong grid is a failure, never adapted); linear, MLP and KAN image heads ([4096 → 64 → 1]), patch head, fp32 heads under bf16 autocast; AdamW groups per the spec. efficient-kan vendored verbatim with its MIT licence and a README credit.
   - Spike in `src/promptshield/spike/`: config pins (`configs/step4/spike.json`); one complete accumulated update with micro-batch fallback and once-only clipping; update, inference, loader and end-to-end timing; the per-config run CLI (a failure is a result); the report merge (N, R_gpu, Colab text, VM uptime); the budget formulas and the four decisions (`budget.json`, `spike.md`).
   - Notebook `notebooks/step4a_spike_colab.ipynb`.
-  - Tests: `tests/models/`, `tests/spike/` (pure-Python ones run in CI; torch ones need `uv sync --group ml`). Local run: `uv run pytest` → 1208 passed, 2 skipped, 1 xfailed.
+  - Tests: `tests/models/`, `tests/spike/` (pure-Python ones run in CI; torch ones need `uv sync --group ml`). Local run: `uv run pytest` → 1213 passed, 2 skipped (after the review fixes).
   - DECISIONS: "Step 4a: spike choices". Spec amended: Step 5 projection on 15 runs; Step 5 notes (DeiT-S, MLP partner, edge-window padding threat).
+  - **After the human's review (2026-12-04):**
+    - MambaVision-T is built from its pinned remote code with a strict state-dict load (252 tensors, zero missing and zero unexpected). It reproduces a committed transformers 4.57.6 reference fixture within 1e-4 (observed 4.8e-7). The xfail is removed.
+    - Weight decay is off for every bias, every norm weight (BN, LayerNorm) and timm's `no_weight_decay()` names (DeiT `pos_embed`, `cls_token`). The spec's recipe is amended (applies to 4e).
+    - DECISIONS entry for both.
 - **Next:**
-  1. **The human decides on MambaVision** (see Blockers) before the Colab run, or runs the spike as is and decides after.
+  1. The human decides whether MambaVision's own `_no_weight_decay` flags (`A_log`, `D`) are honoured (Step 5; doesn't affect the spike).
   2. The human builds `promptshield-4a.bundle`, puts it and `v1.zip` in `MyDrive/promptshield/`, and runs the notebook with N, R_gpu and the Colab text.
   3. Commit `results/step-4/spike/`; DECISIONS "Step 4a: spike result"; any reopen goes to the human before 4b.
   4. Codex review; the human runs `uv run pytest`, reads the diff and merges.
-- **Blockers:** the pinned MambaVision-T-1K remote code fails to load under transformers 5.25.1 (`AttributeError: 'MambaVisionModel' object has no attribute 'all_tied_weights_keys'`). As built, the spike will report `mambavision_t` as failed with that error (so `reopen_input` is set). A workaround is the human's decision.
+- **Blockers:** none.
