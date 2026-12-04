@@ -80,3 +80,29 @@ def resolve_workers(cfg: SpikeConfig, cpu_count: int) -> int:
     if cfg.num_workers == "auto":
         return max(0, min(8, cpu_count))
     return cfg.num_workers
+
+
+# name -> (backbone, image head). The KAN head and its MLP partner sit on ResNet-50 (DECISIONS, 4a).
+CONFIGS: dict[str, tuple[str, str]] = {
+    "resnet50": ("resnet50", "linear"),
+    "deit_s16": ("deit_s16", "linear"),
+    "mambavision_t": ("mambavision_t", "linear"),
+    "resnet50_kan": ("resnet50", "kan"),
+    "resnet50_mlp": ("resnet50", "mlp"),
+}
+
+
+def build_model(name: str, *, pretrained: bool, cfg: SpikeConfig):
+    """Build one spike configuration: (TwoHeadModel, info with backbone info and parameter counts)."""
+    from promptshield.models.backbones import build_backbone
+    from promptshield.models.heads import ImageHead, KANHead, MLPHead, PatchHead, TwoHeadModel
+
+    if name not in CONFIGS:
+        raise SpikeInputError(f"unknown spike config {name!r}; expected one of {sorted(CONFIGS)}")
+    backbone_name, head = CONFIGS[name]
+    backbone, c, info = build_backbone(backbone_name, pretrained=pretrained, cfg=cfg)
+    image_head = {"linear": ImageHead, "mlp": MLPHead, "kan": KANHead}[head](c)
+    model = TwoHeadModel(backbone, image_head, PatchHead(c))
+    return model, {"backbone": backbone_name, "image_head": head, "backbone_info": info,
+                   "params_total": sum(p.numel() for p in model.parameters()),
+                   "params_image_head": sum(p.numel() for p in image_head.parameters())}
