@@ -103,28 +103,88 @@ def test_mambavision_native_grid():
     assert c == 640 and info["remote_code_sha256"]
 
 
-@pytest.mark.slow
-@pytest.mark.ml
-@pytest.mark.xfail(strict=True, raises=Exception,
-                   reason="2026-12-04: the pinned MambaVision remote code fails under transformers 5.x "
-                          "(AttributeError: 'MambaVisionModel' object has no attribute 'all_tied_weights_keys'); "
-                          "reported as a spike failure, workaround pending the human (DECISIONS)")
-def test_mambavision_pinned_loads_on_cpu_with_reference_scan(monkeypatch):
-    """Downloads the pinned MambaVision-T-1K (~130 MB) and runs it on CPU with mamba-ssm's reference
-    scan in place of the CUDA kernel: checks the remote code loads under our transformers and gives
-    (1, 640, 25, 40) at 1280x800, with its own window padding recorded. Shape only, never timing."""
-    import torch
+REFERENCE = Path(__file__).resolve().parents[1] / "fixtures/mambavision_reference/reference.json"
 
-    from promptshield.models.backbones import build_backbone
 
+def _stub(monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "helpers"))
     from mamba_stub import install
 
     install(monkeypatch)
+
+
+@pytest.mark.slow
+@pytest.mark.ml
+def test_mambavision_strict_state_dict_load(monkeypatch):
+    """Downloads the pinned MambaVision-T-1K (~130 MB). Every checkpoint tensor lands in the model and
+    every model tensor comes from the checkpoint: zero missing and zero unexpected keys."""
+    from promptshield.models.backbones import load_mambavision
+
+    _stub(monkeypatch)
+    model, info = load_mambavision(_cfg())
+    assert info["load"] == {"missing": [], "unexpected": [], "checkpoint_tensors": 252}
+    assert len(model.state_dict()) == 252
+    assert len(info["weights_sha256"]) == 64
+
+
+@pytest.mark.ml
+def test_load_mambavision_refuses_key_mismatch():
+    """A checkpoint with a missing or an extra key is a failure naming the keys (no torch download)."""
+    from promptshield.models.backbones import check_state_dict_keys
+
+    check_state_dict_keys({"a", "b"}, {"a", "b"})
+    with pytest.raises(Exception, match="missing.*'b'"):
+        check_state_dict_keys({"a", "b"}, {"a"})
+    with pytest.raises(Exception, match="unexpected.*'c'"):
+        check_state_dict_keys({"a"}, {"a", "c"})
+
+
+@pytest.mark.slow
+@pytest.mark.ml
+def test_mambavision_matches_transformers4_reference(monkeypatch):
+    """Our loader reproduces the logits that transformers 4.x's own loader gave for the same pinned
+    revision, weights and inputs (fixture provenance in reference.json), on CPU with the reference scan."""
+    import hashlib
+    import json
+
+    import torch
+
+    from promptshield.models.backbones import load_mambavision
+
+    ref = json.loads(REFERENCE.read_text(encoding="utf-8"))
+    cfg = _cfg()
+    assert ref["revision"] == cfg.mambavision_revision and ref["transformers"].startswith("4.")
+    assert ref["loading_info"] == {"missing_keys": [], "unexpected_keys": [], "mismatched_keys": []}
+    _stub(monkeypatch)
+    model, _ = load_mambavision(cfg)
+    model.eval()
+    for case in ref["cases"]:
+        torch.manual_seed(case["seed"])
+        x = torch.rand(*case["shape"])
+        assert hashlib.sha256(x.numpy().tobytes()).hexdigest() == case["input_sha256"]
+        with torch.no_grad():
+            logits = model(x)
+        expected = torch.tensor(case["logits"])
+        assert logits.shape == expected.shape
+        assert torch.allclose(logits, expected, rtol=0, atol=ref["tolerance_abs"]), \
+            f"max abs diff {(logits - expected).abs().max().item()} at {case['shape']}"
+
+
+@pytest.mark.slow
+@pytest.mark.ml
+def test_mambavision_backbone_native_grid_on_cpu(monkeypatch):
+    """The backbone built from that loader gives (1, 640, 25, 40) at 1280x800, with frozen BN, no
+    classifier head, and the model's own window padding recorded."""
+    import torch
+
+    from promptshield.models.backbones import build_backbone
+
+    _stub(monkeypatch)
     model, c, info = build_backbone("mambavision_t", pretrained=True, cfg=_cfg())
     with torch.no_grad():
         assert model(torch.zeros(1, 3, 800, 1280)).shape == (1, 640, 25, 40)
     assert c == 640 and set(info["remote_code_sha256"]) == {"configuration_mambavision.py",
                                                             "modeling_mambavision.py"}
     assert [p["pad_bottom"] for p in info["internal_window_padding"]] == [6, 3]
-    assert info["frozen_bn"] > 0
+    assert info["frozen_bn"] == 11
+    assert isinstance(model.mv.head, torch.nn.Identity)

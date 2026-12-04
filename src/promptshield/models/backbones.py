@@ -8,9 +8,10 @@ records as a failed configuration (DECISIONS 2026-12-04, 4a). Every BatchNorm2d 
 - ``deit_s16``: timm ``deit_small_patch16_224`` (ImageNet-1k only) built at img_size (800, 1280),
   so its 14x14 position embeddings are interpolated to 50x80 when the pinned weights load; sdpa is
   required. The 50x80 token map is average-pooled 2x2 to 25x40 (384 channels).
-- ``mambavision_t``: ``nvidia/MambaVision-T-1K`` through transformers remote code at the pinned
-  revision (needs mamba-ssm, so CUDA). The last stage's map, then the model's own final BatchNorm
-  (frozen), as in pretraining (640 channels). Its own window padding is recorded, not changed.
+- ``mambavision_t``: ``nvidia/MambaVision-T-1K``'s remote code and weights at the pinned revision
+  (needs mamba-ssm, so CUDA), built by ``load_mambavision`` with a strict state-dict load. The last
+  stage's map, then the model's own final BatchNorm (frozen), as in pretraining (640 channels). Its
+  own window padding is recorded, not changed.
 """
 
 import hashlib
@@ -74,13 +75,13 @@ class _DeiTGrid(nn.Module):
 
 
 class _MambaGrid(nn.Module):
-    def __init__(self, hf_model: nn.Module):
+    def __init__(self, mv: nn.Module):
         super().__init__()
-        self.hf = hf_model
+        self.mv = mv
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        _, outs = self.hf(x)
-        return check_grid(self.hf.model.norm(outs[-1]), 640)
+        _, outs = self.mv.forward_features(x)
+        return check_grid(self.mv.norm(outs[-1]), 640)
 
 
 def _resnet50(pretrained: bool) -> tuple[nn.Module, int, dict]:
@@ -118,25 +119,59 @@ def _deit_s16(pretrained: bool, cfg: SpikeConfig) -> tuple[nn.Module, int, dict]
     return _DeiTGrid(vit), 384, info
 
 
-def _mambavision_t(cfg: SpikeConfig) -> tuple[nn.Module, int, dict]:
-    from huggingface_hub import hf_hub_download
-    from transformers import AutoModel
+def check_state_dict_keys(model_keys: set[str], checkpoint_keys: set[str]) -> None:
+    """Strict load: refuse (BackboneFailure) unless the checkpoint has exactly the model's keys."""
+    missing, unexpected = sorted(model_keys - checkpoint_keys), sorted(checkpoint_keys - model_keys)
+    if missing or unexpected:
+        raise BackboneFailure(f"state-dict mismatch: missing {missing[:10]} ({len(missing)}), "
+                              f"unexpected {unexpected[:10]} ({len(unexpected)})")
 
-    info: dict = {"source": cfg.mambavision_hf_repo, "revision": cfg.mambavision_revision}
-    code = {}
-    for name in ("configuration_mambavision.py", "modeling_mambavision.py"):
-        code[name] = _sha256(Path(hf_hub_download(cfg.mambavision_hf_repo, name, revision=cfg.mambavision_revision)))
-    info["remote_code_sha256"] = code
-    config_path = hf_hub_download(cfg.mambavision_hf_repo, "config.json", revision=cfg.mambavision_revision)
-    windows = json.loads(Path(config_path).read_text(encoding="utf-8"))["window_size"]
-    info["window_sizes"] = windows
-    info["internal_window_padding"] = mambavision_window_padding(*NATIVE_HW, windows, transformer_stages=(2, 3))
+
+def load_mambavision(cfg: SpikeConfig) -> tuple[nn.Module, dict]:
+    """The full pinned MambaVision-T-1K (classifier head included), built from the remote code's
+    plain ``MambaVision`` module and loaded strictly from the pinned ``model.safetensors``.
+
+    Plain words: transformers 5 can't instantiate the 2024 remote ``PreTrainedModel`` wrapper
+    (``all_tied_weights_keys``), so we skip that wrapper: transformers only imports the pinned code,
+    we build ``MambaVision`` with the config's arguments exactly as the wrapper does, and load every
+    checkpoint tensor (the ``model.`` prefix removed) with zero missing and zero unexpected keys
+    (human, 2026-12-04). A test checks the logits equal transformers 4.x's own load.
+    """
+    from huggingface_hub import hf_hub_download
+    from safetensors.torch import load_file
+    from transformers.dynamic_module_utils import get_class_from_dynamic_module
+
+    repo, rev = cfg.mambavision_hf_repo, cfg.mambavision_revision
+    info: dict = {"source": repo, "revision": rev, "loader": "remote-code MambaVision + strict safetensors load"}
+    info["remote_code_sha256"] = {
+        name: _sha256(Path(hf_hub_download(repo, name, revision=rev)))
+        for name in ("configuration_mambavision.py", "modeling_mambavision.py")}
+    conf = json.loads(Path(hf_hub_download(repo, "config.json", revision=rev)).read_text(encoding="utf-8"))
+    weights = Path(hf_hub_download(repo, "model.safetensors", revision=rev))
+    info["weights_sha256"] = _sha256(weights)
     try:
-        hf = AutoModel.from_pretrained(cfg.mambavision_hf_repo, revision=cfg.mambavision_revision,
-                                       trust_remote_code=True)
+        cls = get_class_from_dynamic_module("modeling_mambavision.MambaVision", repo, revision=rev)
     except Exception as exc:  # the exact error is the spike's result
         raise BackboneFailure(f"{type(exc).__name__}: {exc}") from exc
-    model = _MambaGrid(hf)
+    model = cls(depths=conf["depths"], num_heads=conf["num_heads"], window_size=conf["window_size"],
+                dim=conf["dim"], in_dim=conf["in_dim"], mlp_ratio=conf["mlp_ratio"])
+    state = load_file(str(weights))
+    if not all(k.startswith("model.") for k in state):
+        raise BackboneFailure("checkpoint keys don't all start with 'model.'")
+    state = {k.removeprefix("model."): v for k, v in state.items()}
+    check_state_dict_keys(set(model.state_dict()), set(state))
+    model.load_state_dict(state, strict=True)
+    info["load"] = {"missing": [], "unexpected": [], "checkpoint_tensors": len(state)}
+    info["window_sizes"] = conf["window_size"]
+    info["internal_window_padding"] = mambavision_window_padding(*NATIVE_HW, conf["window_size"],
+                                                                 transformer_stages=(2, 3))
+    return model, info
+
+
+def _mambavision_t(cfg: SpikeConfig) -> tuple[nn.Module, int, dict]:
+    mv, info = load_mambavision(cfg)
+    mv.head = nn.Identity()  # the ImageNet classifier is not part of the backbone
+    model = _MambaGrid(mv)
     info["frozen_bn"] = freeze_batchnorm(model)
     return model, 640, info
 
