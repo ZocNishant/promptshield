@@ -90,7 +90,7 @@ uv run python -m promptshield.eval.evaluate --dataset data/generated/v1 \
     --predictions results/step-3/<model>/ --out results/step-3/<model>/
 ```
 
-It writes `results.json` (every metric, CI, breakdown and unavailable reason) and `results.md` (a human-readable table). `uv run python -m promptshield.eval.compare` writes the cross-model table and paired differences to `results/step-3/summary.md` and `summary.json`. `compare` refuses (exit 2, naming both values) when any two models' predictions headers carry different dataset fingerprints or split-file hashes, or when they differ from the current dataset. Models can therefore be compared only on byte-identical inputs.
+It writes `results.json` (every metric, CI, breakdown and unavailable reason) and `results.md` (a human-readable table). `uv run python -m promptshield.eval.compare` writes the cross-model table and paired differences to `results/step-3/compare/summary.md` and `summary.json`; the Step 3 summary table (`results/step-3/summary.*`) is built by `scripts/step3_summary.py` from the committed results and predictions (amended 2026-12-04, PR 3e). `compare` refuses (exit 2, naming both values) when any two models' predictions headers carry different dataset fingerprints or split-file hashes, or when they differ from the current dataset. Models can therefore be compared only on byte-identical inputs.
 
 ### Baseline 1–2: surface features
 
@@ -213,7 +213,8 @@ results/step-3/
     results.json, results.md
     val_threshold.json  # from Step 4 on (amended 2026-12-04); absent in the Step 3 folders
     raw/              # judges only: raw responses and output classes (Qwen: environment.json, per-entry environments)
-  summary.json, summary.md
+  summary.json, summary.md   # scripts/step3_summary.py (amended 2026-12-04)
+  compare/summary.json, compare/summary.md   # compare: paired differences vs oracle_surface
 ```
 
 Predictions, results and raw judge responses are model outputs, not datasets or weights, so they are committed (Step 11 needs them). The OCR and judge caches stay in git-ignored `data/` with their manifest hashes recorded.

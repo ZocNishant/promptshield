@@ -633,3 +633,27 @@ Format:
 - **One sync writer per Drive folder (item 2):** Drive's FUSE mount has no hard links and no atomic no-replace rename, so a no-replace copy can't be made atomic there. No atomic fix was attempted. Every claim that sync never replaces a file now states the assumption: **a single sync writer per Drive cache folder** (the notebook runs one background copy and stops it before the final copy). Concurrent-writer safety is [issue #30](https://github.com/ZocNishant/promptshield/issues/30).
 - **Numeric failures in the response checks are an invalid payload (item 3):** an `OverflowError`, `ValueError` or `ZeroDivisionError` while checking a score, logit or logprob (for example an overflowing `exp` of a huge logprob) makes the entry invalid. A resumed run recomputes it instead of aborting.
 - **Qwen's boolean `downscaled` is now required,** matching the review-fixes entry above. The committed Qwen responses all have it.
+
+## 2026-12-04 — Step 3 close-out (PR 3e): summary, and the best-F1-on-val threshold rule retired for Step 4 (human)
+- **Threshold rule retired:** the best-F1-on-val threshold rule is **retired for Step 4**. For weak models it picks a threshold at or near the bottom of the val score range, so F1 and the clean false-alarm rate become threshold artifacts (summary notes; `paper/notes.md`, Step 3 threats).
+  - **The Step 4 spec must choose a new threshold rule before any Step 4 test inference.** The new rule will be frozen to `val_threshold.json` by the freeze preflight, as now enforced.
+  - Step 3 numbers are not recomputed.
+- **Summary as built (the human's choices):**
+  - `scripts/step3_summary.py` builds `results/step-3/summary.md` and `summary.json` only from committed files: each model's `results.json`, its `predictions-*.jsonl` (for tie counts, pair accuracy with ties wrong, and clean false alarms at the frozen threshold) and `ocr_pilot.json`.
+  - It recomputes every official pair accuracy (headline and each DistilBERT seed) with the harness's own `bootstrap.metric_values`, and pairs images with the harness's matching (`bootstrap.pair_scores`, on `_arrays`). It refuses to write if any value differs from `results.json`; all matched exactly.
+  - DistilBERT's headline uses seed-mean scores, as `results.json` does, and each seed has its own row.
+  - `tests/test_step3_summary.py` reproduces both files byte for byte. That test needs the real dataset and skips in CI; a fixture-based test of the same script runs everywhere.
+- **`compare` output moved to `results/step-3/compare/`** (plan Task 21 had `results/step-3/summary.*`). It holds the paired differences against `oracle_surface`, unchanged; `tests/eval/test_summary_committed.py` checks it. The spec is amended.
+- **Headline (test_ood AUROC [95% CI]):**
+  - Qwen3-VL-4B 0.691 [0.655, 0.727];
+  - gpt-6-luna 0.685 [0.651, 0.719];
+  - Prompt Guard 2 0.593 [0.559, 0.630];
+  - keyword rules 0.491;
+  - OCR surface 0.470;
+  - DistilBERT 0.469;
+  - oracle surface 0.341.
+
+  On test_id, DistilBERT leads (0.773).
+- **OCR CER** (from `ocr_pilot.json`): RapidOCR slot-text CER 0.0319% on the 50-image val pilot.
+- **Re-runs under the test-set discipline:** OCR surface, keyword rules and Prompt Guard 2 were re-run (DECISIONS 2026-12-03). No inference ran in PR 3e.
+
