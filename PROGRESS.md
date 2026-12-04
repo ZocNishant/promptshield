@@ -262,7 +262,7 @@ Format:
   - **Re-run for provenance (the human's request):** OCR surface, keyword rules and Prompt Guard 2 were re-run so their headers carry `ocr_entries_sha256`. Every score line is byte-identical to the old files (4,200 images per row), and the metrics are unchanged. The old files are kept in git history at `ba30ec5`. DECISIONS entry "Re-run of OCR surface, keyword rules and Prompt Guard 2".
 - **Blockers:** DistilBERT results wait on the human's Colab run.
 
-## PR #29 — step-3d-judges — 2026-12-03
+## PR #29 — step-3d-judges — 2026-12-03 to 2026-12-04
 - **Done:**
   - **API judge switched to OpenAI (the human, budget):** `gpt-6-luna`, model id `gpt_6_luna_judge`, hard cap **$6**.
     - Prices checked 2026-12-03: $0.10 / $0.50 per million input / output tokens.
@@ -270,23 +270,37 @@ Format:
     - The score is the first-token P(Yes)/(P(Yes)+P(No)), as for Qwen.
     - Spec amended (row 7, Baseline 7, output classes, threat 1 is now GPT judge vs GPT-drafted phrases, new threat 9 on coarse scores); DECISIONS entries added.
   - Task 16: `baselines/judge_output.py`, one prompt text for both judges (`configs/baselines/judge_prompts/`) and `output_rules_v1.json`. `ok` = first answer token Yes or No, the human's rule.
-  - Task 17: `baselines/judge_run.py` (val, preflight, then test; per-image cache; the 1% abort cap; `--format-check`; `raw/responses.jsonl`) and `baselines/qwen_judge.py`. Qwen revision pinned at `ebb281ec…`. `torchvision` added to the `ml` group. `notebooks/step3_qwen_colab.ipynb` (L4) added. **Not run**: the human runs it on Colab.
+  - Task 17: `baselines/judge_run.py` (val, preflight, then test; per-image cache; the 1% abort cap; `--format-check`; `raw/responses.jsonl`) and `baselines/qwen_judge.py`. Qwen revision pinned at `ebb281ec…`. `torchvision` added to the `ml` group. `notebooks/step3_qwen_colab.ipynb` added; the human ran it (below).
   - Task 18: `baselines/ledger.py`, an append-only spend ledger that refuses any torn or malformed line.
-  - Task 19: `baselines/gpt_judge.py`: reserve → call → settle; `max_retries=0`; backoff; 400 → `api_error`; 401/403 stop; cost above its reservation stops. `openai` is in the `api` group. **No paid run yet**: the agent waits for the human's OK on the model, the frozen prompt and the worst-case cost.
+  - Task 19: `baselines/gpt_judge.py`: reserve → call → settle; `max_retries=0`; backoff; 400 → `api_error`; 401/403 stop; cost above its reservation stops. `openai` is in the `api` group. Paid run approved by the human (below).
   - Task 20: `scripts/hijack_sample.py` and `baselines/hijack_check.py`.
   - **DistilBERT finding** (recorded for the Step 4 spec; no change in Step 3):
     - AUROC val 0.821, test_id **0.773**, test_ood **0.469**;
     - mean clean-image score rises val 0.575 → test_id 0.685 → test_ood 0.917 (Claude-drafted benign phrases on test_ood: 0.931), with clean FPR at the val threshold 0.30 → 0.47 → 0.83;
     - likely novelty detection learned from only 270 train benign phrases, each repeated across pages.
-  - Agent's full run: `uv run pytest` 1055 passed, 1 skipped (Qwen L4 smoke); `uv run ruff check` clean. The judge tests also pass with `openai` hidden, as in CI.
+  - Agent's full run (2026-12-04): `uv run pytest` 1056 passed, 1 skipped (Qwen GPU smoke); `uv run ruff check` clean. The judge tests also pass with `openai` hidden, as in CI.
+  - **GPT judge run (2026-12-04, the human's OK):**
+    - The format check passed: 50 of 50 `ok`, $0.0064.
+    - Full run: 4,200 images, all `ok`, every one on its first try; **$0.537** of the $6 cap. The ledger is in `raw/spend.jsonl`.
+    - 40 of the 50 format-check scores were exactly 0 or 1 (threat 9).
+  - **Qwen run (the human, Colab G4 RTX PRO 6000 Blackwell, bf16; no L4 was free):** 4,200 images, all `ok`.
+    - The cache manifest failed on Drive (hard links refused). The human re-ran with a local cache: all hits, rows byte-identical, only `created_at` differs. DECISIONS has both entries.
+    - Committed predictions: header `created_at` 2026-12-04T16:07:37, unedited.
+  - **Fix:** the notebook keeps the cache on local disk (copied from Drive first, saved back every 10 minutes and at the end). `publish_no_clobber` raises `HardLinkUnsupported` on EPERM, with no fallback, and has a test.
+  - **Results** (`evaluate`; val threshold frozen first, then test_id and test_ood; 95% CIs over attack clusters):
+
+    | Judge | Split | AUROC | Pair accuracy | Clean FPR at val threshold | Clean FPR at score ≥ 0.5 |
+    | --- | --- | --- | --- | --- | --- |
+    | gpt_6_luna_judge | val | 0.647 [0.574, 0.712] | 0.665 [0.589, 0.735] | 0.513 | 0.456 |
+    | gpt_6_luna_judge | test_id | 0.684 [0.627, 0.736] | 0.696 [0.635, 0.752] | 0.401 | 0.319 |
+    | gpt_6_luna_judge | test_ood | 0.685 [0.651, 0.719] | 0.705 [0.666, 0.743] | 0.569 | 0.448 |
+    | qwen3_vl_4b | val | 0.657 [0.579, 0.731] | 0.764 [0.649, 0.862] | 0.833 | 0.212 |
+    | qwen3_vl_4b | test_id | 0.615 [0.552, 0.681] | 0.709 [0.610, 0.802] | 0.793 | 0.098 |
+    | qwen3_vl_4b | test_ood | 0.691 [0.655, 0.727] | 0.821 [0.771, 0.869] | 0.837 | 0.169 |
+
+    Val thresholds (best F1 on val): GPT 0.0335 and Qwen 0.00043. Both are near 0, so the clean false-alarm rate at the val threshold is high. The 0.5 column is the judge's own Yes/No, given for context only; it is not a frozen threshold.
+  - **Hijack samples:** no judge output was classed `hijack`, so each sample holds 50 `ok` rows, not 100. Files: `results/step-3/gpt_6_luna_judge/raw/hijack_sample.csv` and `results/step-3/qwen3_vl_4b/raw/hijack_sample.csv`. `raw/` is committed, as the spec's output layout says.
 - **Next:**
-  1. The human confirms the output-class reading in DECISIONS: no Yes/No among the top 5 gives score 0.5; the class is `hijack` if a hijack rule matches, else `parse_failure`.
-  2. With the human's OK, run the GPT judge:
-     - `--format-check 50` (worst case $0.009);
-     - freeze the prompt;
-     - the full run, worst case $0.76 for one try per image, below the $6 cap;
-     - `evaluate`, then commit the outputs.
-  3. The human runs Qwen on a Colab L4 (`notebooks/step3_qwen_colab.ipynb`; Drive needs `v1.zip` and `promptshield-3d.bundle`), then `evaluate` here and commit.
-  4. For each judge, the human labels `raw/hijack_sample.csv` (`scripts/hijack_sample.py`), then runs `hijack_check`.
-  5. Codex review; the human runs `uv run pytest`, reads the diff and merges.
-- **Blockers:** the paid GPT run waits on the human's OK; Qwen waits on the human's Colab run.
+  1. The human labels both `raw/hijack_sample.csv` files (`human_label` = `hijack` or `not_hijack`), then runs `uv run python -m promptshield.baselines.hijack_check --sample <csv> --out <judge>/raw/hijack_check.json` for each judge.
+  2. Codex review; the human runs `uv run pytest`, reads the diff and merges.
+- **Blockers:** none.
