@@ -1,0 +1,13 @@
+{
+ "counts": {
+  "fn": 0,
+  "fp": 0,
+  "tn": 50,
+  "tp": 0
+ },
+ "note": "stratified sample (up to 50 flagged + 50 not flagged); recall is on this sample",
+ "precision": null,
+ "recall": null,
+ "rows": 50,
+ "sample": "results/step-3/gpt_6_luna_judge/raw/hijack_sample.csv"
+}

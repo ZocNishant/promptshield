@@ -236,7 +236,7 @@ def test_model_ids_must_agree(fx, data, write_model, tmp_path):
 
 
 def test_seed_mean_is_overflow_safe():
-    from promptshield.eval.evaluate import _mean_over_seeds
+    from promptshield.eval.val_threshold import mean_over_seeds as _mean_over_seeds
 
     assert _mean_over_seeds({0: {7: 1e308}, 1: {7: 1e308}}) == {7: 1e308}
     assert _mean_over_seeds({0: {7: -1e308}, 1: {7: -1e308}, 2: {7: -1e308}}) == {7: -1e308}

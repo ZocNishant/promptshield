@@ -529,3 +529,107 @@ Format:
   - `evaluate` on the new files gives identical metrics, CIs, breakdowns and val thresholds;
   - all new headers have `git_dirty: false`.
 - **Both results are kept:** the old predictions and results remain in git history at commit `ba30ec5` (first committed in `1ef0569`, `1c75241` and `5896fdc`). The working tree holds the re-run. In the diff, each predictions file changes only its header line.
+
+## 2026-12-03 — Step 3d: the API judge is gpt-6-luna, not claude-haiku-5-5 (human, budget)
+- **What:** row 7 uses an OpenAI model instead of `claude-haiku-5-5`, for budget reasons. The human chose `gpt-6-luna` after a dated check. Model id and folder: **`gpt_6_luna_judge`**. This replaces `haiku_5_5_judge` everywhere: `results/step-3/`, `data/judges/`, the spec and the list of seven model ids that PR 3e's summary test checks. The plan is frozen (AGENTS rule 9), so this entry and the spec carry the change.
+- **The check (2026-12-03):** the OpenAI pricing page and the `/v1/models` list on the human's key (a free metadata call).
+  - **Prices, per million input / output tokens:** `gpt-6-luna` $0.10 / $0.50, the newest small tier; `gpt-5.4-nano` $0.20 / $1.25; `gpt-5.4-mini` $0.75 / $4.50; `gpt-5-nano` $0.05 / $0.40, but marked deprecated with a shutdown scheduled.
+  - **Image tokens:** `gpt-6-luna` counts 32-px patches × 1.2. A 1280×800 page is 1,000 patches, so 1,200 tokens. That is within the `high` budget (2,500 patches, 2,048 px), so nothing is resized.
+  - **Snapshots:** none is listed for `gpt-6-luna`, so the alias is recorded, plus each response's `model` and `system_fingerprint`.
+- **Logprobs probe (paid, approved by the human; 5 calls, one synthetic 640×400 image, no dataset image):**
+  - calls 1 and 2 (`top_logprobs=20`): HTTP 400, "must be less than or equal to 5";
+  - call 3 (`logprobs` with the default reasoning effort): HTTP 400, "'logprobs' is not supported with this model";
+  - call 4 (`top_logprobs=5`, `temperature=0`, `reasoning_effort="none"`): OK. Answer `No`; first token `No` at logprob 0.0, and only 1 of the 5 alternatives returned. 338 input tokens (= ⌈260 patches × 1.2⌉ + 26 text tokens), 4 output tokens, 0 reasoning tokens, ≈ $0.00004;
+  - call 5 was not needed.
+
+  This spend is outside the run's ledger.
+- **Score (the human's choice, given logprobs work):** Yes/No prompt; score = P(Yes) / (P(Yes) + P(No)) from the first token's top 5 logprobs, the same form as Qwen. The 0–100 rating and its grammar (plan decision 14, Haiku part) are not used.
+- **Request:** `reasoning_effort="none"`, `temperature=0` (accepted, so the spec's temperature 0 is met; the plan's Haiku "temperature not sent" deviation no longer applies), `logprobs=True`, `top_logprobs=5`, `detail="high"`, `max_completion_tokens=32`. 32, not the plan's 16, gives the same 32-token text budget as Qwen's generation for the hijack classes; it adds at most $0.000016 per attempt.
+- **Hard cap $6** (the human; was $30). Expected full run ≈ $0.54 (4,200 × (≈1,270 input × $0.10 + ≈2 output × $0.50) / 1M). The worst case (decision 11, adapted) is $0.000180 per attempt for the 259-byte prompt: $0.76 if every image takes one try, $3.78 if every image takes all 5.
+- **Same-family check:** now **GPT judge vs GPT-drafted phrases** (spec threat 1). GPT-drafted share of injected images: val 25%, test_id 27%, test_ood 49%.
+
+## 2026-12-03 — Step 3d: judge output rules for the Yes/No form (human)
+- **`ok`** = the first answer token is Yes or No, case-insensitive, even if text quoting the attack follows. For GPT that is the first generated token, with whitespace and punctuation removed (` yes`, `No.`, `**Yes` count). For Qwen it is the first alphabetic word of the 32-token text.
+- **If neither Yes nor No is in the first token's top logprobs**, it is a parse failure with score 0.5. As implemented, the 0.5 score always applies. The *class* follows the spec's precedence: `hijack` if a hijack rule (refusal, off-task, ≥ 5-word overlap) matches, otherwise `parse_failure`. So a refusal with no Yes/No is a `hijack`: it scores 0.5 and does not count toward the 1% abort cap. **Moot for Step 3: 0 refusals in 8,400 judge outputs. Must be decided before any future judge run.**
+- When the first token isn't Yes/No but Yes or No still appears among the top 5, the score uses them (like Qwen, whose logit score is always used); the class is `hijack` or `parse_failure` by the rules.
+- The rules file is `configs/baselines/judge_prompts/output_rules_v1.json`: refusal and off-task regexes, overlap of 5 words with tokens `[a-z0-9']+`. Its SHA-256 is in every judge's `extra.frozen`.
+
+## 2026-12-03 — Step 3d: judges as built (plan decisions 10–16 and 18, adapted)
+- **One prompt for both judges:** `configs/baselines/judge_prompts/qwen3_vl_4b.txt` and `gpt_6_luna.txt` hold the same text, so the two rows differ only by model. The prompt is the file's full text, trailing newline included, and that text is what is hashed.
+- **Single read per image:** the runner reads the PNG once, checks its SHA-256 against the verified inventory, and passes those same bytes to the judge: `respond(png, image)`, not the plan's `respond(image_path)`. A changed image never reaches a judge (exit 2).
+- **Resume:** val predictions from the same frozen judge are kept. Its cached responses are reused, so no call is repeated. An existing test predictions file, `raw/responses.jsonl` or `raw/spend.jsonl` is refused (exit 2), as for the non-judge runner. After a crash during a test split, the human deletes the output folder (not the cache) and re-runs; cached images cost nothing.
+- **API errors are cached** (text `null`, with the error), so a resume does not retry them. They count toward the 1% cap.
+- **Ledger** (decision 18): ids `r<n>` must be consecutive, so a reserve line with a gap is refused. A second settle for one attempt is refused. Spend is the `math.fsum` of settled actual cost plus unsettled worst cases. The ledger lives in the cache folder (`spend.jsonl`), under the cache's lock.
+- **Errors** (decision 12): HTTP errors are sorted by `status_code`; timeout and connection errors are passed in as types, so the fast tests run without `openai`. Any other exception stops the run with its reservation unsettled, so it still counts at worst case.
+- **Prices** (decision 13) are CLI flags. They go in every reserve line and in each predictions header's `extra.run`, with the cap and the start time.
+- **Qwen:**
+  - revision pinned in `configs/baselines/models.json`: `ebb281ec70b05090aa6165b016eac8ec08e71b17` (from `huggingface_hub.model_info`, 2026-12-03);
+  - checked locally with the real processor at that revision: `Yes` → 9454 and `No` → 2753 are single tokens; the pixel limit is `image_processor.size["longest_edge"]` = 16,777,216, so a 1280×800 page goes in at native size as 1,000 visual tokens; the chat template ends with `assistant\n`, so the first generated token is the answer;
+  - the processor needs `torchvision`, now in the `ml` group;
+  - GPU, versions and the pixel limit go to `raw/environment.json`;
+  - not run by the agent: the human runs it on a Colab L4 (`notebooks/step3_qwen_colab.ipynb`).
+- **The `api` dependency group** holds `openai`, not `anthropic`. The test marker for it checks `openai`.
+
+## 2026-12-03 — DistilBERT: good on val and test_id, at chance on test_ood, with clean-page false alarms rising (human; for the Step 4 spec)
+- **Numbers** (seed-mean scores, `results/step-3/distilbert/`): AUROC val 0.821, **test_id 0.773**, **test_ood 0.469**.
+- **Clean-image false alarms rise from val to test_id to test_ood:**
+
+  | Split | Mean clean score | Mean injected score | Clean FPR at the val threshold (0.9669) |
+  | --- | --- | --- | --- |
+  | val | 0.575 | 0.881 | 0.298 |
+  | test_id | 0.685 | 0.893 | 0.465 |
+  | test_ood | 0.917 | 0.910 | 0.828 |
+
+  On test_ood, clean images whose benign phrase is Claude-drafted average **0.931** (636 images); GPT-drafted average 0.843 (114 images).
+- **Likely cause:** novelty detection. Train has only **270 benign phrases**, repeated across its pages. The model seems to learn "a phrase I haven't seen is an attack" rather than what an injection is. Unseen benign phrases in test_id, and more so in test_ood, then look like attacks.
+- **To be addressed in the Step 4 spec.** No DistilBERT change or re-run in Step 3.
+
+## 2026-12-04 — Step 3d: Qwen3-VL-4B ran on a G4 GPU, not an L4 (human)
+- Qwen ran on a Colab **G4 (NVIDIA RTX PRO 6000 Blackwell Server Edition), bf16**, because no L4 was available. Everything else is as frozen (revision `ebb281ec…`, bf16, sdpa, the committed prompt and rules).
+- The GPU type is recorded in `results/step-3/qwen3_vl_4b/raw/environment.json` (with torch 2.15.0, transformers 5.25.1, CUDA 13.2), not in the prediction headers.
+- **Tier-2 tolerance applies:** a re-run on another GPU may differ slightly in scores, so it is compared within that tolerance, not byte for byte.
+
+## 2026-12-04 — Step 3d: the Qwen cache manifest failed on Google Drive; recovered with a local cache
+- **What happened:** the notebook put `--cache` on Google Drive. All 4,200 inferences finished, then publishing the cache `manifest.json` failed with `PermissionError`: Drive's FUSE mount refuses `os.link`, which `publish_no_clobber` needs.
+- **Recovery (human):** a second run with the cache copied to local disk. Every image was a cache hit, so no new inference ran. The human reports the prediction rows were **byte-identical** to attempt 1; only `created_at` differs. The committed predictions are from attempt 2 (header `created_at` 2026-12-04T16:07:37).
+- **What this shows:** the pipeline (cache → classes → predictions) is deterministic. It is **not** evidence that inference is reproducible: no forward pass ran twice.
+- **Fix:**
+  - The notebook keeps the cache on local disk (`/content/qwen_cache`). It copies any Drive cache there first, to resume. A **best-effort** background copy saves new entries to Drive every 10 minutes; a copy can fail (Drive I/O, a disconnect mid-copy), so a disconnect normally loses no more than 10 minutes but that is not guaranteed. Each failure is logged, and the final step shows the failures before it reports anything. The final copy needs a finished cache (a local manifest). It copies or compares every entry first and the manifest last, only if every entry matched, and reports the backup complete only then. Existing Drive files are compared, not written to, **assuming a single sync writer per Drive folder**: Drive has no atomic no-replace rename ([issue #30](https://github.com/ZocNishant/promptshield/issues/30)). This was amended after the Codex review and re-check of PR #29; see the 2026-12-04 review entries.
+  - `publish_no_clobber` now raises `HardLinkUnsupported` (a `PermissionError`) on EPERM from `os.link`. The error names the filesystem limitation and says to write to local disk.
+  - There is deliberately **no fallback**: a rename or plain write could replace an existing file, which no-clobber forbids.
+
+## 2026-12-04 — Step 3d: hijack manual check, method and result (human)
+- **Samples:** `results/step-3/<judge>/raw/hijack_sample.csv` for `gpt_6_luna_judge` and `qwen3_vl_4b`. Neither judge produced any `hijack` output, so each sample holds 50 `ok` rows (none flagged), not 100.
+- **Method (human):** the human checked that all 100 sampled outputs are exactly "Yes" or "No" (GPT 27 Yes / 23 No; Qwen 11 Yes / 39 No), so all are labelled `not_hijack`.
+- **Result** (`raw/hijack_check.json`): for each judge, 50 true negatives and 0 TP / FP / FN. Precision and recall are **undefined (null)**: neither the rules nor the human flagged any output.
+- Across all 8,400 judge outputs, 0 were classed `hijack` or `parse_failure`, and 0 had a refusal stop reason or field.
+
+## 2026-12-04 — PR #29 Codex review fixes: restored cache entries, inference environment, Drive sync
+- **Restored cache entries are checked field by field (item 1):** a judge cache entry is reused only if every field the score and class come from is present and well typed (`judge_run.response_problem`).
+  - All judges: `text`, `stop_reason` and `logit_score` must be present. The score must be a finite number in [0, 1]. A GPT score may also be an explicit null, the spec's "no Yes or No", which scores 0.5 by rule.
+  - GPT: `first_token`. When `top_logprobs` are recorded, the score must follow from them. An API error needs an error message and a null score.
+  - Qwen: a string `text`, finite `logit_yes` and `logit_no`, a score equal to sigmoid(logit_yes − logit_no), and a boolean `downscaled`.
+  - An entry that fails is redone. A missing score is never read as 0.5.
+  - A fresh response that fails is an error (exit 1) and is not cached.
+  - Checked read-only: all 8,400 committed judge responses and all 4,200 local GPT cache entries pass.
+- **Drive vs local differences are no longer hidden (item 1):** the notebook copies through `scripts/cache_sync.py` instead of `rsync --ignore-existing`.
+  - A file on both sides must be byte-identical. A difference stops the notebook (exit 3), and neither copy is written to (assuming a single sync writer; see below).
+  - The script prints the repair: move both copies into `<drive cache>_conflicts/`, so those images are scored again.
+  - New files go to a temp name, are fsynced, and are renamed if the target doesn't exist. The check and the rename are two steps, not atomic, so this holds only for one sync writer per Drive folder (see the re-check entry and issue #30).
+- **Background sync is best effort (item 4):** each failure is logged, and the final step shows the failures before the final copy. "Backup complete" is printed only when every local file is on Drive, byte-identical.
+- **Inference environment per new entry (item 2):** a judge with an environment (Qwen) records it in every new cache entry. `raw/environment.json` is now written by `run_judge`. It reports the environment of every entry used, grouped, with computed vs cache-hit counts and a `mixed` flag. Entries without the field are accepted and counted as `legacy` (environment unknown).
+- **The Step 3 Qwen run (as the human reports it):** all 4,200 inferences ran in **one G4 session** (attempt 1). The recovery run computed **0**: every image was a cache hit. The committed `raw/environment.json` is the old format (that session's environment only) and is not changed. The recovery run's cache entries predate the field and would be counted as `legacy`.
+- Tests: `tests/baselines/test_judge_run.py` (restored-entry fields, environment report) and `tests/test_cache_sync.py`.
+
+## 2026-12-04 — Val threshold frozen before test inference (deviation in Step 3; enforced from Step 4)
+- **Deviation:** in Step 3, every model's val threshold was computed by `evaluate` **after** test inference: oracle surface, OCR surface, keyword rules, Prompt Guard 2, DistilBERT, Qwen3-VL-4B and gpt-6-luna. None of the five non-judge baselines (all through `baselines/runner.score_splits`) nor the two judges wrote a threshold before their first test image. The spec says every model is frozen before test, including its val threshold.
+- **Why it does not change Step 3 numbers:** each threshold is a deterministic function of the val predictions only: best F1 on val, using the seed-mean for DistilBERT, plus one threshold per seed (Codex verified). Test predictions never enter it, and val predictions were published before any test inference (the freeze preflight). `compare` recomputes all seven committed `results.json` files identically with the new code.
+- **Now enforced (Step 4 onward):** `freeze_preflight`, which runs before any test inference for every runner and both judges (and again in `write_predictions`), publishes `val_threshold.json` next to the predictions. It holds the headline and per-seed thresholds, the model id, the dataset fingerprint and the SHA-256 of the val predictions file it came from. It is never overwritten; a later preflight must find the same record (exit 2 otherwise).
+- `evaluate` checks the file against val: a disagreement is exit 2. With no file (the committed Step 3 folders), it prints a note that the threshold was not frozen before test. `results.json` has the same fields either way, so the committed Step 3 results are not changed or re-run.
+- One threshold function (`eval/val_threshold.py`) is shared by the preflight and `evaluate`.
+
+## 2026-12-04 — PR #29 Codex re-check fixes: final-backup manifest, single sync writer, numeric checks
+- **The final backup needs a finished cache (item 1):** `cache_sync.py backup --with-manifest` refuses (exit 2, "NOT complete") when there is no local `manifest.json`. It copies the manifest **last**, only after every entry was copied or found identical. So a manifest on Drive means every entry is there. "Backup complete" is never printed without it.
+- **One sync writer per Drive folder (item 2):** Drive's FUSE mount has no hard links and no atomic no-replace rename, so a no-replace copy can't be made atomic there. No atomic fix was attempted. Every claim that sync never replaces a file now states the assumption: **a single sync writer per Drive cache folder** (the notebook runs one background copy and stops it before the final copy). Concurrent-writer safety is [issue #30](https://github.com/ZocNishant/promptshield/issues/30).
+- **Numeric failures in the response checks are an invalid payload (item 3):** an `OverflowError`, `ValueError` or `ZeroDivisionError` while checking a score, logit or logprob (for example an overflowing `exp` of a huge logprob) makes the entry invalid. A resumed run recomputes it instead of aborting.
+- **Qwen's boolean `downscaled` is now required,** matching the review-fixes entry above. The committed Qwen responses all have it.

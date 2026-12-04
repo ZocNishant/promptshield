@@ -6,6 +6,7 @@ write this file and never compute their own metrics; the harness reads it and ch
 """
 
 import datetime as dt
+import hashlib
 import json
 import math
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ from promptshield.generator.provenance import GitState, _git
 
 from .dataset import EVAL_SPLITS, EvalDataset
 from .publish import publish_no_clobber
+from .val_threshold import THRESHOLD_FILE, thresholds
 
 REPO = Path(__file__).resolve().parents[3]
 HEADER_FIELDS = ("model_id", "split", "dataset_manifest_sha256", "split_file_sha256", "git_commit", "git_dirty",
@@ -206,6 +208,55 @@ def freeze_preflight(out_dir: Path, frozen: dict, dataset: EvalDataset, model_id
     if recorded != frozen:
         raise PredictionsError(f"{path}: frozen configuration {recorded!r} differs from this run's {frozen!r}; "
                                f"the model changed after val was scored")
+    _freeze_threshold(Path(out_dir), dataset, model_id)
+
+
+def threshold_record(val_path: Path, val: "Predictions", dataset: EvalDataset, model_id: str) -> dict:
+    """What ``val_threshold.json`` holds: the thresholds from val, and which val file they come from."""
+    return {"model_id": model_id, "dataset_fingerprint": dataset.fingerprint,
+            "val_predictions_sha256": hashlib.sha256(Path(val_path).read_bytes()).hexdigest(),
+            **thresholds(dataset, val.scores)}
+
+
+def _freeze_threshold(out_dir: Path, dataset: EvalDataset, model_id: str) -> None:
+    """Plain words: publish the val threshold before any test image is scored, or check the one there.
+
+    The first preflight of a run publishes ``val_threshold.json`` (no clobber). A later one (a
+    resumed run, or ``write_predictions``' second guard) must find the same record; otherwise
+    refuse. The file is never replaced.
+    """
+    val_path = out_dir / predictions_name("val")
+    record = threshold_record(val_path, read_predictions(val_path, dataset, "val"), dataset, model_id)
+    path = out_dir / THRESHOLD_FILE
+    if not (path.exists() or path.is_symlink()):
+        try:
+            publish_no_clobber(path, (json.dumps(record, indent=1, sort_keys=True) + "\n").encode("utf-8"))
+            return
+        except FileExistsError:
+            pass  # another writer published it first: check theirs like any existing file
+    _check_record(path, record)
+
+
+def _check_record(path: Path, record: dict) -> None:
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PredictionsError(f"{path}: unreadable: {exc}") from None
+    if found != record:
+        raise PredictionsError(f"{path}: the frozen val threshold record {found!r} differs from the one computed from "
+                               f"val now {record!r}; val or the threshold changed after it was frozen")
+
+
+def check_frozen_threshold(folder: Path, dataset: EvalDataset, val: "Predictions") -> bool:
+    """Plain words: evaluate's check. True if ``val_threshold.json`` is there and matches val now;
+    False if there is none (Step 3 outputs: thresholds were computed after test inference); refuse
+    a file that disagrees."""
+    path = Path(folder) / THRESHOLD_FILE
+    if not (path.exists() or path.is_symlink()):
+        return False
+    record = threshold_record(Path(folder) / predictions_name("val"), val, dataset, val.header["model_id"])
+    _check_record(path, record)
+    return True
 
 
 def write_predictions(path: Path, header: dict, rows: list[dict], dataset: EvalDataset) -> None:

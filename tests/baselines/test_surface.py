@@ -85,13 +85,15 @@ def test_score_splits_val_first_then_preflight_then_test(data, tmp_path, monkeyp
 
     def score_split(split):
         calls.append(split)
+        if split != "val":  # the val threshold is on disk before any test scoring (Codex review of PR #29)
+            assert (tmp_path / "m" / "val_threshold.json").exists()
         return fake_rows(data, split)
 
     monkeypatch.setattr(runner, "freeze_preflight", preflight)
     runner.score_splits(data, tmp_path / "m", "m", {"C": 1.0}, {"input": "x"}, score_split)
     assert calls == ["val", "preflight", "test_id", "test_ood"]
     assert sorted(p.name for p in (tmp_path / "m").iterdir()) == [
-        "predictions-test_id.jsonl", "predictions-test_ood.jsonl", "predictions-val.jsonl"]
+        "predictions-test_id.jsonl", "predictions-test_ood.jsonl", "predictions-val.jsonl", "val_threshold.json"]
     header = json.loads((tmp_path / "m" / "predictions-test_id.jsonl").read_text().splitlines()[0])
     assert header["extra"] == {"input": "x", "frozen": {"C": 1.0}}
 
