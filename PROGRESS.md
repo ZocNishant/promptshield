@@ -356,7 +356,19 @@ Format:
     - model, loss, recipe, augmentation and compute.
   - `paper/notes.md`: the Claude-only families threat.
   - No code changed.
+  - **Codex review fixes (2026-12-04):** all P1–P3 handled per the human's decisions:
+    - two locks (before training; after val, before test);
+    - all three matched seeds needed for the confirmatory claim, with run-failure classes and exact loss windows;
+    - the centred Hall & Wilson bootstrap;
+    - the "MDD" renamed to an interval half-width trigger;
+    - raw logits in predictions for the incremental-value analysis;
+    - complete accumulated-update spike and an L4 marked unmeasured;
+    - the exposure gate scoped to the aux arm;
+    - exact step-matched stops (9,564 updates);
+    - an explicit threshold mode;
+    - verifiable curation and OOD guard;
+    - P3 wording and T11.
 - **Next:**
-  1. Codex review; the human reads the diff and merges.
-  2. 4a: feasibility spike, with N and R recorded from the human's Colab page.
+  1. Codex re-check; the human reads the diff and merges.
+  2. 4a: feasibility spike, with N and R_gpu recorded from the human's Colab page.
 - **Blockers:** none.

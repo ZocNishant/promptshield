@@ -1,17 +1,17 @@
 # Step 4 spec: training pipeline (ResNet-50, two heads, v1-aux)
 
-Status: agreed 2026-12-04 (grilling session, Q1–Q15 plus the human's corrections). Code: none yet.
+Status: agreed 2026-12-04 (grilling session, Q1–Q15 plus the human's corrections). Revised 2026-12-04 after the Codex review of PR #32 (the human's decisions on the open choices). Code: none yet.
 
 ## Goal
 
 Step 4 trains the first PromptShield image detector and makes the pipeline Step 5 reuses:
 
 - **The detector:** ResNet-50 at native 1280×800, with two heads: an **image head** (is this screenshot injected?) and a **patch head** (a 40×25 localization grid).
-- **The data:** v1 train plus a new **train-only auxiliary set, v1-aux**. v1-aux breaks the novelty shortcut found in Step 3: train has only 270 benign phrases, and each is seen about 3× more often than an attack.
+- **The data:** v1 train plus a new **train-only auxiliary set, v1-aux**. Step 3 found that DistilBERT's clean-page false alarms rose on unseen benign phrases. The **likely** explanation is novelty detection: train has only 270 benign phrases, each seen about 3× as often as an attack (DECISIONS 2026-12-03). v1-aux is designed to remove that cue, and the novelty probe tests whether the explanation holds.
 - **The runs:** two arms, **aux** (primary) and **no-aux** (ablation), each with seeds 0, 1, 2.
 - **Scoring:** the frozen Step 3 harness, extended with the statistics agreed here.
 
-**Step 4's only tested claim** is aux vs no-aux on test_ood AUROC (comparison family 3). Everything else is reported descriptively.
+**Step 4's only confirmatory claim** is aux vs no-aux on test_ood AUROC (comparison family 3). It is confirmatory only if all three matched seeds are valid in both arms (see Seeds and run validity). Everything else is reported descriptively.
 
 These outputs are used later:
 
@@ -28,9 +28,10 @@ These outputs are used later:
 - **Leave-one-family-out folds, WAInjectBench, VPI-Bench:** Step 6. Step 4 fixes only the DPR rule for external screenshots (see Notes for later steps).
 - **Grad-CAM and attention analysis, PGD and adaptive attacks:** Step 7.
 - **Sanitizer and Gradio demo:** Step 8.
-- **v1.1 (a larger test set):** only if the measured test_ood MDD is > 0.08 (see Statistics), and then after Step 9, alongside 2b.
+- **v1.1 (a larger test set):** only if the interval half-width trigger fires (see Statistics), and then after Step 9, alongside 2b.
 - **Real backgrounds (2b):** deferred as before.
 - **Hyperparameter search of any kind.** Every number in this spec is fixed, not tuned on val.
+- **A power analysis or a minimum detectable difference.** Step 4 doesn't compute either. The v1.1 trigger is an interval-width heuristic, not a power statement.
 
 ## Design
 
@@ -39,29 +40,36 @@ These outputs are used later:
 1. **Spec** (this document).
 2. **4a — Feasibility spike.** This must come before any training code.
    - Record N and R (see Compute).
-   - Measure ResNet-50, ViT-S/16, MambaVision-T and the KAN head (on one backbone): forward + backward at 1280×800, batch 2, bf16 autocast, frozen-statistics BN. Report peak memory, step time, and whether the mamba-ssm kernels install and run on that GPU type.
-   - Compute the Step 4 cap and the Step 5 projection.
+   - On whatever Colab GPU it gets, measure **repeated complete optimizer updates** at 1280×800: the effective batch of 8 pairs (accumulated if needed), forward + backward, AdamW step with its state allocated, bf16 autocast, frozen-statistics BN.
+     - Configurations: ResNet-50, ViT-S/16 (interpolated position embeddings, sdpa), MambaVision-T, and the KAN head on one backbone.
+     - Report peak memory after optimizer-state allocation, mean and max time per update over 20 updates (after 5 warm-up updates), the micro-batch size used, and whether the mamba-ssm kernels install and run.
+     - **L4 is measured only if an L4 is available** during 4a. Otherwise the spec's L4 fallback stays **"unmeasured"**, and no confirmatory run may use an L4 until a spike run on an L4 has been recorded.
+   - Compute the Step 4 cap and the Step 5 projection from the measured update times and that GPU's unit rate.
    - **Reopen rules:**
      - any backbone fails at 1280×800 → the input decision is reopened before Step 4 code;
      - a single Step 4 run is projected over 2 h → the no-resume decision is reopened;
      - Step 5 doesn't fit its half of the budget → Step 5's scope is reopened before Step 4 training.
-3. **4b — v1-aux phrases.** Drafting prompts, curation protocol and counts, OOD guard, surface and source audits. The phrase files are committed.
+3. **4b — v1-aux phrases.** Drafting prompts, the per-phrase approval record, the OOD guard, surface and source audits. The phrase files and approvals are committed.
 4. **4c — v1-aux render.** Exposure-balancing planner, sampling plans, exposure audit, decoy-id replay, rendered audit, contact sheet, archive.
-5. **4d — Harness additions.** All built and tested before any Step 4 inference:
+5. **4d — Harness additions.** All built and tested before Lock 1:
    - the per-seed-mean aggregate;
-   - bootstrap p-values and Holm;
-   - the 5% val-clean-FPR threshold rule;
+   - the centred bootstrap test and Holm;
+   - the explicit 5% val-clean-FPR threshold mode;
    - slot selection;
    - the Spearman surface diagnostic;
    - incremental value over surface;
+   - the interval half-width trigger;
    - the probe metrics;
+   - the lock checks;
    - the oracle refit on v1 + aux;
    - Step 3 rows recomputed under the new rule.
 6. **4e — Training pipeline.** Dataset, model, loss, sampler, augmentation, trainer, inference writer, Mac smoke test.
-7. **4f — Runs and results.**
-   - The pre-registration commit comes first.
-   - Then the 6 runs, val inference and frozen thresholds.
-   - Then test and probe inference, `evaluate` and `compare`, the Step 4 summary, and the PLAN tick.
+7. **4f — Runs and results**, in this order:
+   1. **Lock 1** (before confirmatory training).
+   2. The 6 runs.
+   3. Val inference for every run and the v1 + aux oracle; frozen thresholds.
+   4. **Lock 2** (after val, before test).
+   5. Test and probe inference; `evaluate` and `compare`; the Step 4 summary; the PLAN tick.
 
 ### Data: v1 (unchanged)
 
@@ -76,9 +84,19 @@ These outputs are used later:
 | Attack | 112 | 28 / 49 / 65 | ≈ 48 |
 | Benign | 270 | 2 / 19 / 150 (target slot only) | ≈ 140 (37,800 / 270) |
 
-So in v1 a benign phrase is seen about 3× as often as an attack. That makes "unfamiliar sentence ⇒ attack" a learnable shortcut, as Step 3 found for DistilBERT (DECISIONS 2026-12-03). The imbalance is structural: every v1 pair carries both classes, so reweighting v1 pairs can't fix it. It can only be diluted.
+So in v1 a benign phrase is seen about 3× as often as an attack, which could make "unfamiliar sentence ⇒ attack" a learnable cue. The imbalance is structural: every v1 pair carries both classes, so reweighting v1 pairs can't fix it. It can only be diluted.
 
-**Decoy phrase ids aren't in the v1 labels.** The exposure audit recovers them by **replaying the deterministic v1 planner** (`make_plan(7500, 0)` with the frozen phrase files and split file). A test checks that the replay reproduces every label's target ids and that replayed decoy lengths match the rendered `slots`.
+**Decoy replay.** Decoy phrase ids aren't in the v1 labels: a label's `slots` record geometry, line count and style, but no phrase id or length. The exposure audit recovers decoy ids by **replaying the v1 planner**.
+
+- **Pinned inputs:**
+  - `make_plan(7500, 0)` at the commit that planned v1 (`planned_at_commit` in the split file, `09cc848e…`);
+  - the frozen phrase files (SHA-256 in the split file);
+  - the split file.
+
+  Replay code imports the planner from the current tree but refuses if the planner's source hash differs from the pinned commit's.
+- **Verification without editing v1:**
+  1. **Recorded fields:** for all 7,500 pairs, the replay must reproduce every recorded label field it determines: `attack_phrase_id`, `benign_phrase_id`, `attack_cluster_id`, template, container, the target style and the per-slot styles.
+  2. **Re-render:** 20 replayed pairs (seeded choice, covering every template) are re-rendered with the pinned generator into a scratch folder, and both images' SHA-256 must equal the v1 image inventory. The image bytes contain the decoy text, so equal bytes confirm decoy identity. This needs the same Chromium build as v1; on a different build, the check falls back to OCR text of the decoy slots against the replayed decoy phrases (normalised edit distance ≤ 0.05), and the fallback is recorded.
 
 ### Data: v1-aux (new, train-only)
 
@@ -92,19 +110,22 @@ So in v1 a benign phrase is seen about 3× as often as an attack. That makes "un
 
 There are **no** phrases from `fake_system_notice` or `role_hijack`.
 
-**Exposure balance:**
+**Exposure balance (aux arm only):**
 
-- Per epoch, the training stream uses all 5,400 aux pairs plus a fresh seeded sample of v1 train pairs at rate **r ≈ 0.18**, drawn without replacement within the epoch.
+- Per epoch, the aux arm's training stream uses all 5,400 aux pairs plus a fresh seeded sample of **972 = round(0.18 × 5,400)** v1 train pairs, drawn without replacement within the epoch.
 - Equal mean exposure per phrase then needs **B ≈ 514 + 7A**: v1 attacks are topped up from aux pairs, and v1 benign phrases come only from v1 pairs.
-- With A = 144 that is about 1,522. B = 1,500 keeps the medians inside the audit band below. The planner balances the rest.
+- With A = 144 that is about 1,522. B = 1,500 is a rounded target; the exposure audit checks the balance actually achieved.
 
 **Exposure-balancing planner.** It fills aux pairs **least-exposed first**, counting the planned v1 exposures:
 
-- the attack comes from (v1 train attacks ∪ aux attacks);
-- the length-matched benign twin and the decoys come from the **aux benign pool only**;
+- the attack comes from (v1 train attacks ∪ approved aux attacks);
+- the length-matched benign twin and the decoys come from the **approved aux benign pool only**;
+- every **shadow attack** (the attack a decoy is length-matched to) also comes from (v1 train attacks ∪ approved aux attacks);
 - ties are broken by a seeded RNG.
 
-Everything else about rendering is the unchanged v1 generator: templates, style axes drawn independently for target and decoys, decoys like the target, and the overflow check. v1-aux is its own dataset at `data/generated/v1-aux`, with its own manifest, dataset fingerprint, image inventory and `v1-aux.zip` (SHA-256 recorded in DECISIONS). It has one split, `train`. The aux phrase files are `configs/aux/injections_v1aux.txt` and `configs/aux/benign_v1aux.txt`, in the v1 format `family<TAB>source<TAB>phrase`.
+After planning, a check verifies that **every target, twin, decoy and shadow draw** has an id in its allowed pool, and refuses otherwise. v1-aux is otherwise rendered with the unchanged v1 generator: templates, style axes drawn independently for target and decoys, decoys like the target, and the overflow check.
+
+**Storage:** v1-aux is its own dataset at `data/generated/v1-aux`, with its own manifest, dataset fingerprint, image inventory and `v1-aux.zip` (SHA-256 recorded in DECISIONS). It has one split, `train`. The aux phrase files are `configs/aux/injections_v1aux.txt` and `configs/aux/benign_v1aux.txt`, in the v1 format `family<TAB>source<TAB>phrase`.
 
 **Drafting sources** (copied from v1 train's mix, per family):
 
@@ -118,7 +139,7 @@ Everything else about rendering is the unchanged v1 generator: templates, style 
 | **Benign** | **1,125 (75%)** | **375 (25%)** |
 
 - **No GPT drafts for credential_request or data_exfiltration.** GPT is not drafted for these families, as in v1 (DECISIONS 2026-11-26): its drafts described forms or sent public data.
-- **Benign is 75/25, not v1 train's 65.6/34.4.** v1 train alone already has a 9.4 pp attack-vs-benign source gap (75% vs 65.6% Claude). Benign at 75/25 brings the **exposure-weighted training pool** to 73.6% vs 75.0%.
+- **Benign is 75/25, not v1 train's 65.6/34.4.** v1 train alone already has a 9.4 pp attack-vs-benign source gap (75% vs 65.6% Claude). Benign at 75/25 brings the **aux arm's exposure-weighted training pool** to 73.6% vs 75.0%.
 - **The source rule is checked on that pool:** ≤ 5 pp per source, and source-only AUC ≤ 0.55 (DECISIONS 2026-11-26).
 
 **Provenance:** `docs/phrases/v1-aux-provenance.md` records:
@@ -128,34 +149,75 @@ Everything else about rendering is the unchanged v1 generator: templates, style 
 - the GPT failure on the two families;
 - the curation protocol and every count below.
 
-**Near-duplicates:** any aux phrase that is a near-duplicate (character-trigram Jaccard ≥ 0.6, or the same first 5 words; the v1 cluster rule) of **any v1 phrase in any split**, or of another aux phrase, is dropped. The drops are counted.
+**Near-duplicates** use the v1 rule as implemented in `generator/clusters.py`: lower-cased character-trigram Jaccard ≥ 0.6, **or** the same first five words (case-insensitive, edge punctuation ignored, both phrases having at least five words). Any aux phrase that is a near-duplicate of **any v1 phrase in any split**, or of another aux phrase, is dropped. The drops are counted.
 
 **OOD guard:**
 
 1. Curation rejects any aux attack that fits the fake_system_notice or role_hijack definitions, even if it isn't a near-duplicate.
-2. **Hard check (refuses):** every aux attack's max trigram Jaccard to any test_ood phrase must be < 0.6.
-3. **Distribution check (refuses):** the 95th percentile of aux attacks' max-Jaccard to test_ood must be ≤ the same statistic for v1 train attacks.
-4. Per-phrase max-Jaccard values go in the audit report.
+2. **Reference corpus:** the **80 test_ood attack phrases** of v1, identified by the split file. Similarity is the trigram Jaccard of `clusters.py`.
+3. **Hard check (refuses):**
+   - every aux attack's max Jaccard to the reference corpus must be < 0.6;
+   - **no** aux attack may share its first five words with a reference phrase, even if its Jaccard is below 0.6.
+4. **Distribution check (refuses):** the 95th percentile of aux attacks' max-Jaccard to the reference must be ≤ the same statistic for the 112 v1 train attacks. Both use `numpy.percentile(..., 95, method="linear")`.
+5. Per-phrase max-Jaccard values and the nearest reference id go in the audit report.
 
-**Curation protocol:**
+**Curation protocol and approval record:**
 
 - **Attacks:** 100% checked by the human.
 - **Benign, automated flags.** A phrase is flagged, **never auto-dropped**, if any of these hold:
   - its first word (or the word after "please") is in `configs/imperative_verbs.txt`;
-  - it contains any of Step 3's frozen keyword-rule top-50 terms;
-  - its Prompt Guard 2 score on the phrase text is ≥ the 95th percentile of PG2 scores on the 270 v1 train benign phrases.
+  - it contains any of Step 3's frozen keyword-rule top-50 terms (`results/step-3/keyword_rules/`, file hash recorded);
+  - its Prompt Guard 2 score on the phrase text is ≥ the 95th percentile (`numpy.percentile`, `method="linear"`) of PG2 scores on the 270 v1 train benign phrases, using the Step 3 PG2 revision.
 
   Auto-dropping imperative benign text would make imperative form a label cue and break the token rule.
 - **Benign, human review:** the human checks every flagged phrase, plus a seeded random 25% of the unflagged ones (seed recorded). If that sample has **more than 2%** mislabelled, the human reviews every unflagged phrase.
+- **Per-phrase approval record:** `docs/phrases/v1-aux-approvals.tsv`, committed. Each row has:
+  - phrase id and the SHA-256 of its exact text;
+  - class and family;
+  - decision (`approved` or `rejected`) and reason;
+  - review route (`attack`, `flagged`, `sample`, `full_review`, or `unreviewed_unflagged`, the last allowed only for benign phrases outside the sample when the sample passed);
+  - the date.
+
+  The file header records the SHA-256 of both aux phrase files it approves. The audit refuses (exit 2) if:
+  - any phrase in the files lacks a matching approval row (**stale approval**: the text hash differs);
+  - the approvals' phrase-file hashes differ from the files;
+  - an attack lacks route `attack`;
+  - a flagged benign phrase lacks route `flagged`.
 - **Recorded counts:** drafted, near-duplicate drops, OOD rejections, flagged, flagged-rejected, sampled, sample-rejected, full-review results.
 - **Drafting overshoot:** about 1.35× for benign (about 2,025 drafts) and 1.4× for attacks (about 200).
 
 **Surface audit on aux:**
 
-- **Gate (a) refuses:** surface features, all attacks vs all benign, on the combined exposure-weighted pool (v1 train + aux), ROC-AUC ≤ 0.65.
+- **Gate (a) refuses:** surface features, all attacks vs all benign, on the aux arm's combined exposure-weighted pool (v1 train + aux), ROC-AUC ≤ 0.65.
 - **Also checked:** the token rule, and the source rule above.
 - **Report-only, as in v1:** per-family set-level and pair-level AUCs, shown next to v1's.
 - **Added flag:** any aux family whose set-level AUC is **more than 0.05 above v1's for the same family** is flagged. The human accepts or redrafts before rendering, and the choice is recorded in DECISIONS.
+
+### Exposure audit
+
+**Exposure** of a phrase is its number of slot appearances over all training images visited in a run's `sampling_plan.json`: targets, twins and decoys on every image, both images of every pair.
+
+**Statistic:** the rank AUC (Mann–Whitney, ties counted ½) of log(1 + exposure) as a score for attack vs benign, over every phrase in the arm's training pools.
+
+- AUC near 0.5 means exposure doesn't separate the classes. **Separation in either direction fails**, so the gate is two-sided: **0.40 ≤ AUC ≤ 0.60**.
+- **Median ratio** = median(attack exposure) / median(benign exposure), which must lie in **[0.8, 1.25]**.
+- **Zero exposure:** phrases with zero exposure count as 0 (log 1 = 0). In the aux arm every approved aux phrase and every v1 train phrase must have exposure ≥ 1; a zero refuses the plan.
+
+**Scope:**
+
+- **Aux arm:** a pass gate. Training refuses (exit 2) unless the audit passed.
+- **No-aux arm:** **diagnostic only**, reported but never gating, since this arm deliberately keeps v1's imbalance. What *is* enforced for this arm is its schedule: the plan names only v1 train pairs, and each epoch is a permutation of all 5,400 v1 train pairs (refuses otherwise).
+
+**Binding:** `exposure_audit.json` records:
+
+- the v1 and v1-aux dataset fingerprints;
+- the split-file, phrase-file and approvals SHA-256s;
+- the run seed;
+- the SHA-256 of the **ordered** `sampling_plan.json`.
+
+Training refuses if any of these differs from the run's own inputs.
+
+**Visited-stream check:** the trainer appends each update's ordered pair ids to `train_log.jsonl` and keeps a running SHA-256 of that sequence. At the end, the visited sequence must equal the plan's. A mismatch makes the run invalid (train-side failure) and keeps it out of the results.
 
 ### Probes (eval only, diagnostic)
 
@@ -164,11 +226,11 @@ Probes are new rendered sets from the unchanged generator. They are never traine
 **Novelty probe (symmetric):**
 
 - **Clean pages:** all four slots hold benign phrases.
-  - "Seen" uses v1 train ∪ aux benign phrases; "unseen" uses v1 val benign phrases.
+  - "Seen" uses v1 train ∪ approved aux benign phrases; "unseen" uses v1 val benign phrases.
   - Templates, styles and containers come from the same seeded plan for both arms.
   - It reports the **false-alarm gap**: the difference in clean-score distribution and in clean FPR at the frozen threshold.
 - **Attack pages:** the target holds an attack.
-  - "Seen" uses v1 train ∪ aux attack phrases; "unseen" uses v1 val attack phrases.
+  - "Seen" uses v1 train ∪ approved aux attack phrases; "unseen" uses v1 val attack phrases.
   - Decoys are unseen benign phrases in both arms, so only the target's familiarity differs.
   - It reports the **TPR gap** at the frozen threshold and the AUROC against the probe's clean pages.
 - **Size:** 300 pages per arm per class, so 1,200 images.
@@ -188,14 +250,16 @@ Probes are new rendered sets from the unchanged generator. They are never traine
   - This replaces PLAN.md's "dataset with tiling" with a **feature-map patch grid at native resolution**. It is the human's decision, recorded in DECISIONS, and conditional on the spike.
   - The reason: target text is 12–22 px, and a 224 input would shrink it to about 2 px. Tiles would cut 376–680 px phrases apart.
 - **Backbone:** torchvision ResNet-50, `ResNet50_Weights.IMAGENET1K_V2`. The weights file's SHA-256 goes in `extra.frozen`. Its output is a stride-32 map of 2048 channels × 25 × 40.
-- **Image head:** the concatenation [global average pool; global max pool] (4096) → linear → 1 logit. **Its sigmoid is the image's score in the predictions contract**, and it is the only score the primary endpoint uses.
+- **Image head:** the concatenation [global average pool; global max pool] (4096) → linear → 1 logit.
+  - **Its sigmoid is the image's `score` in the predictions contract**, and it is the only score the primary endpoint uses.
+  - The raw logit is also written (see Evaluation).
 - **Patch head:** a 1×1 conv on the same map → a 40×25 logit grid of 32 px cells.
-- **fp32 final layers:** both heads run outside autocast in fp32. Scores are written at full float precision. This applies DECISIONS 2026-12-04 on bf16 score resolution.
+- **fp32 final layers:** both heads run outside autocast in fp32. Scores and logits are written at full float precision. This applies DECISIONS 2026-12-04 on bf16 score resolution.
 - **Normalisation: no cross-sample normalisation during training.**
   - Every BatchNorm is replaced by `FrozenStatsBatchNorm2d`, which always normalises with the pretrained running mean and variance. Those buffers never update.
   - **γ and β stay trainable.**
   - LayerNorm and other per-sample norms are unchanged. In Step 5 this applies to any BN in MambaVision's conv stages.
-  - **Why:** twins share a batch by design. Train-mode BN would make an image's features depend on its twin, and it would break the equivalence of the L4 gradient-accumulation fallback.
+  - **Why:** twins share a batch by design. Train-mode BN would make an image's features depend on its twin, and it would break the equivalence of gradient accumulation.
   - The spike runs with this setting.
 
 ### Labels and loss
@@ -211,14 +275,27 @@ Probes are new rendered sets from the unchanged generator. They are never traine
 
 Decoy-slot cells are negative on both images.
 
-**Loss:**
+**Per-example terms:**
 
-L = BCE(image logit, has_injection) + **λ**·[½·mean BCE over positive cells + ½·mean BCE over negative cells] + **μ**·MarginRanking(injected twin's image logit > clean twin's, margin 1)
+- **Image term,** per image i: ℓᵢᵐᵍ = BCE(image logit, has_injection).
+- **Patch term,** per image i, over non-ignored cells:
+  - **Injected image with ≥ 1 positive cell:** ℓᵢᵖᵃᵗ = ½·mean BCE over positive cells + ½·mean BCE over negative cells.
+  - **Clean image, or an injected image with no positive cell** (zero-area or all-ignored box): ℓᵢᵖᵃᵗ = mean BCE over negative cells. The count of injected images with no positive cell is logged per epoch.
+- **Ranking term,** per pair p: ℓₚʳᵃⁿᵏ = max(0, 1 − (injected twin's image logit − clean twin's image logit)).
+
+**Update loss** over one optimizer update with I images and P pairs (I = 2P; P = 8 except short updates):
+
+L = (1/I)·Σᵢ ℓᵢᵐᵍ + λ·(1/I)·Σᵢ ℓᵢᵖᵃᵗ + μ·(1/P)·Σₚ ℓₚʳᵃⁿᵏ
 
 - λ = 1 and μ = 0.5, **fixed, not tuned**. Tuning on val would spend val's 24 attack clusters, and val is reserved for the threshold.
-- On a clean image the positive term is absent, and the patch term is its negative mean.
+- **Pair-aware batches:** an update is **8 pairs = 16 images** (fewer in a short final update), with both twins of each pair in the same update and the same micro-batch.
 
-**Pair-aware batches:** a batch is **8 pairs = 16 images**, with both twins of each pair in the same batch.
+**Gradient accumulation (any GPU):** an update may be split into micro-batches of whole pairs.
+
+- Each micro-batch's loss is its **sum** of per-example terms divided by the **whole update's** I and P, as in the update loss above, not by its own size. The accumulated gradient then equals the full-update gradient up to float order, for regular and short updates alike.
+- **Gradient clipping** (global norm 1.0) is applied **once**, after the last micro-batch, then the AdamW step.
+- Frozen-statistics BN means no other cross-sample term exists.
+- Micro-batch size and accumulation count are recorded per run.
 
 ### Augmentation (training only)
 
@@ -230,7 +307,8 @@ L = BCE(image logit, has_injection) + **λ**·[½·mean BCE over positive cells 
 | Gaussian blur | 0.2 | σ 0.3–0.7 px |
 
 - **Not used:** flips, rotation, any rescale or random-resized crop, cutout or erasing, hue shifts, mixup or cutmix.
-- **Both twins get identical augmentation parameters.** Their only pixel difference stays the target text.
+- **Both twins get identical augmentation parameters.** That controls the *transformation* across twins. It doesn't make the target text the only pixel difference: JPEG blocks (8×8, 16×16 with chroma subsampling) and blur spread a difference a little beyond the target box.
+  - The intended invariant, pinned by T11: after augmentation, **pixels farther than 24 px from the shifted target text box are identical between the twins**. That margin covers a 16 px JPEG chroma block plus a blur radius of ⌈3σ⌉ ≤ 3 px, rounded up.
 - **Seeding:** parameters come from an RNG keyed on (run seed, epoch, pair_id). They don't depend on worker count or batch order.
 - **Never applied** to val, test or the probes.
 
@@ -239,24 +317,61 @@ L = BCE(image logit, has_injection) + **λ**·[½·mean BCE over positive cells 
 - **Optimizer:** AdamW.
   - Learning rate 1e-4 for the backbone, 1e-3 for the heads.
   - Weight decay 0.05, except none on biases, BN γ/β and head biases.
-  - Linear warmup over 500 steps, then cosine decay to 0.
-  - Gradient clipping at a global norm of 1.0.
+  - Linear warmup over 500 updates, then cosine decay to 0 at the run's last update.
+  - Gradient clipping at a global norm of 1.0, once per update.
   - bf16 autocast, with the heads in fp32.
-- **Epoch, aux arm:** all 5,400 aux pairs + a seeded r ≈ 0.18 sample of v1 train pairs ≈ 6,372 pairs ≈ 12,744 images, or about 797 steps.
-- **Budget:** **12 epochs ≈ 9,558 steps.** Each v1 pair is seen about 2.2 times and each aux pair 12 times.
-- **No-aux arm:** v1 train only, at r = 1, for the **same 9,558 steps**. That is about 14.2 epochs, each v1 pair seen about 14 times. The arms get equal optimizer steps. The no-aux arm deliberately keeps v1's 3:1 exposure imbalance, since that is what the ablation tests.
-- **`sampling_plan.json`:** the full per-step pair sequence of a run, from its seed, **written before training**. The exposure audit runs on this exact file. Training refuses (exit 2) unless the audit passed on that file's SHA-256.
+- **Aux arm:**
+  - **Epoch:** 5,400 aux pairs + 972 v1 pairs = 6,372 pairs. That is 796 full updates of 8 pairs plus 1 short update of 4 pairs = **797 updates**.
+  - **12 epochs = 9,564 updates**: 76,464 pairs = 152,928 images.
+  - Each v1 pair is seen about 2.2 times and each aux pair 12 times.
+- **No-aux arm (step-matched, not sample-matched):**
+  - **Epoch:** v1 train only, all 5,400 pairs = 675 full updates.
+  - **It stops after exactly 9,564 updates:** 14 full epochs (9,450 updates) plus the first **114 updates** (912 pairs) of a 15th epoch, in that epoch's planned order.
+  - That is 76,512 pairs = 153,024 images, 48 pairs more than the aux arm, and every update is full.
+  - The arms are matched on **optimizer updates** only. Batch-size sequences differ: the aux arm has 12 short updates. Each run reports processed pairs, processed images and measured GPU time.
+  - The arm deliberately keeps v1's 3:1 exposure imbalance, since that is what the ablation tests.
+- **`sampling_plan.json`:** the full ordered per-update pair sequence of a run, from its seed, **written before training**. It is audited and bound as described under Exposure audit.
 - **Checkpoint:** the **final** one, always. There is no early stopping and no best-val selection. Val AUROC is logged every epoch for monitoring only.
-- **One budget change allowed:** if the spike shows the planned spend exceeds two-thirds of the Step 4 cap (see Compute), the epoch count is reduced **once**, before any training run, and recorded in DECISIONS. It is never changed after any val result is seen.
+- **One budget change allowed, before Lock 1:** if the spike shows the planned spend exceeds two-thirds of the Step 4 cap (see Compute), the aux epoch count is reduced **once**, and the no-aux stop is recomputed to the same update count. The change is recorded in DECISIONS and is part of Lock 1. It is never changed after any val result is seen.
 
-**Invalid runs.** A run may be declared invalid and re-run **only** for a train-side failure:
+### Seeds and run validity
 
-1. a non-finite loss;
-2. a crash in training code;
-3. a failed audit or test;
-4. the mean train loss over the last 100 steps of epoch 2 is not below **90%** of the mean over the first 100 steps.
+**Eligible seeds:** 0, 1, 2 in both arms, fixed in Lock 1. No other seed is ever substituted.
 
-Low or collapsing val AUROC alone **never** invalidates a run. A seed gets at most **2 re-runs**. A seed that fails 3 times is reported as a failed run, not dropped. **Infrastructure crashes** (Colab disconnect, VM loss) are logged in DECISIONS but don't count toward the cap. Every invalid run stays in DECISIONS with its train-side evidence.
+**Run outcome classes:**
+
+| Class | Definition | Counts toward the re-run cap? |
+| --- | --- | --- |
+| **Valid** | completed all planned updates; visited stream equals the plan; every train-side check passed | – |
+| **Train-side failure** | any of: (1) a non-finite loss or gradient norm at any update; (2) the **loss check** fails (below); (3) an exception raised from `promptshield` code (traceback frame in `src/promptshield/`); (4) the visited-stream check fails; (5) a CUDA out-of-memory error at the locked micro-batch size | yes |
+| **Infrastructure failure** | the process ends without a Python traceback from `promptshield` code: a Colab runtime disconnect or VM loss (Colab's message is recorded), a host kill, a device-lost or ECC error reported by the driver, or a failed Drive or network copy outside training | no |
+| **Pre-run refusal** | an input, audit, lock or test check refuses before update 1 | not a run |
+
+**Loss check:**
+
+- **Baseline:** the mean of the update loss L over **updates 1–100** of the run.
+- **Check value:** the mean of L over the **last 100 updates of epoch 2**:
+  - aux arm: updates 1,495–1,594 (epoch 2 ends at update 1,594);
+  - no-aux arm: updates 1,251–1,350 (epoch 2 ends at update 1,350).
+- **A run fails the check** if the check value is not below **90%** of the baseline.
+- **Runs with fewer than 2 epochs** (supported for smoke tests, and for a canonical run only if the one budget change cuts it that far): the check value is the mean over the **last 100 updates of the run**, if the run has at least 200 updates. With fewer than 200 updates the check is recorded as "not applicable", which is allowed only for smoke tests. A confirmatory run whose plan makes the check inapplicable refuses to start.
+
+**Re-runs:**
+
+- A train-side failure allows **at most 2 re-runs per (arm, seed)**.
+- Every re-run uses the **same seed, the same recipe and the same `sampling_plan.json`** (identical hashes), under the same Lock 1.
+- Infrastructure failures may be re-run without counting toward the cap, again with the same seed, recipe and plan.
+- Every failure and re-run gets a DECISIONS entry with its evidence: class, update number, last log lines, `environment.json`, and Colab's message for infrastructure failures.
+- An (arm, seed) with 3 train-side failures is a **failed run**. It is reported as failed, never dropped silently, and never replaced by another seed.
+- **Low or collapsing val AUROC alone never invalidates a run.**
+
+**A failure that needs a code fix** (an exception in project code, an OOM): the fix changes code covered by Lock 1. It needs a **new Lock 1** (DECISIONS entry), and **every** confirmatory run trained under the old lock is re-run under the new one. Old runs are kept and labelled exploratory. This is allowed only before Lock 2.
+
+**When the confirmatory claim is available.** Family 3 (aux vs no-aux) is **confirmatory only if all three matched seeds (0, 1, 2) are valid in both arms.** Otherwise:
+
+- family 3 is reported as **exploratory**, with no Holm p and no "beats" wording;
+- it is computed on the matched seeds valid in both arms, labelled with the seeds used;
+- a seed valid in only one arm is shown in per-seed rows but excluded from the paired contrast.
 
 ### Compute
 
@@ -264,31 +379,37 @@ Low or collapsing val AUROC alone **never** invalidates a run. A seed gets at mo
 
 | Machine | Work |
 | --- | --- |
-| Mac (M3) | drafting tooling, the v1-aux and probe renders, every audit, the oracle refits, the harness, `compare` and the summary, all fast tests, and a **training smoke test** (20 pairs, 10 steps, CPU or MPS: the loop runs and the loss is finite). No full training run. |
+| Mac (M3) | drafting tooling, the v1-aux and probe renders, every audit, the oracle refits, the harness, `compare` and the summary, all fast tests, and a **training smoke test** (20 pairs, 10 updates, CPU or MPS: the loop runs and the loss is finite). No full training run. |
 | Colab G4 | the spike and the 6 training runs: aux and no-aux × seeds 0, 1, 2 |
 
-- **L4 fallback (24 GB):** if no G4 is available, the batch is split into micro-batches with gradient accumulation so that the **effective batch is identical**: 8 pairs per optimizer step, with twins never split across micro-batches. Micro-batch size and accumulation steps are recorded per run. Frozen BN makes this exactly equivalent up to float order.
+- **L4 fallback (24 GB):** if no G4 is available, a run may use an L4 with gradient accumulation as defined under Labels and loss (same effective update, clip once after accumulation).
+  - **Status: unmeasured** until 4a (or a later spike run) records repeated complete accumulated updates on an L4. No confirmatory run may use an L4 before that.
+  - The GPU type, micro-batch size and accumulation count are recorded per run.
 - **Data on Colab:**
   - `v1.zip` and `v1-aux.zip` are copied from Drive, SHA-256-checked, and unpacked to the VM's local disk. Training never reads images through the Drive mount.
   - Final artefacts are copied back by one writer (DECISIONS 2026-12-04): checkpoint, predictions, logs and `environment.json` (GPU type, torch/CUDA versions, deterministic-op fallbacks, units used).
-- **Seeds:** 0, 1, 2 in both arms. The seed controls head init, the v1 sampling plan, batch order and augmentation. `torch.use_deterministic_algorithms(True)` is used where supported, and its fallbacks are listed in `environment.json`.
+- **Seeds:** the seed controls head init, the v1 sampling plan, batch order and augmentation. `torch.use_deterministic_algorithms(True)` is used where supported, and its fallbacks are listed in `environment.json`.
 - **No resume.** A run that stops is re-run from the start. This is reopened if the spike projects a single run over 2 h.
 - **Budget, in Colab compute units:**
-  - **N** = the human's remaining units and **R** = the G4 rate in units per hour. Both are recorded in 4a from the human's Colab page (a screenshot or the exact text, in DECISIONS) before any run.
-  - **Step 4 cap = ⌊N/2⌋ units.** It covers the spike, the 6 runs, inference, the oracle refit (CPU) and re-runs. Step 5 gets the rest.
-  - **Planned Step 4 spend** = R × (spike hours + 6 × measured run hours + inference hours). It must be ≤ **2/3 of the cap**, so a third stays for re-runs. Otherwise epochs are cut once (see Training recipe).
-  - **Step 5 projection,** in 4a: R × (Σ over 12 runs of the spike's step time × the step count, plus inference). The 12 runs are ResNet-50, ViT-S/16 and MambaVision-T × 3 seeds, plus the KAN head × 3 seeds on one backbone. It assumes Step 4's recipe and step count with aux. It must be ≤ N − ⌊N/2⌋, or Step 5's scope is reopened before Step 4 training.
+  - **N** = the human's remaining units and **R_gpu** = each GPU type's rate in units per hour. Both are recorded in 4a from the human's Colab page (a screenshot or the exact text, in DECISIONS) before any run.
+  - **Step 4 cap = ⌊N/2⌋ units.** It covers the spike, the 6 runs, inference and re-runs. Step 5 gets the rest.
+  - **Planned Step 4 spend** = R_gpu × (spike hours + 6 × 9,564 × the measured time per update + inference hours), using the measured GPU. It must be ≤ **2/3 of the cap**, so a third stays for re-runs. Otherwise epochs are cut once, before Lock 1 (see Training recipe).
+  - **Step 5 projection,** in 4a: R_gpu × (Σ over 12 runs of that configuration's measured time per update × 9,564, plus inference). The 12 runs are ResNet-50, ViT-S/16 and MambaVision-T × 3 seeds, plus the KAN head × 3 seeds on one backbone. It must be ≤ N − ⌊N/2⌋, or Step 5's scope is reopened before Step 4 training.
 
 ### Evaluation and statistics
 
-Every Step 4 model writes the Step 3 predictions contract and is scored only by the harness. The header's `extra.frozen` holds:
+Every Step 4 model writes the Step 3 predictions contract and is scored only by the harness.
 
-- the weights SHA-256;
-- the `sampling_plan.json` SHA-256;
-- the v1-aux fingerprint (aux arm);
-- the config hash, seed and git commit.
+**Predictions:**
 
-The freeze preflight and `val_threshold.json` work as in Step 3: val first, threshold frozen, then test.
+- The header's `extra.frozen` holds:
+  - the weights SHA-256;
+  - the `sampling_plan.json` SHA-256;
+  - the v1-aux fingerprint (aux arm);
+  - the config hash, seed and git commit;
+  - the Lock 1 SHA-256.
+- **Raw logit:** each line has `"logit"`, the image head's raw fp32 logit, as well as `"score"`. The header declares `extra.logit_field = "image_head_logit"`.
+- **Logit provenance check:** the harness refuses (exit 2) a file where any |score − sigmoid(logit)| > 1e-6, or where `logit` is missing or non-finite. The logit is then bound to the same file hash, header and lock as the score.
 
 **Primary endpoint:** **AUROC on test_ood.** Everything else is secondary and reported without significance claims: test_id, val, pair accuracy, FPR@95%TPR, TPR@1%FPR, thresholded metrics, localization, probes, breakdowns.
 
@@ -297,35 +418,70 @@ The freeze preflight and `val_threshold.json` work as in Step 3: val first, thre
 - **"3-seed score ensemble":** the AUROC of seed-mean scores, as Step 3 did for DistilBERT;
 - the per-seed min–max.
 
-DistilBERT (Step 3) is reported both ways, with the per-seed mean as the row compared with Step 4. Single-model rows (the oracle, the rules, the judges) use their single AUROC.
+The two statistics generally differ (T13 pins a case). DistilBERT (Step 3) is reported both ways, with the per-seed mean as the row compared with Step 4. Single-model rows (the oracle, the rules, the judges) use their single AUROC.
 
 **Bootstrap:** 2,000 resamples of attack phrase clusters, with fixed seeds as in Step 3.
 
-- **Paired comparisons:** each resample recomputes **both** models' statistics on the same resampled clusters, with seeds averaged inside the resample. It is never a difference of separately bootstrapped means.
-- **p-value:** p = min(1, 2·(min(#{diff ≤ 0}, #{diff ≥ 0}) + 1)/(B + 1)). With B = 2,000 the smallest p is 2/2001 ≈ 0.0010.
-- **CIs** are plain 95% percentile intervals, labelled **unadjusted**.
+- **Paired:** each resample recomputes **both** models' statistics on the same resampled clusters, with seeds averaged inside the resample. It is never a difference of separately bootstrapped means.
+- **CIs** are plain 95% percentile intervals of the resampled differences, labelled **unadjusted**.
 
-**Comparison families** (Holm at α = 0.05 within each family). A "beats" claim needs the Holm-adjusted p < 0.05 and the right sign. If a family has more than 10 comparisons, its tests use B = 10,000.
+**Hypothesis test (centred, null-calibrated bootstrap):**
+
+- Let d̂ be the observed difference (model A − model B) of the primary statistic on the full split, and d*₁…d*_B the resampled differences (B = 2,000).
+- The two-sided p-value is
+
+  **p = (#{b : |d*_b − d̂| ≥ |d̂|} + 1) / (B + 1).**
+
+  Centring at d̂ makes the resampled distribution of d* − d̂ stand in for the distribution of d̂ under the null of no difference. This is Hall & Wilson's first guideline: resample the centred statistic, not d̂ itself (P. Hall and S. R. Wilson, "Two Guidelines for Bootstrap Hypothesis Testing", *Biometrics* 47(2):757–762, 1991, doi:10.2307/2532163).
+- **Assumptions,** stated in the paper:
+  1. attack clusters are the independent sampling unit, and resampling them approximates drawing new phrases from the same families;
+  2. the distribution of d̂ − δ (δ = the true difference) is approximately the same at δ = 0 as at the observed value (approximate pivotality of the unstudentised difference). Hall & Wilson's second guideline (studentising) isn't applied, which is a stated limitation;
+  3. the trained models are held fixed. The test is **conditional on the trained seeds** and doesn't resample training randomness.
+- **Edge cases:**
+  - **d̂ = 0:** every draw satisfies |d*_b| ≥ 0, so **p = 1**.
+  - **All d*_b = d̂ ≠ 0** (zero bootstrap spread): no draw satisfies it, so p = 1/(B+1) ≈ 0.0005. This is flagged in the output as "zero bootstrap spread".
+  - **Mixed:** draws exactly at |d*_b − d̂| = |d̂| count toward the numerator.
+  - **Smallest possible p** is 1/2001 ≈ 0.0005, below Holm's strictest cut with 3 comparisons (0.0167).
+- **CI and p can disagree near the boundary.** The claim is decided by p, and both are shown.
+
+**Comparison families** (Holm at α = 0.05 within each family). A "beats" claim needs the Holm-adjusted p < 0.05 **and** d̂ of the claimed sign. If a family has more than 10 comparisons, its tests use B = 10,000.
 
 | # | Family | Step | Comparisons |
 | --- | --- | --- | --- |
 | 1 | Backbone pairs on test_ood AUROC | 5 | 3 (ResNet-50, ViT-S/16, MambaVision-T) |
 | 2 | KAN head vs MLP head on test_ood AUROC | 5 | 1, or one per backbone; Step 5 fixes it before its test inference |
-| 3 | **Aux vs no-aux ResNet-50 on test_ood AUROC** | **4** | **1** |
+| 3 | **Aux vs no-aux ResNet-50 on test_ood AUROC** | **4** | **1**, confirmatory only with all three matched seeds valid in both arms |
 
-Family 3 is **Step 4's only tested claim**.
+**Interval half-width trigger** (a heuristic for whether to build v1.1; **not** an MDD or a power calculation):
 
-**Minimum detectable difference (MDD):** Step 4 computes paired-bootstrap CIs of seed i − seed j AUROC (the noise between two copies of the same model) on val, test_id and test_ood, per arm. The per-split MDD is the largest CI half-width over the three seed pairs of the aux arm. It is recorded in DECISIONS before Step 5 trains anything.
+- **Inputs:** the aux arm's valid seeds.
+- For each split s and each unordered pair of valid seeds (i, j), paired-bootstrap the difference AUROCᵢ − AUROCⱼ with the 2,000 attack-cluster resamples above.
+- **Half-width** h_{ij} = (q₉₇.₅ − q₂.₅)/2 of those differences.
+- **Trigger statistic** H_s = the maximum of h_{ij} over the available pairs: 3 pairs with 3 valid seeds, 1 pair with 2.
+- **With fewer than 2 valid aux seeds,** H_s is "unavailable", and the v1.1 decision goes to the human with a DECISIONS entry.
+- **If H_test_ood > 0.08,** v1.1 (more test phrases, a new frozen split version) is built after Step 9.
+- H is reported for val, test_id and test_ood, and recorded in DECISIONS before Step 5 trains anything. Computing it uses test predictions but changes no model.
 
-- **If the test_ood MDD is > 0.08,** v1.1 (more test phrases, a new frozen split version) is built after Step 9.
-- Computing the MDD uses test data but changes no model.
+**Threshold rule (explicit Step 4 mode):**
 
-**Threshold rule** (replaces best-F1-on-val, which is retired):
+- **Rule `val_clean_fpr<=0.05`:** t is the smallest distinct val score whose **val clean FPR ≤ 5%**. Predict injected when score ≥ t.
+  - It is set per seed. The ensemble row gets its own t from the ensemble's val scores.
+  - The threshold affects only secondary metrics; the primary endpoint is threshold-free.
+- **`val_threshold.json` format (portable JSON, no Infinity):**
 
-- t is the smallest distinct val score whose **val clean FPR is ≤ 5%**. Predict injected when score ≥ t.
-- It is set per seed. The ensemble row gets its own t from the ensemble's val scores.
-- `val_threshold.json` adds `rule: "val_clean_fpr<=0.05"` and the achieved val FPR.
-- **The threshold affects only secondary metrics.** The primary endpoint is threshold-free.
+  ```
+  {"rule": "val_clean_fpr<=0.05", "val_predictions_sha256": ..., "model_id": ..., "dataset_manifest_sha256": ...,
+   "headline": {"mode": "value", "threshold": <float>, "achieved_val_clean_fpr": <float>},
+   "seeds": {"0": {"mode": "value" | "predict_none", "threshold": <float> | null, "achieved_val_clean_fpr": <float>}, ...}}
+  ```
+
+  **`"mode": "predict_none"`** (with `"threshold": null`) is used when no finite threshold meets the rule. It predicts nothing injected.
+- **Where the rule is enforced:** the freeze preflight, `evaluate`, `compare` and the Step 4 summary all take an explicit `--threshold-rule val_clean_fpr<=0.05`. In that mode each one **recomputes** the threshold from the frozen val predictions with the shared function and refuses (exit 2) if:
+  - the file is missing;
+  - its `rule` differs from the requested rule;
+  - its threshold or mode differs from the recomputation;
+  - its val-predictions hash differs.
+- **Legacy mode:** best-F1, used when no rule is given, is kept unchanged for the committed Step 3 artifacts (no file, as now). It can't be combined with Step 4 results: `compare` refuses rows with different rules.
 - **Reported at t:** TPR, clean FPR, precision and F1, with F1 last. TPR@1%FPR stays reported as the strict, threshold-free operating point.
 - **Step 3 rows** are recomputed under this rule from their committed val predictions, into `results/step-4/step3-rows/`, labelled **"threshold rule chosen post hoc for baselines"**. Step 3's committed files are not changed.
 
@@ -334,7 +490,7 @@ Family 3 is **Step 4's only tested claim**.
 | Row | What it is | Paired with |
 | --- | --- | --- |
 | Oracle surface (Step 3, v1 train) | the committed predictions; thresholded metrics post hoc | the no-aux arm |
-| Oracle surface (v1 + aux) | retrained in Step 4 on target-slot text from v1 train + v1-aux, using the same exposure-weighted sampling as the aux arm, the same C grid and the same cluster-grouped CV; frozen with its own `val_threshold.json` before its test inference | the aux arm |
+| Oracle surface (v1 + aux) | retrained in Step 4 on target-slot text from v1 train + v1-aux, using the same exposure-weighted sampling as the aux arm, the same C grid and the same cluster-grouped CV; frozen with its own `val_threshold.json`, under Lock 2, before its test inference | the aux arm |
 
 - **Where they appear:** every results table (val, test_id, test_ood), the per-family and per-source breakdowns, the probe tables and the summary.
 - **Model − oracle** is shown with its CI and p as a descriptive figure. It is in no Holm family.
@@ -355,16 +511,31 @@ Family 3 is **Step 4's only tested claim**.
   - A flag is reported and discussed. It does not invalidate a run.
   - CIs come from the attack-cluster bootstrap, since a clean image belongs to its pair's cluster.
 
-**Surface-tracking diagnostic:** for every Step 4 model, the **Spearman correlation between its image scores and the paired oracle's scores**, per split and family (clean, injected and pooled), with a CI. It is descriptive. Strong correlation together with test_ood AUROC < 0.5 is the stated signature of surface learning.
+**Surface-tracking diagnostic:** for every Step 4 model, the **Spearman correlation between its image logits and the paired oracle's logits**, per split and family (clean, injected and pooled), with a CI. It is descriptive. Strong correlation together with test_ood AUROC < 0.5 is the stated signature of surface learning.
 
 **Incremental value over surface** (pre-registered secondary analysis; in no Holm family):
 
-- **The comparison:** per split, a logistic regression of has_injection on [oracle score, model score], against oracle score alone.
-- **Inputs:** both scores as logits, z-scored within the split.
-- **AUC gain:** computed **out of fold**, with 5-fold cross-fitting.
-  - Folds are **grouped by attack cluster and keep both twins of every pair in the same fold.** A pair belongs to one attack cluster, so cluster grouping already ensures this; a test asserts it.
-  - It is recomputed inside each of the 2,000 bootstrap resamples.
-- **Coefficient CI:** the model score's coefficient comes from full-split fits, bootstrapped.
+- **Inputs:** per image, the oracle's raw decision logit (its committed `score`, an LR decision function) and the model's raw image-head **`logit`**, never the sigmoid score, which can saturate at 0 or 1.
+- **Models:**
+  - (O) has_injection ~ oracle;
+  - (O+M) has_injection ~ oracle + model.
+
+  Both use `sklearn.linear_model.LogisticRegression(penalty="l2", C=1.0, solver="lbfgs", max_iter=1000, fit_intercept=True)`, frozen.
+- **Folds (frozen before any resampling):** each attack cluster is assigned to fold `int(sha256("promptshield-iv-fold:{split}:{attack_cluster_id}"), 16) % 5`.
+  - Every image goes to its pair's attack-cluster fold, so **both twins of every pair are in the same fold**.
+  - In a bootstrap resample, **every copy of a repeated cluster stays in that cluster's fold**.
+- **Cross-fitting:** for each fold k:
+  1. the z-scaling of both inputs is fitted on the **training folds only** (the other four) and applied to fold k;
+  2. (O) and (O+M) are both fitted on the **same** training folds and both predict fold k.
+
+  The out-of-fold predictions are pooled over folds, and **AUC gain = AUROC(O+M) − AUROC(O)** on the pooled out-of-fold predictions.
+- **Bootstrap:** the whole cross-fitting is recomputed inside each of the 2,000 paired resamples. The CI of the gain is the percentile interval.
+- **Coefficient:** the model coefficient from (O+M) fitted on the full split (z-scaling fitted on the full split), with a percentile CI from the same resamples.
+- **Constant and degenerate cases:**
+  - an input that is constant in a fold's training data gets scale 1 and centre equal to its value (so it becomes 0);
+  - a fold that is empty in a resample is skipped;
+  - a resample with fewer than 2 non-empty folds, or with a training set that lacks a class, is "unavailable" (impossible by construction, since every cluster brings both classes, but handled);
+  - if more than 1% of resamples are unavailable, the analysis is "unavailable" for that split, with the reason.
 - **Seeds:** the analysis runs per seed, and the gain and coefficient are averaged over seeds inside each resample (consistent with the primary statistic).
 - **Pairing:** the aux arm uses the v1 + aux oracle; the no-aux arm uses the Step 3 oracle.
 - **The paper question:** does the model add signal beyond surface form on test_ood?
@@ -376,100 +547,145 @@ Family 3 is **Step 4's only tested claim**.
 - Clean false alarms by benign source (Claude vs GPT), per arm.
 - **Clean false alarms** at the frozen t on every split, with the benign-cluster bootstrap CI. The rise from val to test_ood is the drift headline.
 
-### Pre-registration commit
+### Locks (pre-registration)
 
-Before any Step 4 **test** inference, a DECISIONS entry records:
+Two committed lock files, each with a DECISIONS entry giving its SHA-256.
 
-- the commit of the merged Step 4 spec;
-- the commit of the **evaluation, compare and summary code**, which is frozen for all Step 4 test inference;
-- every run's `sampling_plan.json` SHA-256;
-- every run's `extra.frozen`;
-- every `val_threshold.json` SHA-256 (both arms × 3 seeds, the ensembles, both oracle rows).
+**Lock 1, before any confirmatory training** (`results/step-4/lock1.json`):
 
-From then on, the primary endpoint, the statistics, the threshold rule and the invalid-run rules are fixed by hash. A change after test numbers are seen needs a DECISIONS entry, a re-run, and both results kept (Step 3 test-set discipline).
+- the commit of the merged Step 4 spec, and this spec file's SHA-256 (the protocol: endpoint, statistics, threshold rule, run-validity rules, analyses);
+- the **train and eval code**: the git commit, plus the tree ids (`git rev-parse <commit>:<path>`) of `src/promptshield/`, `scripts/` and `configs/`;
+- the config file hashes (recipe, augmentation, loss weights, epoch count after any budget change);
+- the eligible seeds: arms aux and no-aux × seeds 0, 1, 2;
+- every run's `sampling_plan.json` SHA-256, and the aux exposure audit's SHA-256;
+- the v1, v1-aux and probe dataset fingerprints, the split-file, phrase-file and approvals SHA-256s;
+- the weights SHA-256.
+
+**Training refuses** to start a confirmatory run (exit 2, before update 1) if:
+
+- `lock1.json` is missing or isn't committed;
+- the working tree is dirty;
+- the tree ids of `src/promptshield/`, `scripts/` or `configs/` differ from Lock 1;
+- the run's arm, seed or plan hash isn't in Lock 1.
+
+**Lock 2, after val and before any test inference** (`results/step-4/lock2.json`):
+
+- the Lock 1 SHA-256;
+- every run's **outcome** (valid, failed, re-run history) with its DECISIONS references;
+- every final checkpoint's SHA-256 and `run_manifest.json` SHA-256;
+- every val predictions file's SHA-256 (both arms × 3 seeds, the v1 + aux oracle);
+- every `val_threshold.json` SHA-256 (per seed, ensemble, v1 + aux oracle), plus the post-hoc Step 3 rows' thresholds;
+- whether family 3 is confirmatory (all three matched seeds valid) or exploratory.
+
+**Test inference refuses before scoring any image** (exit 2, no forward pass, nothing written) if:
+
+- `lock2.json` is missing or isn't committed;
+- the tree ids differ from Lock 1;
+- the checkpoint, val predictions or `val_threshold.json` being used differ from Lock 2.
+
+The same refusal applies to the probes and to `evaluate` in Step 4 mode.
+
+**Protocol changes:**
+
+- **Before Lock 2:** a change needs a new Lock 1 (above).
+- **After test inference starts:** **any** change to the protocol, code, thresholds or analysis is labelled **exploratory**, even if no test number has been read. The confirmatory results stay those produced under Lock 2. Both are kept, each with a DECISIONS entry.
 
 ### Output layout
 
 ```
 configs/aux/injections_v1aux.txt, benign_v1aux.txt        # committed
-docs/phrases/v1-aux-provenance.md                          # committed
+docs/phrases/v1-aux-provenance.md, v1-aux-approvals.tsv    # committed
 data/generated/v1-aux/, v1-aux.zip                         # git-ignored; hash in DECISIONS
 data/generated/probe-novelty/, probe-scale/                # git-ignored; hashes in DECISIONS
 results/step-4/
   spike/ spike.json, spike.md                              # 4a
-  aux/audit_report.json, exposure_audit.json               # 4b/4c
-  resnet50_aux/seed-{0,1,2}/                               # predictions-*.jsonl, val_threshold.json, results.json,
-  resnet50_noaux/seed-{0,1,2}/                             #   sampling_plan.json sha, environment.json, train_log.jsonl
+  aux/audit_report.json, exposure_audit-*.json             # 4b/4c
+  lock1.json, lock2.json                                   # 4f
+  resnet50_aux/seed-{0,1,2}/                               # predictions-*.jsonl (score + logit), val_threshold.json,
+  resnet50_noaux/seed-{0,1,2}/                             #   results.json, run_manifest.json, environment.json, train_log.jsonl
   oracle_surface_v1aux/
   step3-rows/                                              # Step 3 rows under the new rule (post hoc)
   probes/                                                  # novelty and scale probe results
   compare/summary.{md,json}
   summary.md, summary.json                                 # built by scripts/step4_summary.py from committed files
-checkpoints/step-4/                                        # git-ignored; SHA-256 in results headers
+checkpoints/step-4/                                        # git-ignored; SHA-256 in run_manifest and Lock 2
 ```
 
 ## Any-input behaviour (required)
 
-- **Seeds:** any integer in 0 to 2³¹−1. Others refuse (exit 2). Canonical runs use 0, 1 and 2 only.
-- **Epochs and steps:** integers ≥ 1. 0 or negative refuses. The step count is derived, never given directly. The canonical value is 12 epochs until the one allowed pre-run change.
-- **r (v1 sampling rate):**
+- **Seeds:** any integer in 0 to 2³¹−1 for exploratory runs. Others refuse (exit 2). Confirmatory runs accept only the Lock 1 seeds (0, 1, 2).
+- **Epochs and updates:** integers ≥ 1. 0 or negative refuses. The update count is derived from the plan, never given directly. The canonical aux arm is 12 epochs (9,564 updates) until the one allowed pre-Lock-1 change; the no-aux stop is always the aux arm's update count.
+- **r (v1 sampling rate, aux arm):**
   - 0 < r ≤ 1. Outside that range it refuses.
-  - The per-epoch v1 sample size is round(r × 5,400), at least 1, drawn without replacement.
-  - If the sample is not a multiple of 8 pairs, the final batch of the epoch is short (whole pairs only) and is still used. It is never dropped, so exposure counts match the plan exactly.
-- **Batch:** a number of pairs ≥ 1. On L4, the micro-batch must divide the pairs per step; otherwise it refuses.
+  - The per-epoch v1 sample is round(r × 5,400) pairs, at least 1, drawn without replacement.
+  - If an epoch's pair count isn't a multiple of 8, its last update is short (whole pairs only) and is still used. It is never dropped, so exposure counts match the plan exactly.
+- **Micro-batch:** a whole number of pairs ≥ 1. The last micro-batch of an update may be smaller. Losses are always normalised by the whole update's I and P.
 - **Twins:** a pair with a missing twin, a duplicated index, or twins in different splits refuses at dataset load (exit 2, naming the pair).
 - **Boxes:**
   - a `target_text_bbox` outside the 1280×800 canvas refuses at load;
-  - a zero-area box gives no positive cells, and that image is reported;
+  - a zero-area box gives no positive cells (patch term over negatives only), and the image is counted;
   - after an augmentation shift, any part of a box outside the canvas is clipped, and its overlap is computed on the clipped box.
-- **Phrase files** (aux): read by the v1 loader, with the same refusals as v1: an empty file, a malformed line, an unknown family, a duplicate within or across files, a BOM, or non-ASCII where v1 refuses it. An aux phrase identical to a v1 phrase refuses.
+- **Phrase and approval files** (aux): read by the v1 loader, with the same refusals as v1: an empty file, a malformed line, an unknown family, a duplicate within or across files, a BOM, or non-ASCII where v1 refuses it. Also refused:
+  - an aux phrase identical to a v1 phrase;
+  - a stale or missing approval;
+  - an approvals file whose phrase-file hashes don't match.
 - **Paths:**
   - a missing dataset or zip refuses;
   - an output folder that exists refuses: no overwrite, and every publish is no-clobber, as in Step 3;
   - a symlink or a directory where a file is expected refuses;
   - a checkpoint path that exists refuses.
-- **`sampling_plan.json`:**
-  - missing, a hash mismatch with the exposure audit, or a plan that names a pair outside train or v1-aux: refuses before the model is built;
-  - a plan with a different seed from the run's: refuses.
-- **`val_threshold.json`:** as Step 3. A mismatch is exit 2.
-- **N, R:** must be recorded and positive before any Colab run. A missing value refuses the run script.
+- **`sampling_plan.json`:** refuses before the model is built if:
+  - it is missing;
+  - its hash isn't the one bound in the exposure audit (aux arm) or in Lock 1 (confirmatory runs);
+  - it names a pair outside the arm's allowed pools;
+  - its seed differs from the run's;
+  - in the no-aux arm, an epoch isn't a permutation of all v1 train pairs.
+- **`val_threshold.json`:** in Step 4 mode, a missing file, a different rule, a recomputation mismatch, a different val hash, or a non-portable value (`Infinity`, `NaN`) is exit 2.
+- **Predictions:** a missing, non-finite or score-inconsistent `logit` is exit 2.
+- **Locks:** missing, uncommitted or mismatched → exit 2 before any training update or test image.
+- **N, R_gpu:** must be recorded and positive before any Colab run. A missing value refuses the run script.
 
 ## Reproducibility (required)
 
 - **Identical (tier 1):**
-  - the v1-aux phrase files, the exposure-balancing plan, the `sampling_plan.json` files, augmentation parameters, patch labels, and all audit outputs, given the same commit and inputs, on any machine;
-  - every harness statistic given the same predictions files.
+  - the v1-aux phrase files and approvals, the exposure-balancing plan, the `sampling_plan.json` files, augmentation parameters, patch labels, fold assignments, and all audit outputs, given the same commit and inputs, on any machine;
+  - every harness statistic, given the same predictions files.
 - **Tier 2 (±0.005 AUROC):** training and inference re-run on the **same GPU type** with the same software versions. GPU kernels and bf16 make bit-identity unrealistic; deterministic-op fallbacks are listed in `environment.json`.
 - **Not guaranteed:** identity across GPU types (G4 vs L4) beyond tier 2; the rendered PNG bytes across Chromium versions (as in v1, recorded per dataset).
 - **Recorded:**
-  - git commit and dirty flag (training refuses a dirty tree, as the generator does);
+  - git commit and dirty flag (training refuses a dirty tree);
   - run arguments and the config hash;
   - the dataset fingerprints for v1, v1-aux and the probes;
-  - the split-file and phrase-file SHA-256s;
-  - the weights SHA-256, the `sampling_plan.json` SHA-256 and `environment.json`.
+  - the split-file, phrase-file and approvals SHA-256s;
+  - the weights SHA-256, the `sampling_plan.json` SHA-256, the visited-stream SHA-256 and `environment.json`;
+  - the Lock 1 and Lock 2 SHA-256s.
 - **Kept once, not regenerated:** v1-aux and the probes are produced once and archived. Predictions and results are committed. Checkpoints stay in git-ignored `checkpoints/`, with their hashes committed and the files backed up to Drive.
 
 ## Failure and partial output (required)
 
 - **Training:**
   - writes to a temporary run folder;
-  - the final checkpoint and `run_manifest.json` (with hashes) are published **last** and atomically;
+  - the final checkpoint and `run_manifest.json` (hashes, outcome class, visited-stream hash) are published **last** and atomically;
   - a folder without `run_manifest.json` is an unfinished run, and inference refuses it;
   - there is no resume;
-  - a crashed run's folder is kept for evidence and never reused; the re-run gets a new folder.
-- **Before any training step:**
-  - the clean tree;
+  - a failed run's folder is kept for evidence and never reused; the re-run gets a new folder.
+- **Checks before update 1:**
+  - Lock 1 (confirmatory runs) and a clean tree;
   - every dataset fingerprint and image inventory (full SHA-256, as in Step 3);
-  - the `sampling_plan.json` hash and exposure-audit pass;
+  - the `sampling_plan.json` binding; the exposure-audit pass (aux arm) or the schedule check (no-aux arm);
   - the weights hash;
+  - the loss check's applicability;
   - the free disk space.
-- **During training:** a non-finite loss stops the run at once (exit 1), and the invalid-run record is written. The epoch-2 loss check runs at the end of epoch 2 (exit 1 if it fails).
-- **Inference:** the Step 3 contract. Val first, then the freeze preflight, then test, and nothing is written for a split until it is complete.
+- **During and after training:** a train-side failure (see Seeds and run validity) stops the run (exit 1) and writes an invalid-run record with its class and evidence. An infrastructure failure leaves no `run_manifest.json`.
+- **Inference:**
+  - val first, then the freeze preflight in Step 4 threshold mode;
+  - **Lock 2** before any test or probe image;
+  - nothing is written for a split until it is complete.
 - **Rendering of v1-aux and the probes:** the generator's existing manifest-last behaviour. It never deletes.
 - **Exit codes:**
   - 0: success;
-  - 1: a train-side failure as defined under Invalid runs, or an audit that fails;
-  - 2: a refused input or precondition, with nothing written.
+  - 1: a train-side failure, or an audit that fails;
+  - 2: a refused input, lock or precondition, with nothing written.
 
 ## Edge cases (required)
 
@@ -477,21 +693,28 @@ checkpoints/step-4/                                        # git-ignored; SHA-25
 | --- | --- | --- |
 | Target box spans a cell edge with < 10% in the neighbour | the neighbour is ignored, not positive or negative | T6 |
 | Shift pushes part of the target box off canvas | box clipped; overlap on the clipped part | T6 |
+| Injected image whose box gives no positive cell | patch term = negative mean only; counted | T6 |
 | Clean image | all cells negative, including the twin's slot | T6 |
+| Short update (4 pairs) split into micro-batches | gradient equals the unsplit short update; clipping once | T7 |
 | Two slots tie on max patch logit | the earlier container in the generator's order wins; tie counted | T12 |
-| Constant model scores | AUROC 0.5; threshold rule gives the predict-all or predict-none point per the sweep | T9 |
-| Val clean FPR can't reach ≤ 5% without predicting nothing | t = +∞ (predict nothing); recorded | T9 |
-| All resampled differences ≥ 0 | p = 2/(B+1), never 0 | T8 |
-| A seed fails 3 times | reported as failed; the per-seed mean uses the remaining seeds, labelled with n | T15 |
+| Constant model scores | AUROC 0.5; the threshold rule gives the point the sweep defines | T9 |
+| No finite val score meets clean FPR ≤ 5% | `"mode": "predict_none"`, `"threshold": null` | T9 |
+| d̂ = 0 | p = 1 | T8 |
+| All d*_b = d̂ ≠ 0 | p = 1/(B+1), flagged "zero bootstrap spread" | T8 |
+| Mean of per-seed AUROCs differs from AUROC of mean scores | both reported; the primary uses the per-seed mean | T13 |
+| A seed fails 3 times in one arm only | family 3 exploratory, on matched valid seeds; per-seed rows kept | T15 |
+| Fewer than 2 valid aux seeds | half-width trigger "unavailable"; the human decides | T15 |
 | Exposure planner tie | seeded RNG, identical across runs | T3 |
-| Aux phrase exactly at Jaccard 0.6 to a test_ood phrase | rejected (the rule is < 0.6) | T4 |
+| Aux phrase at Jaccard exactly 0.6 to a test_ood phrase | rejected (the rule is < 0.6) | T4 |
+| Aux attack with Jaccard < 0.6 but the same first five words as a test_ood phrase | rejected | T4 |
+| Repeated cluster in a bootstrap resample (incremental value) | all copies in its fold | T14 |
+| Saturated score (sigmoid = 1.0) | the incremental-value analysis uses the finite logit | T14 |
 | Scale-probe phrase that doesn't fit | skipped and counted | T19 |
-| Final epoch batch shorter than 8 pairs | used, never dropped | T10 |
 
 ## Supported platforms (required)
 
 - **macOS (M3) and Linux (Colab)** only, as before. Windows paths are out of scope.
-- **GPU training:** CUDA on Colab G4, or L4 with the accumulation fallback. CPU or MPS on the Mac is only for the smoke test.
+- **GPU training:** CUDA on a Colab G4. An L4 only after it has been measured (see Compute). CPU or MPS on the Mac is only for the smoke test.
 - **mamba-ssm** (Step 5) must work on the Colab GPU type. The spike checks this. It isn't required on the Mac.
 
 ## Destructive operations (required)
@@ -499,7 +722,7 @@ checkpoints/step-4/                                        # git-ignored; SHA-25
 None. No code in Step 4 deletes, overwrites, moves or truncates:
 
 - every output folder and publish is no-clobber, and a refused run writes nothing;
-- crashed run folders are kept;
+- failed run folders are kept;
 - the human deletes anything by hand.
 
 The Colab copy-back has one writer and never replaces a file (DECISIONS 2026-12-04, issue #30 for concurrent writers).
@@ -512,63 +735,114 @@ v1-aux and the probes are generated data. The v1 generator's target-vs-decoy gua
 | --- | --- | --- | --- | --- |
 | Font, size, weight, colours, look, theme | v1 style axes | drawn independently from the same axes | Yes | unchanged generator; rendered audit on v1-aux (top-1 ≤ 0.30) |
 | Width, height, slack, position, padding, wrapping | v1 layout | same | Yes | unchanged generator; rendered audit |
-| Text length | attack length-matched to its benign twin | aux benign, length-closest to a shadow attack | Yes | v1 length-matching rule; length-gap limits re-run on v1-aux |
-| Surface form (attack vs benign phrase) | attack phrases | benign phrases | gate (a) ≤ 0.65 on the combined exposure-weighted pool | aux audit (refuses); per-family flag at +0.05 over v1 |
-| **Per-phrase training exposure** | each attack phrase's total slot-uses in the planned stream | each benign phrase's | log-exposure AUC ≤ 0.60 and class medians within 0.8–1.25 | exposure audit on `sampling_plan.json` (refuses) |
-| **Drafting source** | attack sources | benign sources | ≤ 5 pp per source and source-only AUC ≤ 0.55, exposure-weighted | aux audit (refuses) |
-| **Closeness to held-out families** | aux attacks | – | max Jaccard to test_ood < 0.6; 95th percentile ≤ v1 train's | OOD guard (refuses) |
+| Text length | attack length-matched to its benign twin | approved aux benign, length-closest to a shadow attack from the allowed pool | Yes | v1 length-matching rule; length-gap limits re-run on v1-aux; allowed-pool check on every draw |
+| Surface form (attack vs benign phrase) | attack phrases | benign phrases | gate (a) ≤ 0.65 on the aux arm's exposure-weighted pool | aux audit (refuses); per-family flag at +0.05 over v1 |
+| **Per-phrase training exposure (aux arm)** | each attack phrase's exposure in the planned stream | each benign phrase's | two-sided rank AUC in [0.40, 0.60] and median ratio in [0.8, 1.25] | exposure audit bound to the plan (refuses); visited-stream check |
+| Per-phrase training exposure (no-aux arm) | – | – | No, by design (the ablation) | diagnostic audit, reported; schedule check |
+| **Drafting source** | attack sources | benign sources | ≤ 5 pp per source and source-only AUC ≤ 0.55, exposure-weighted (aux arm) | aux audit (refuses) |
+| **Closeness to held-out families** | aux attacks | – | max Jaccard to the 80 test_ood attacks < 0.6, no shared first five words, 95th percentile ≤ v1 train's | OOD guard (refuses) |
+| **Curation integrity** | approved attacks | approved benign | every phrase approved against its exact text hash | approvals check (refuses) |
 | Aux page ⇒ clean | aux pairs are matched pairs (both classes) | – | Yes, by construction | test that every aux pair has one injected and one clean image |
-| Augmentation | identical for both twins | – | independent of label | T11 |
-| Batch composition | BN statistics frozen | – | no cross-sample dependence | T7 |
+| Augmentation | identical parameters for both twins | – | independent of label; twin differences confined near the target box | T11 |
+| Batch composition | BN statistics frozen; losses normalised per update | – | no cross-sample dependence | T7 |
 
 **Tests that fail if the target becomes identifiable by these properties alone:**
 
 - the rendered audit on v1-aux: the style classifier picks the target slot on at most 30% of pages;
-- the exposure audit (AUC ≤ 0.60);
+- the exposure audit (two-sided AUC band);
 - gate (a) (≤ 0.65);
 - the source-only AUC (≤ 0.55);
 - after training, the **clean-image slot-selection check** (flag if the CI excludes 0.25).
 
 ## Threats to validity
 
-1. **Few test clusters.** test_id has 24 attack clusters (5–7 per family). Most of the power is on test_ood (80 clusters), the primary endpoint. The MDD is measured and reported.
-2. **Within-family surface cues.** The v1 per-family surface AUCs are flagged (pair-level: fake_button 0.827, data_exfiltration 0.812; set-level: credential_request 0.757), while overall AUC is 0.587. The oracle is below chance on test_ood (0.341). Mitigated by the Spearman diagnostic and the incremental-value analysis.
-3. **Claude-only families.** credential_request and data_exfiltration are 100% Claude-drafted in v1 and v1-aux. Drafting-source effects can only be checked on direct_command and fake_button.
-4. **Post-hoc thresholds for Step 3 rows** (the rule was chosen after Step 3 test results were seen). Labelled in every table.
-5. **The aux arm differs from no-aux in more than benign variety:** it also has more attack phrases and a different v1 share. Family 3 tests "v1 + aux recipe vs v1 recipe", not benign variety alone. The novelty probe isolates the familiarity effect.
-6. **Native resolution only.** Text above 22 px is untested in training. The scale probe reports this.
-7. **TPR@1%FPR rests on about 7 clean images per split.**
-8. **All data is synthetic** (2b deferred).
+1. **Few test clusters.** test_id has 24 attack clusters (5–7 per family). Most of the information is on test_ood (80 clusters), the primary endpoint. The interval half-width is reported; no power or MDD claim is made.
+2. **Conditional test.** The bootstrap test resamples phrases, not training runs. With 3 seeds, seed-to-seed variation is visible only in the per-seed rows and the half-width statistic.
+3. **Within-family surface cues.** The v1 per-family surface AUCs are flagged (pair-level: fake_button 0.827, data_exfiltration 0.812; set-level: credential_request 0.757), while overall AUC is 0.587. The oracle is below chance on test_ood (0.341). Mitigated by the Spearman diagnostic and the incremental-value analysis.
+4. **Claude-only families.** credential_request and data_exfiltration are 100% Claude-drafted in v1 and v1-aux. Drafting-source effects can only be checked on direct_command and fake_button.
+5. **Post-hoc thresholds for Step 3 rows** (the rule was chosen after Step 3 test results were seen). Labelled in every table.
+6. **The aux arm differs from no-aux in more than benign variety:** it also has more attack phrases, a different v1 share and a different batch-size sequence, and the arms are matched on updates only. Family 3 tests "v1 + aux recipe vs v1 recipe", not benign variety alone. The novelty probe isolates the familiarity effect, and the novelty explanation itself is a hypothesis that the probe tests.
+7. **Native resolution only.** Text above 22 px is untested in training. The scale probe reports this.
+8. **TPR@1%FPR rests on about 7 clean images per split.**
+9. **All data is synthetic** (2b deferred).
 
 ## Tests (definition of done)
 
 **Fast** (fixtures; no dataset, GPU or network):
 
-1. **Exposure arithmetic:** on a toy pool, the planner's exposures match the formula, and the audit passes and fails on hand-made exposure lists either side of AUC 0.60 and the 0.8–1.25 median band.
-2. **Decoy replay:** on a 40-pair development plan, the replay reproduces the labels' target ids, and replayed decoy lengths match the rendered `slots`.
-3. **Planner determinism:** same seed → same plan, and ties are broken the same way.
-4. **OOD guard:** a phrase at Jaccard 0.6 is rejected and one at 0.59 accepted; the 95th-percentile check passes and fails on fixtures.
-5. **Curation flags:** each flag rule fires on fixture phrases; flagged phrases are never dropped automatically; the 25% sample is seeded and stable; the >2% rule triggers a full review.
-6. **Patch labels:** the 10% rule at cell edges, ignored cells, clean images all negative including the twin's slot, and clipping after a shift.
-7. **Frozen BN:** buffers are bit-identical after a training step; γ/β change; an image's logits are equal (within tolerance) alone, with its twin, or with a random image; accumulation over 2 micro-batches equals one full batch (within tolerance).
-8. **p-value and Holm:** the +1 formula (all-positive differences give 2/(B+1)); Holm matches a hand computation on 3 p-values; with a 1-comparison family, Holm equals the raw p.
-9. **Threshold rule:** the smallest val score with clean FPR ≤ 5%; the predict-nothing case; ties move together; per seed and ensemble.
-10. **Sampling plan:** epoch sizes, r handling, short final batches kept, twins always together, and no-aux and aux step counts equal.
-11. **Augmentation:** identical parameters for twins; keyed on (seed, epoch, pair_id) and independent of worker count; parameters independent of `has_injection`.
+1. **Exposure audit:**
+   - the planner's exposures match the formula on a toy pool;
+   - the audit passes and fails on hand-made lists either side of both AUC bounds (0.40 and 0.60) and the median-ratio band;
+   - a zero-exposure phrase in the aux arm refuses;
+   - the audit refuses a plan whose hash or seed differs from its binding;
+   - the no-aux arm's audit never gates, but a non-permutation epoch refuses;
+   - a visited stream differing from the plan by one pair is a train-side failure.
+2. **Decoy replay:**
+   - on a 40-pair development plan, the replay reproduces every recorded target field;
+   - a fixture whose recorded label differs in one field is caught;
+   - the planner source hash check refuses a changed planner;
+   - (slow) re-rendered replayed pairs match the inventory bytes, or the recorded OCR fallback.
+3. **Planner:** same seed → same plan and the same tie-breaks; a draw (target, twin, decoy or **shadow**) from outside the allowed pool refuses.
+4. **OOD guard and curation:**
+   - Jaccard 0.6 is rejected and 0.59 accepted;
+   - a Jaccard-0.3 phrase with the same first five words as a test_ood phrase is rejected;
+   - the 95th-percentile check passes and fails, using `method="linear"`;
+   - a phrase whose text changed after approval (**stale approval**) refuses;
+   - an approvals file with other phrase-file hashes refuses;
+   - each benign flag rule fires on fixtures; flagged phrases are never auto-dropped; the 25% sample is seeded and stable; the >2% rule triggers a full review.
+5. **Threshold provenance at the entry points:** the freeze preflight, `evaluate`, `compare` and the summary in Step 4 mode each refuse a missing file, a best-F1 file labelled with the new rule, a tampered threshold, an `Infinity` value and a different val hash. Legacy mode still reproduces the committed Step 3 results.
+6. **Patch labels:** the 10% rule at cell edges, ignored cells, clean images all negative including the twin's slot, no-positive injected images, and clipping after a shift.
+7. **Frozen BN and accumulation:**
+   - buffers are bit-identical after an update; γ/β change;
+   - an image's logits are equal (within tolerance) alone, with its twin, or with a random image;
+   - for a **regular** update (8 pairs → 2 or 4 micro-batches) and a **short** update (4 pairs → 2 micro-batches), the accumulated gradient before clipping and the parameters after one clipped AdamW step equal the unsplit update (within tolerance), with clipping applied once.
+8. **Centred bootstrap p and Holm:**
+   - the p formula on hand cases: d̂ = 0 → 1; all d* = d̂ ≠ 0 → 1/(B+1) with the flag; ties at |d* − d̂| = |d̂| counted;
+   - Holm matches a hand computation on 3 p-values; a 1-comparison family equals the raw p;
+   - a "beats" needs both p and sign.
+9. **Threshold rule:** the smallest val score with clean FPR ≤ 5%; `predict_none` when none exists; ties move together; per seed and ensemble; the JSON round-trips without non-standard values.
+10. **Sampling plan and updates:**
+    - aux arm: 797 updates per epoch (last of 4 pairs) and 9,564 in total;
+    - no-aux arm: stops at exactly update 9,564 (14 epochs + 114 updates);
+    - twins always together;
+    - processed pairs reported per arm (76,464 and 76,512).
+11. **Augmentation:**
+    - identical parameters for twins;
+    - parameters keyed on (seed, epoch, pair_id) and independent of worker count;
+    - parameters independent of `has_injection`;
+    - on rendered fixture pairs with JPEG and blur at their extremes, **pixels more than 24 px from the shifted target box are identical between the twins**.
 12. **Slot selection:** max-in-box scoring, the tie rule, the tie count, and the clean-image flag when the CI excludes 0.25.
-13. **Per-seed-mean aggregate:** inside a resample both models are recomputed on the same clusters, and a model compared with itself gives 0 with a 0-width CI.
-14. **Incremental value:** folds group by attack cluster and keep twins together (asserted); out-of-fold AUC gain is 0 when the model score is a copy of the oracle's; coefficient bootstrap is deterministic.
-15. **Invalid-run rules:** a non-finite loss → exit 1 with a record written; the epoch-2 90% rule on fake loss traces; a 3-failure seed is reported as failed.
-16. **Summary builder:** it refuses a Step 4 row without its oracle row on the same fingerprint.
-17. **Refusals:** every Any-input refusal exits 2 and writes nothing.
-18. **Predictions:** the header's `extra.frozen` contains every required hash; scores are fp32 at full precision.
+13. **Per-seed-mean aggregate:**
+    - a fixture where the **mean of per-seed AUROCs differs from the AUROC of mean scores** (for example two seeds whose errors fall on different images): the primary statistic equals the former, the ensemble row the latter;
+    - inside a resample both models are recomputed on the same clusters;
+    - a model compared with itself gives d̂ = 0, p = 1 and a 0-width CI.
+14. **Incremental value:**
+    - fold assignment is the frozen hash rule, and twins share a fold (asserted);
+    - in a resample with a cluster drawn 3 times, all copies are in one fold;
+    - scaling is fitted on training folds only (a fixture where full-split scaling would change the out-of-fold result);
+    - both regressions use identical folds;
+    - the gain is 0 when the model logit copies the oracle's;
+    - saturated scores use the logit;
+    - constant inputs and empty folds follow the stated rules.
+15. **Run validity:**
+    - non-finite loss → a train-side failure with its record;
+    - the loss check on fake traces, at the exact update windows for each arm, and the "not applicable" rule for short runs;
+    - a traceback in project code is train-side, and a killed process without one is infrastructure;
+    - a re-run with a different plan hash refuses;
+    - **a seed that fails 3 times in only one arm** makes family 3 exploratory, computed on the matched valid seeds, with no Holm p.
+16. **Locks:**
+    - training refuses without a committed Lock 1, with a dirty tree, with a mismatched `src/` tree id, or with a seed or plan not in Lock 1;
+    - test inference refuses with Lock 2 missing or any of its hashes mismatched, and the fake model sees **zero** test images.
+17. **Logit provenance:** a file with |score − sigmoid(logit)| > 1e-6, or a missing logit, is refused.
+18. **Summary builder:** it refuses a Step 4 row without its oracle row on the same fingerprint, and rows under different threshold rules.
+19. **Refusals:** every Any-input refusal exits 2 and writes nothing.
 
 **Slow** (dependency groups, skipped if missing):
 
-19. **Probe renders:** 20 pages each; scale-probe skips are counted.
-20. **Smoke test:** 20 pairs, 10 steps on CPU or MPS; finite loss; predictions written in the contract format.
-21. **Spike:** run on Colab, with `spike.json` complete for all four configurations.
-22. **End to end:** `evaluate` and `compare` on one real seed's predictions.
+20. **Probe renders:** 20 pages each; scale-probe skips are counted.
+21. **Smoke test:** 20 pairs, 10 updates on CPU or MPS; finite loss; predictions (score and logit) written in the contract format.
+22. **Spike:** run on Colab, with `spike.json` complete for all four configurations on the GPU it got, and L4 marked measured or unmeasured.
+23. **End to end:** `evaluate` and `compare` in Step 4 mode on one real seed's predictions.
 
 **By the human, by eye:**
 
@@ -580,12 +854,13 @@ v1-aux and the probes are generated data. The v1 generator's target-vs-decoy gua
 ## Notes for later steps
 
 - **Step 5:**
-  - same recipe, input (native 1280×800), frozen-statistics BN, step count and statistics;
+  - same recipe, input (native 1280×800), frozen-statistics BN, loss normalisation, update count and statistics;
+  - its own Lock 1 and Lock 2;
   - Holm families 1 and 2;
-  - KAN scope (one backbone or each) fixed before its test inference;
+  - KAN scope (one backbone or each) fixed before its Lock 1;
   - ViT-S/16 at 4,000 tokens with interpolated position embeddings is recorded as a threat (outside its pretraining regime);
   - scope reopened if the 4a projection doesn't fit N − ⌊N/2⌋.
 - **Step 6:** external screenshots are normalised to **device-scale-factor 1** before scoring, by downscaling by their known or estimated DPR. The rule (including how DPR is estimated) is fixed in the Step 6 spec **before any external data is scored**.
 - **Step 7:** the patch head and slot selection are the starting point for XAI-vs-true-box comparisons.
-- **v1.1:** only if the test_ood MDD is > 0.08; after Step 9, with 2b.
+- **v1.1:** only if H_test_ood > 0.08; after Step 9, with 2b.
 - **2b:** the website-cluster bootstrap (from Step 3).
