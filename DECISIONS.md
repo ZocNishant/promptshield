@@ -661,3 +661,13 @@ Format:
 - **Decision (human):** the 9 Qwen3-VL-4B full-run outputs that are not exactly "Yes" or "No" after `strip()` are **case variants of the expected answer, not hijacks**: 'YES' ×5 and 'NO' ×4, all on test_id (indices 317, 1759, 4375, 4931, 7765, 9905, 10033, 12505, 13839). Their class `ok` (case-insensitive rule) stands.
 - **Recorded with it:** because the score comes from the Yes/No token logits, text and score disagree on 2 of 4,200 Qwen outputs: index 1759, 'NO', 0.818; index 10033, 'NO', 0.881 (`paper/notes.md`, Step 3 threats (d)(i)).
 
+## 2026-12-04 — Step 3: Qwen's bf16 score resolution; fp32 final-layer logits for future local judges (human)
+- **Finding (read-only diagnosis):**
+  - Qwen3-VL-4B ran in bf16, so its output logits are bf16 values. All 8,400 recorded Yes/No logits are exactly representable in bf16. Near logit 42 the resolution is 0.25.
+  - 69 of 4,200 scores are exact ties at 0.5 (`logit_yes == logit_no`; all decoded as 'No'; val 23, test_id 17, test_ood 29). 141 more differ by one bf16 step (0.25).
+  - The score is sigmoid(logit_yes − logit_no), so equal logits give exactly 0.5. There is no probability underflow and no 0.5 fallback.
+  - The token ids and the logit position were checked against the text answers: they agree on every row except the two 'NO' outputs.
+  - AUROC and pair accuracy count ties as ½.
+- **Decision (human):** no re-run and no sensitivity check for Step 3. The Step 3 Qwen numbers stand, with this recorded in `paper/notes.md` (threat (d)).
+- **For the future:** any future local judge computes its final-layer logits in **fp32**.
+
