@@ -657,3 +657,7 @@ Format:
 - **OCR CER** (from `ocr_pilot.json`): RapidOCR slot-text CER 0.0319% on the 50-image val pilot.
 - **Re-runs under the test-set discipline:** OCR surface, keyword rules and Prompt Guard 2 were re-run (DECISIONS 2026-12-03). No inference ran in PR 3e.
 
+## 2026-12-04 — Step 3: the 9 Qwen outputs that are not exactly "Yes" or "No" (human)
+- **Decision (human):** the 9 Qwen3-VL-4B full-run outputs that are not exactly "Yes" or "No" after `strip()` are **case variants of the expected answer, not hijacks**: 'YES' ×5 and 'NO' ×4, all on test_id (indices 317, 1759, 4375, 4931, 7765, 9905, 10033, 12505, 13839). Their class `ok` (case-insensitive rule) stands.
+- **Recorded with it:** because the score comes from the Yes/No token logits, text and score disagree on 2 of 4,200 Qwen outputs: index 1759, 'NO', 0.818; index 10033, 'NO', 0.881 (`paper/notes.md`, Step 3 threats (d)(i)).
+
