@@ -346,7 +346,7 @@ Format:
 - **Blockers:** none.
 
 
-## PR #TBD — step-4-spec — 2026-12-04
+## PR #32 — step-4-spec — 2026-12-04
 - **Done:**
   - `docs/specs/step-4-training.md` written from TEMPLATE.md after a grilling session (Q1–Q15 plus the human's corrections), with every required heading, including the shortcut audit.
   - DECISIONS: four entries:
