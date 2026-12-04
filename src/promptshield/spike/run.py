@@ -67,16 +67,18 @@ def environment(device: str) -> dict:
 
 
 def mamba_install(log: Path | None) -> dict | None:
-    """The notebook's install log: its exit code (last ``EXIT <n>`` line) and its last 30 lines."""
+    """The notebook's install log: the install's exit code (last ``EXIT <n>`` line), the kernel
+    check's result (last ``KERNEL_CHECK <result>`` line) and the log's last 30 lines."""
     if log is None:
         return None
     try:
         lines = Path(log).read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError as exc:
-        return {"exit_code": None, "tail": [f"install log unreadable: {exc}"]}
+        return {"exit_code": None, "kernel_check": None, "tail": [f"install log unreadable: {exc}"]}
+    checks = [line.removeprefix("KERNEL_CHECK ").strip() for line in lines if line.startswith("KERNEL_CHECK ")]
     codes = [line.split()[1] for line in lines if line.startswith("EXIT ") and len(line.split()) == 2]
     code = int(codes[-1]) if codes and codes[-1].lstrip("-").isdigit() else None
-    return {"exit_code": code, "tail": lines[-30:]}
+    return {"exit_code": code, "kernel_check": checks[-1] if checks else None, "tail": lines[-30:]}
 
 
 def _finite(timing: dict, what: str) -> dict:

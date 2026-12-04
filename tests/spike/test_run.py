@@ -76,13 +76,15 @@ def test_run_records_failure_with_exact_error(tmp_path, monkeypatch):
 
     monkeypatch.setattr(run, "build_model", boom)
     log = tmp_path / "mamba_install.log"
-    log.write_text("building...\nerror: nvcc not found\nEXIT 1\n")
+    log.write_text("building...\nerror: nvcc not found\nEXIT 1\nKERNEL_CHECK failed: ModuleNotFoundError: x\n")
     assert run.main(_args(tmp_path, config="mambavision_t", extra=("--mamba-install-log", str(log)))) == 0
     part = json.loads((tmp_path / "out/part-mambavision_t.json").read_text())
     assert part["status"] == "failed" and part["stage"] == "build"
     assert "BackboneFailure: boom (1, 640, 26, 40)" in part["error"]
     assert any("boom" in line for line in part["traceback_tail"])
-    assert part["mamba_install"] == {"exit_code": 1, "tail": ["building...", "error: nvcc not found", "EXIT 1"]}
+    assert part["mamba_install"] == {"exit_code": 1, "kernel_check": "failed: ModuleNotFoundError: x",
+                                     "tail": ["building...", "error: nvcc not found", "EXIT 1",
+                                              "KERNEL_CHECK failed: ModuleNotFoundError: x"]}
 
 
 def test_run_records_nonfinite_loss_as_failure(tmp_path, monkeypatch):
