@@ -671,3 +671,47 @@ Format:
 - **Decision (human):** no re-run and no sensitivity check for Step 3. The Step 3 Qwen numbers stand, with this recorded in `paper/notes.md` (threat (d)).
 - **For the future:** any future local judge computes its final-layer logits in **fp32**.
 
+
+## 2026-12-04 — Step 4 spec: statistics and pre-registration (human, grilling Q1–Q4, Q15)
+- **Decision:** `docs/specs/step-4-training.md` is agreed.
+  - **Primary endpoint:** AUROC on test_ood. Everything else is secondary, with no significance claims.
+  - **Primary statistic:** the mean of the per-seed AUROCs, computed inside each paired cluster resample (both models recomputed on the same clusters, seeds averaged inside the resample). The AUROC of seed-mean scores is a secondary row, labelled "3-seed score ensemble"; the per-seed min–max is secondary. DistilBERT is reported both ways.
+  - **p-value:** p = min(1, 2·(min(#diff ≤ 0, #diff ≥ 0) + 1)/(B + 1)), with B = 2,000; CIs are unadjusted percentile intervals.
+  - **Holm** at α = 0.05 within three families:
+    1. backbone pairs (Step 5);
+    2. the KAN head ablation (Step 5);
+    3. aux vs no-aux ResNet-50 on test_ood AUROC (Step 4's only tested claim; 1 comparison).
+  - **MDD:** from seed-vs-seed paired CIs. If the test_ood MDD is > 0.08, v1.1 is built after Step 9.
+  - **Threshold rule:** the smallest val score with val clean FPR ≤ 5%, per seed, frozen to `val_threshold.json`. It affects secondary metrics only; TPR@1%FPR stays as the strict threshold-free point. Step 3 rows are recomputed under it in `results/step-4/step3-rows/`, labelled post hoc.
+  - **Pre-registration commit before any Step 4 test inference:** spec commit, eval/compare/summary code commit (frozen), `sampling_plan.json` hashes, `extra.frozen`, `val_threshold.json` hashes.
+  - **Incremental value over surface:** pre-registered secondary analysis. Logistic regression of has_injection on [oracle, model] logits, z-scored per split; out-of-fold AUC gain with 5-fold cross-fitting grouped by attack cluster (twins in the same fold); coefficient CI from full-split fits; per seed, averaged inside resamples.
+- **Why:** test_id has only 24 attack clusters, so power sits on test_ood; fixing the endpoint, tests and threshold before any test inference stops choices being made after seeing results. Best-F1-on-val collapsed to the bottom of the score range for weak models in Step 3.
+- **Alternatives considered:** building v1.1 now (several days on the critical path, and all Step 3 rows re-run); the seed-mean-score ensemble as primary (it measures an ensemble, not a deployable single model); fixed val TPR, Youden's J or 0.5 thresholds.
+
+## 2026-12-04 — Step 4: v1-aux, a train-only auxiliary set (human, grilling Q5–Q7)
+- **Decision:** v1 and its split file stay untouched. A new train-only dataset v1-aux adds 1,500 benign and 144 attack phrases (36 per train family; none from the held-out families) in 5,400 matched pairs. A least-exposed-first planner and v1 sampled at r ≈ 0.18 per epoch balance per-phrase exposure (B ≈ 514 + 7A).
+  - **Exposure audit (refuses):** log-exposure AUC ≤ 0.60 and class medians within 0.8–1.25, on the run's `sampling_plan.json`. Decoy ids are recovered by replaying the v1 planner.
+  - **Sources:** attacks copy v1 train's per-family mix (credential_request and data_exfiltration 36 Claude / 0 GPT; direct_command 17/19; fake_button 19/17). Benign is 75/25 Claude/GPT so the exposure-weighted training pool meets the source rule (73.6% vs 75.0% Claude).
+  - **OOD guard:** curation rejects anything fitting the fake_system_notice or role_hijack definitions; an aux attack's max trigram Jaccard to test_ood must be < 0.6, and its 95th percentile ≤ v1 train's.
+  - **Curation:** all attacks checked by the human. Benign phrases are flagged (imperative verb, Step 3 top-50 keyword, PG2 ≥ the 95th percentile of v1 train benign), never auto-dropped. The human reviews every flagged phrase plus a seeded 25% of the rest; >2% mislabels in that sample triggers a full review.
+  - **Surface audit:** gate (a) on the combined pool refuses; an aux family more than 0.05 above v1's set-level AUC is flagged for accept or redraft.
+  - **Probes:** a symmetric novelty probe (clean false-alarm gap and attack TPR gap, seen vs unseen) and a scale probe at 24–32 px (diagnostic only).
+  - **Ablation:** a no-aux arm, 3 seeds, same step count.
+- **Why:** Step 3's DistilBERT learned "an unseen phrase is an attack" (train has 270 benign phrases, each seen about 3× as often as an attack). Splits can't change, so variety must come from new train-only data, balanced so exposure itself carries no label.
+- **v1 train facts behind this:** 112 attack phrases with about 48 slot-uses each, against 270 benign phrases with about 140. Source mix: attacks 75% Claude, benign 65.6% Claude.
+- **Workload:** about 2,025 benign + 200 attack drafts to curate, about 4–5 h of the human's time.
+
+## 2026-12-04 — Step 4: native 1280×800 feature-map grid replaces PLAN.md's "tiling" (human)
+- **Decision:** the network sees the whole page at native 1280×800, never resized or tiled. The patch head is a 1×1 conv on the stride-32 map (a 40×25 grid of 32 px cells). This is the human's decision, conditional on the 4a feasibility spike (ResNet-50, ViT-S/16, MambaVision-T, KAN head; forward + backward at batch 2, bf16, frozen BN). Any backbone failure reopens this decision before Step 4 code. An L4 fallback keeps the effective batch identical with gradient accumulation.
+- **Why:** target text is 12–22 px; a 224 input shrinks it to about 2 px. Tiles would cut 376–680 px phrases apart and hide the decoys from the image head.
+
+## 2026-12-04 — Step 4: model, loss, normalisation, recipe, augmentation and compute (human, grilling Q8–Q14)
+- **Heads and loss:** image head on [GAP; GMP] → linear (its sigmoid is the contract score). Patch head positives at ≥ 10% cell overlap with the target box, 0–10% ignored, everything else negative, including the clean twin's slot. L = BCE + 1·balanced patch BCE + 0.5·margin-1 pair ranking. Batches of 8 pairs. The heads run in fp32.
+- **Normalisation:** no cross-sample normalisation. BN statistics are frozen to pretrained values, with γ/β trainable; LayerNorm is unchanged. **Why:** twins share a batch, so train-mode BN would let an image's features depend on its twin and would break the L4 accumulation equivalence.
+- **Recipe:** ResNet-50 `IMAGENET1K_V2`; AdamW, learning rate 1e-4 for the backbone and 1e-3 for the heads, weight decay 0.05; 500-step warmup then cosine; clipping at 1.0; bf16. 12 epochs ≈ 9,558 steps; the no-aux arm runs the same step count (about 14.2 v1 epochs). Final checkpoint only; nothing is tuned on val.
+- **Invalid runs:** only non-finite loss, a crash, a failed audit or test, or epoch-2 loss not below 90% of the first-100-step mean. At most 2 re-runs per seed; infrastructure crashes don't count. Val results never invalidate a run.
+- **Augmentation:** 0–31 px shift, JPEG 60–95 (p = 0.5), ±10% brightness/contrast (p = 0.5), blur σ 0.3–0.7 (p = 0.2). Identical for both twins; training only.
+- **Localization:** slot selection (argmax of max-in-box patch logits over the 4 slots). References: random 0.25 and the rendered-audit style classifier (0.240 / 0.242). "All four slot boxes" and "uniform patch scores" are trivial baselines only. On clean images, a slot-selection CI that excludes 0.25 is flagged as a shortcut finding; the flag doesn't invalidate a run.
+- **Oracle:** two rows next to every result: the Step 3 oracle (post-hoc threshold) with the no-aux arm, and an oracle retrained on v1 + aux with the same sampling, frozen first, with the aux arm. Model − oracle is descriptive. A Spearman surface-tracking diagnostic and all 7 Step 3 rows (Qwen as the test_ood reference) are reported.
+- **Compute:** Mac for data, audits and the smoke test; Colab G4 for the spike and 6 runs (aux and no-aux × seeds 0–2); zips unpacked to local disk; tier-2 reproducibility; no resume (reopened if a run is projected over 2 h). Budget in compute units: N (remaining) and R (G4 units per hour) are recorded from the human's Colab page in 4a; the Step 4 cap is ⌊N/2⌋; the planned spend must be ≤ 2/3 of the cap (otherwise epochs are cut once, before any run). A Step 5 projection from the spike's step times must fit the other half.
+- **Hand-offs:** Step 6 normalises external screenshots to DPR 1 by a rule fixed before any external data is scored.

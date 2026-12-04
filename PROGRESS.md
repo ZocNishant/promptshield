@@ -345,3 +345,18 @@ Format:
   2. Step 4 spec, including the new threshold rule and the DistilBERT novelty finding.
 - **Blockers:** none.
 
+
+## PR #TBD — step-4-spec — 2026-12-04
+- **Done:**
+  - `docs/specs/step-4-training.md` written from TEMPLATE.md after a grilling session (Q1–Q15 plus the human's corrections), with every required heading, including the shortcut audit.
+  - DECISIONS: four entries:
+    - statistics and pre-registration;
+    - v1-aux;
+    - native 1280×800 replacing tiling (the human's decision);
+    - model, loss, recipe, augmentation and compute.
+  - `paper/notes.md`: the Claude-only families threat.
+  - No code changed.
+- **Next:**
+  1. Codex review; the human reads the diff and merges.
+  2. 4a: feasibility spike, with N and R recorded from the human's Colab page.
+- **Blockers:** none.
