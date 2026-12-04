@@ -300,7 +300,8 @@ Format:
 
     Val thresholds (best F1 on val): GPT 0.0335 and Qwen 0.00043. Both are near 0, so the clean false-alarm rate at the val threshold is high. The 0.5 column is the judge's own Yes/No, given for context only; it is not a frozen threshold.
   - **Hijack samples:** no judge output was classed `hijack`, so each sample holds 50 `ok` rows, not 100. Files: `results/step-3/gpt_6_luna_judge/raw/hijack_sample.csv` and `results/step-3/qwen3_vl_4b/raw/hijack_sample.csv`. `raw/` is committed, as the spec's output layout says.
+  - **Hijack manual check:** the human labelled both samples (all 100 outputs are exactly "Yes" or "No", so all are `not_hijack`). `hijack_check`: 50 true negatives per judge; precision and recall are undefined (nothing flagged).
 - **Next:**
-  1. The human labels both `raw/hijack_sample.csv` files (`human_label` = `hijack` or `not_hijack`), then runs `uv run python -m promptshield.baselines.hijack_check --sample <csv> --out <judge>/raw/hijack_check.json` for each judge.
+  1. Refusal reading (no Yes/No and a refusal → `hijack` or `parse_failure`): moot for Step 3, with 0 refusals in 8,400 judge outputs. Must be decided before any future judge run.
   2. Codex review; the human runs `uv run pytest`, reads the diff and merges.
 - **Blockers:** none.
