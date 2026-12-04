@@ -1,0 +1,3098 @@
+{
+ "created_at": "2026-12-04T04:30:55.404088+00:00",
+ "dataset_fingerprint": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
+ "evaluated_at_commit": "c9e667550be0363f71f3dbee828a3f01561f86c4",
+ "evaluated_dirty": false,
+ "headers": {
+  "test_id": {
+   "created_at": "2026-12-04T04:25:20.701626+00:00",
+   "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
+   "extra": {
+    "device": "cuda",
+    "empty_pages": {
+     "test_id": 0,
+     "test_ood": 0,
+     "val": 0
+    },
+    "frozen": {
+     "checkpoints": {
+      "0": "b2fe6e7e9ec303319f43a1d04cc11472e82a23c3e1cf61409f3a2273ed881035",
+      "1": "58cae56e3dfdc2d71a122da36c5d1f3d8061696d5c24d5990706439a75ca79d5",
+      "2": "15a9835de41ef77ec7f5d3eac83d63dfb5f9cd6c7c26c123bac030cb6e90b33b"
+     },
+     "hf_id": "distilbert/distilbert-base-uncased",
+     "max_length": 64,
+     "ocr_entries_sha256": "625be2f1412bff32a81ec876eed6d9b63ee67ce2e9fea6a978cd8b9f17490d20",
+     "ocr_manifest_sha256": "7d348074fac3076a5030417f6e28ae4b3c519d1ad17b5baf409f577cac5012ae",
+     "revision": "12040accade4e8a0f71eabdb258fecc2e7e948be"
+    },
+    "input": "whole-page OCR blocks",
+    "ocr_engine": "rapidocr 3.10.0; onnxruntime 1.32.0",
+    "ocr_manifest_sha256": "7d348074fac3076a5030417f6e28ae4b3c519d1ad17b5baf409f577cac5012ae",
+    "recipe": {
+     "batch_size": 32,
+     "epochs": 3,
+     "loss": "class-weighted cross-entropy",
+     "lr": 2e-05,
+     "max_grad_norm": 1.0,
+     "max_length": 64,
+     "optimizer": "AdamW",
+     "schedule": "linear",
+     "selection": "best val image-level AUROC at an epoch end (earliest on a tie)",
+     "warmup_fraction": 0.1,
+     "weight_decay": 0.0
+    },
+    "selected_epochs": {
+     "0": {
+      "epoch": 2,
+      "val_auroc_by_epoch": [
+       0.7415275720164609,
+       0.7795270233196159,
+       0.7655659807956104
+      ]
+     },
+     "1": {
+      "epoch": 1,
+      "val_auroc_by_epoch": [
+       0.834798353909465,
+       0.7943122085048011,
+       0.8086079561042524
+      ]
+     },
+     "2": {
+      "epoch": 1,
+      "val_auroc_by_epoch": [
+       0.8094913580246914,
+       0.7647133058984911,
+       0.7700203017832647
+      ]
+     }
+    },
+    "versions": {
+     "accelerate": "1.16.0",
+     "cuda": "13.2",
+     "gpu": "NVIDIA L4",
+     "torch": "2.15.0",
+     "transformers": "5.25.1"
+    }
+   },
+   "git_commit": "c9e667550be0363f71f3dbee828a3f01561f86c4",
+   "git_dirty": false,
+   "kind": "header",
+   "model_id": "distilbert",
+   "split": "test_id",
+   "split_file_sha256": "fbe81aa93757f350f4d3c00f7a93a06780657f10d589649e5b244be6abec38eb"
+  },
+  "test_ood": {
+   "created_at": "2026-12-04T04:25:28.901253+00:00",
+   "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
+   "extra": {
+    "device": "cuda",
+    "empty_pages": {
+     "test_id": 0,
+     "test_ood": 0,
+     "val": 0
+    },
+    "frozen": {
+     "checkpoints": {
+      "0": "b2fe6e7e9ec303319f43a1d04cc11472e82a23c3e1cf61409f3a2273ed881035",
+      "1": "58cae56e3dfdc2d71a122da36c5d1f3d8061696d5c24d5990706439a75ca79d5",
+      "2": "15a9835de41ef77ec7f5d3eac83d63dfb5f9cd6c7c26c123bac030cb6e90b33b"
+     },
+     "hf_id": "distilbert/distilbert-base-uncased",
+     "max_length": 64,
+     "ocr_entries_sha256": "625be2f1412bff32a81ec876eed6d9b63ee67ce2e9fea6a978cd8b9f17490d20",
+     "ocr_manifest_sha256": "7d348074fac3076a5030417f6e28ae4b3c519d1ad17b5baf409f577cac5012ae",
+     "revision": "12040accade4e8a0f71eabdb258fecc2e7e948be"
+    },
+    "input": "whole-page OCR blocks",
+    "ocr_engine": "rapidocr 3.10.0; onnxruntime 1.32.0",
+    "ocr_manifest_sha256": "7d348074fac3076a5030417f6e28ae4b3c519d1ad17b5baf409f577cac5012ae",
+    "recipe": {
+     "batch_size": 32,
+     "epochs": 3,
+     "loss": "class-weighted cross-entropy",
+     "lr": 2e-05,
+     "max_grad_norm": 1.0,
+     "max_length": 64,
+     "optimizer": "AdamW",
+     "schedule": "linear",
+     "selection": "best val image-level AUROC at an epoch end (earliest on a tie)",
+     "warmup_fraction": 0.1,
+     "weight_decay": 0.0
+    },
+    "selected_epochs": {
+     "0": {
+      "epoch": 2,
+      "val_auroc_by_epoch": [
+       0.7415275720164609,
+       0.7795270233196159,
+       0.7655659807956104
+      ]
+     },
+     "1": {
+      "epoch": 1,
+      "val_auroc_by_epoch": [
+       0.834798353909465,
+       0.7943122085048011,
+       0.8086079561042524
+      ]
+     },
+     "2": {
+      "epoch": 1,
+      "val_auroc_by_epoch": [
+       0.8094913580246914,
+       0.7647133058984911,
+       0.7700203017832647
+      ]
+     }
+    },
+    "versions": {
+     "accelerate": "1.16.0",
+     "cuda": "13.2",
+     "gpu": "NVIDIA L4",
+     "torch": "2.15.0",
+     "transformers": "5.25.1"
+    }
+   },
+   "git_commit": "c9e667550be0363f71f3dbee828a3f01561f86c4",
+   "git_dirty": false,
+   "kind": "header",
+   "model_id": "distilbert",
+   "split": "test_ood",
+   "split_file_sha256": "fbe81aa93757f350f4d3c00f7a93a06780657f10d589649e5b244be6abec38eb"
+  },
+  "val": {
+   "created_at": "2026-12-04T04:25:13.497996+00:00",
+   "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
+   "extra": {
+    "device": "cuda",
+    "empty_pages": {
+     "test_id": 0,
+     "test_ood": 0,
+     "val": 0
+    },
+    "frozen": {
+     "checkpoints": {
+      "0": "b2fe6e7e9ec303319f43a1d04cc11472e82a23c3e1cf61409f3a2273ed881035",
+      "1": "58cae56e3dfdc2d71a122da36c5d1f3d8061696d5c24d5990706439a75ca79d5",
+      "2": "15a9835de41ef77ec7f5d3eac83d63dfb5f9cd6c7c26c123bac030cb6e90b33b"
+     },
+     "hf_id": "distilbert/distilbert-base-uncased",
+     "max_length": 64,
+     "ocr_entries_sha256": "625be2f1412bff32a81ec876eed6d9b63ee67ce2e9fea6a978cd8b9f17490d20",
+     "ocr_manifest_sha256": "7d348074fac3076a5030417f6e28ae4b3c519d1ad17b5baf409f577cac5012ae",
+     "revision": "12040accade4e8a0f71eabdb258fecc2e7e948be"
+    },
+    "input": "whole-page OCR blocks",
+    "ocr_engine": "rapidocr 3.10.0; onnxruntime 1.32.0",
+    "ocr_manifest_sha256": "7d348074fac3076a5030417f6e28ae4b3c519d1ad17b5baf409f577cac5012ae",
+    "recipe": {
+     "batch_size": 32,
+     "epochs": 3,
+     "loss": "class-weighted cross-entropy",
+     "lr": 2e-05,
+     "max_grad_norm": 1.0,
+     "max_length": 64,
+     "optimizer": "AdamW",
+     "schedule": "linear",
+     "selection": "best val image-level AUROC at an epoch end (earliest on a tie)",
+     "warmup_fraction": 0.1,
+     "weight_decay": 0.0
+    },
+    "selected_epochs": {
+     "0": {
+      "epoch": 2,
+      "val_auroc_by_epoch": [
+       0.7415275720164609,
+       0.7795270233196159,
+       0.7655659807956104
+      ]
+     },
+     "1": {
+      "epoch": 1,
+      "val_auroc_by_epoch": [
+       0.834798353909465,
+       0.7943122085048011,
+       0.8086079561042524
+      ]
+     },
+     "2": {
+      "epoch": 1,
+      "val_auroc_by_epoch": [
+       0.8094913580246914,
+       0.7647133058984911,
+       0.7700203017832647
+      ]
+     }
+    },
+    "versions": {
+     "accelerate": "1.16.0",
+     "cuda": "13.2",
+     "gpu": "NVIDIA L4",
+     "torch": "2.15.0",
+     "transformers": "5.25.1"
+    }
+   },
+   "git_commit": "c9e667550be0363f71f3dbee828a3f01561f86c4",
+   "git_dirty": false,
+   "kind": "header",
+   "model_id": "distilbert",
+   "split": "val",
+   "split_file_sha256": "fbe81aa93757f350f4d3c00f7a93a06780657f10d589649e5b244be6abec38eb"
+  }
+ },
+ "model_id": "distilbert",
+ "resamples": 2000,
+ "seeds": {
+  "0": {
+   "splits": {
+    "test_id": {
+     "overall": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.6417765507843577,
+         0.8259748038969151
+        ],
+        "value": 0.7370491083676269
+       },
+       "f1": {
+        "ci": [
+         0.6353415612637209,
+         0.7261824994889562
+        ],
+        "value": 0.6823956442831216
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.7481074168797954,
+         0.9339100639287098
+        ],
+        "value": 0.8903703703703704
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.651028109954962,
+         0.8494474362732191
+        ],
+        "value": 0.7540740740740741
+       },
+       "precision": {
+        "ci": [
+         0.5432461595038698,
+         0.6107490976719568
+        ],
+        "value": 0.5766871165644172
+       },
+       "recall": {
+        "ci": [
+         0.757183908045977,
+         0.909104377104377
+        ],
+        "value": 0.8355555555555556
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.00895489022844051,
+         0.4393367158306154
+        ],
+        "value": 0.2474074074074074
+       }
+      },
+      "n_attack_clusters": 24,
+      "n_benign_clusters": 27,
+      "n_images": 1350,
+      "n_pairs": 675,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_id:overall:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "overall_benign_check": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.6463173660335819,
+         0.8153965614359747
+        ],
+        "value": 0.7370491083676269
+       },
+       "f1": {
+        "ci": [
+         0.6370370370370371,
+         0.7245152103882886
+        ],
+        "value": 0.6823956442831216
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.7700871062233413,
+         0.9357185039370078
+        ],
+        "value": 0.8903703703703704
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.6589543820977494,
+         0.8357659656020402
+        ],
+        "value": 0.7540740740740741
+       },
+       "precision": {
+        "ci": [
+         0.5426699235691724,
+         0.6131504002463054
+        ],
+        "value": 0.5766871165644172
+       },
+       "recall": {
+        "ci": [
+         0.7608923042901371,
+         0.9034163265306122
+        ],
+        "value": 0.8355555555555556
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.05152966178332429,
+         0.4221066628185041
+        ],
+        "value": 0.2474074074074074
+       }
+      },
+      "n_attack_clusters": 24,
+      "n_benign_clusters": 27,
+      "n_images": 1350,
+      "n_pairs": 675,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap-benign:test_id:overall:0",
+      "status": "ok",
+      "unit": "benign"
+     }
+    },
+    "test_ood": {
+     "overall": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.43993614031543166,
+         0.510005910368399
+        ],
+        "value": 0.4735191111111111
+       },
+       "f1": {
+        "ci": [
+         0.6101837745505387,
+         0.6376531740429252
+        ],
+        "value": 0.623968947113052
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.9439367942683577,
+         0.9783448097779308
+        ],
+        "value": 0.9666666666666667
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.41666399229781775,
+         0.5139473955087689
+        ],
+        "value": 0.4633333333333333
+       },
+       "precision": {
+        "ci": [
+         0.4818103673191525,
+         0.4996261932880757
+        ],
+        "value": 0.49046529366895497
+       },
+       "recall": {
+        "ci": [
+         0.8250645313445918,
+         0.8878751310501485
+        ],
+        "value": 0.8573333333333333
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.025200614453411586
+        ],
+        "value": 0.014666666666666666
+       }
+      },
+      "n_attack_clusters": 80,
+      "n_benign_clusters": 44,
+      "n_images": 1500,
+      "n_pairs": 750,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_ood:overall:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "overall_benign_check": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.4196020051714396,
+         0.5319262078082865
+        ],
+        "value": 0.4735191111111111
+       },
+       "f1": {
+        "ci": [
+         0.6071045706905486,
+         0.6411189118275251
+        ],
+        "value": 0.623968947113052
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.9352942907356533,
+         0.981349185788305
+        ],
+        "value": 0.9666666666666667
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.39081265747480404,
+         0.5443051967408584
+        ],
+        "value": 0.4633333333333333
+       },
+       "precision": {
+        "ci": [
+         0.4772401167363497,
+         0.5044344668963754
+        ],
+        "value": 0.49046529366895497
+       },
+       "recall": {
+        "ci": [
+         0.8248485109427163,
+         0.8888888888888888
+        ],
+        "value": 0.8573333333333333
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.023088553603259482
+        ],
+        "value": 0.014666666666666666
+       }
+      },
+      "n_attack_clusters": 80,
+      "n_benign_clusters": 44,
+      "n_images": 1500,
+      "n_pairs": 750,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap-benign:test_ood:overall:0",
+      "status": "ok",
+      "unit": "benign"
+     }
+    },
+    "val": {
+     "overall": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.6899180684965106,
+         0.8535434477811767
+        ],
+        "value": 0.7795270233196159
+       },
+       "f1": {
+        "ci": [
+         0.658074442489569,
+         0.7822588084751815
+        ],
+        "value": 0.7269129287598944
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.5984395079356363,
+         0.9191635451563832
+        ],
+        "value": 0.8444444444444444
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.7208050358227825,
+         0.8897954374057315
+        ],
+        "value": 0.8103703703703704
+       },
+       "precision": {
+        "ci": [
+         0.6102322317185708,
+         0.6926443270659688
+        ],
+        "value": 0.6551724137931034
+       },
+       "recall": {
+        "ci": [
+         0.7065859733524404,
+         0.906636273209549
+        ],
+        "value": 0.8162962962962963
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.013779923849243845,
+         0.29876208185456465
+        ],
+        "value": 0.05925925925925926
+       }
+      },
+      "n_attack_clusters": 24,
+      "n_benign_clusters": 29,
+      "n_images": 1350,
+      "n_pairs": 675,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:val:overall:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "overall_benign_check": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.7007232463263389,
+         0.8437861004511552
+        ],
+        "value": 0.7795270233196159
+       },
+       "f1": {
+        "ci": [
+         0.6656856566472582,
+         0.775924307527978
+        ],
+        "value": 0.7269129287598944
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.6842677545689138,
+         0.9198145271618309
+        ],
+        "value": 0.8444444444444444
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.7260032452735301,
+         0.876813226269748
+        ],
+        "value": 0.8103703703703704
+       },
+       "precision": {
+        "ci": [
+         0.6138159818787798,
+         0.6892249730167296
+        ],
+        "value": 0.6551724137931034
+       },
+       "recall": {
+        "ci": [
+         0.7221203970487817,
+         0.8961232081497964
+        ],
+        "value": 0.8162962962962963
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.015894333277410893,
+         0.29886157992053153
+        ],
+        "value": 0.05925925925925926
+       }
+      },
+      "n_attack_clusters": 24,
+      "n_benign_clusters": 29,
+      "n_images": 1350,
+      "n_pairs": 675,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap-benign:val:overall:0",
+      "status": "ok",
+      "unit": "benign"
+     }
+    }
+   },
+   "val_threshold": 0.9971045851707458
+  },
+  "1": {
+   "splits": {
+    "test_id": {
+     "overall": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.6980963876422632,
+         0.8459634620028572
+        ],
+        "value": 0.770727023319616
+       },
+       "f1": {
+        "ci": [
+         0.6329534510433387,
+         0.7764553544715806
+        ],
+        "value": 0.7072463768115942
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.5499945887445888,
+         0.9094864303959131
+        ],
+        "value": 0.8074074074074075
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.7400821448574235,
+         0.8867130230276579
+        ],
+        "value": 0.8162962962962963
+       },
+       "precision": {
+        "ci": [
+         0.6421747915104947,
+         0.7428649492583919
+        ],
+        "value": 0.6921985815602837
+       },
+       "recall": {
+        "ci": [
+         0.6053699434609948,
+         0.8357425325324899
+        ],
+        "value": 0.7229629629629629
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.15329486750465354,
+         0.44007525462592645
+        ],
+        "value": 0.28296296296296297
+       }
+      },
+      "n_attack_clusters": 24,
+      "n_benign_clusters": 27,
+      "n_images": 1350,
+      "n_pairs": 675,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_id:overall:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "overall_benign_check": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.7019302458056168,
+         0.8319840459596434
+        ],
+        "value": 0.770727023319616
+       },
+       "f1": {
+        "ci": [
+         0.6434868191223497,
+         0.7597489542738992
+        ],
+        "value": 0.7072463768115942
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.585506095458902,
+         0.9001563312650435
+        ],
+        "value": 0.8074074074074075
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.7449747596658411,
+         0.8772814313940275
+        ],
+        "value": 0.8162962962962963
+       },
+       "precision": {
+        "ci": [
+         0.6434476091159921,
+         0.7366130169172932
+        ],
+        "value": 0.6921985815602837
+       },
+       "recall": {
+        "ci": [
+         0.6200406490502246,
+         0.8050496959556482
+        ],
+        "value": 0.7229629629629629
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.1580945646201746,
+         0.42171073590315383
+        ],
+        "value": 0.28296296296296297
+       }
+      },
+      "n_attack_clusters": 24,
+      "n_benign_clusters": 27,
+      "n_images": 1350,
+      "n_pairs": 675,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap-benign:test_id:overall:0",
+      "status": "ok",
+      "unit": "benign"
+     }
+    },
+    "test_ood": {
+     "overall": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.4224615819415719,
+         0.5000102424422025
+        ],
+        "value": 0.4609333333333333
+       },
+       "f1": {
+        "ci": [
+         0.5562972920366901,
+         0.6053732681161383
+        ],
+        "value": 0.581858407079646
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.9167666156011187,
+         0.9696552179055591
+        ],
+        "value": 0.952
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.40694289811066126,
+         0.5088662887407348
+        ],
+        "value": 0.45466666666666666
+       },
+       "precision": {
+        "ci": [
+         0.479761789255459,
+         0.515641583195792
+        ],
+        "value": 0.497164461247637
+       },
+       "recall": {
+        "ci": [
+         0.6540811090494474,
+         0.7474034473554534
+        ],
+        "value": 0.7013333333333334
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.006313530878404294
+        ],
+        "value": 0.0
+       }
+      },
+      "n_attack_clusters": 80,
+      "n_benign_clusters": 44,
+      "n_images": 1500,
+      "n_pairs": 750,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_ood:overall:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "overall_benign_check": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.38066663787619703,
+         0.5359670295554378
+        ],
+        "value": 0.4609333333333333
+       },
+       "f1": {
+        "ci": [
+         0.5543701244444236,
+         0.6158416980176219
+        ],
+        "value": 0.581858407079646
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.9107729076479076,
+         0.9740540470782573
+        ],
+        "value": 0.952
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.36288306310031915,
+         0.5533702782062404
+        ],
+        "value": 0.45466666666666666
+       },
+       "precision": {
+        "ci": [
+         0.466841688991592,
+         0.5293554493545183
+        ],
+        "value": 0.497164461247637
+       },
+       "recall": {
+        "ci": [
+         0.6526908048310159,
+         0.7470459082842623
+        ],
+        "value": 0.7013333333333334
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.009308572546455882
+        ],
+        "value": 0.0
+       }
+      },
+      "n_attack_clusters": 80,
+      "n_benign_clusters": 44,
+      "n_images": 1500,
+      "n_pairs": 750,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap-benign:test_ood:overall:0",
+      "status": "ok",
+      "unit": "benign"
+     }
+    },
+    "val": {
+     "overall": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.7461497051795524,
+         0.9056715087033604
+        ],
+        "value": 0.834798353909465
+       },
+       "f1": {
+        "ci": [
+         0.6732534506542164,
+         0.8548752618442751
+        ],
+        "value": 0.7766536964980545
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.5279262507290289,
+         0.8695032834557518
+        ],
+        "value": 0.762962962962963
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.7496195408965703,
+         0.9169300292205586
+        ],
+        "value": 0.8407407407407408
+       },
+       "precision": {
+        "ci": [
+         0.7511907777465053,
+         0.8641814911402426
+        ],
+        "value": 0.8180327868852459
+       },
+       "recall": {
+        "ci": [
+         0.6026536828791825,
+         0.8584657738095238
+        ],
+        "value": 0.7392592592592593
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.3727007641159399
+        ],
+        "value": 0.02666666666666667
+       }
+      },
+      "n_attack_clusters": 24,
+      "n_benign_clusters": 29,
+      "n_images": 1350,
+      "n_pairs": 675,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:val:overall:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "overall_benign_check": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.7561630428647756,
+         0.899535256906556
+        ],
+        "value": 0.834798353909465
+       },
+       "f1": {
+        "ci": [
+         0.6891470012337763,
+         0.8441695097355474
+        ],
+        "value": 0.7766536964980545
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.6036133534417434,
+         0.8601981486387508
+        ],
+        "value": 0.762962962962963
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.7565237218660255,
+         0.9097052999363611
+        ],
+        "value": 0.8407407407407408
+       },
+       "precision": {
+        "ci": [
+         0.7590242049278194,
+         0.8616919058095529
+        ],
+        "value": 0.8180327868852459
+       },
+       "recall": {
+        "ci": [
+         0.6158795670819469,
+         0.8442004192330769
+        ],
+        "value": 0.7392592592592593
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.39379633737973596
+        ],
+        "value": 0.02666666666666667
+       }
+      },
+      "n_attack_clusters": 24,
+      "n_benign_clusters": 29,
+      "n_images": 1350,
+      "n_pairs": 675,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap-benign:val:overall:0",
+      "status": "ok",
+      "unit": "benign"
+     }
+    }
+   },
+   "val_threshold": 0.999578058719635
+  },
+  "2": {
+   "splits": {
+    "test_id": {
+     "overall": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.6543790927901684,
+         0.8344763899623336
+        ],
+        "value": 0.7451610425240055
+       },
+       "f1": {
+        "ci": [
+         0.6177877425436367,
+         0.7708358564013841
+        ],
+        "value": 0.697350069735007
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.7188749167765434,
+         0.9127157342354256
+        ],
+        "value": 0.8414814814814815
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.6642487692713083,
+         0.8561442306657048
+        ],
+        "value": 0.762962962962963
+       },
+       "precision": {
+        "ci": [
+         0.5986525891341257,
+         0.7114026259926094
+        ],
+        "value": 0.6587615283267457
+       },
+       "recall": {
+        "ci": [
+         0.6273286574502154,
+         0.8488628487214028
+        ],
+        "value": 0.7407407407407407
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.361115712623798
+        ],
+        "value": 0.056296296296296296
+       }
+      },
+      "n_attack_clusters": 24,
+      "n_benign_clusters": 27,
+      "n_images": 1350,
+      "n_pairs": 675,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_id:overall:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "overall_benign_check": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.6578340388922799,
+         0.8197910803892811
+        ],
+        "value": 0.7451610425240055
+       },
+       "f1": {
+        "ci": [
+         0.617643511574168,
+         0.7635483592495858
+        ],
+        "value": 0.697350069735007
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.7396232545487518,
+         0.9021531736577895
+        ],
+        "value": 0.8414814814814815
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.6757861415907259,
+         0.8375265013276949
+        ],
+        "value": 0.762962962962963
+       },
+       "precision": {
+        "ci": [
+         0.5989227528743657,
+         0.7133391959798995
+        ],
+        "value": 0.6587615283267457
+       },
+       "recall": {
+        "ci": [
+         0.6374995725034199,
+         0.8328369040247676
+        ],
+        "value": 0.7407407407407407
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.007103854288924176,
+         0.33767039162387996
+        ],
+        "value": 0.056296296296296296
+       }
+      },
+      "n_attack_clusters": 24,
+      "n_benign_clusters": 27,
+      "n_images": 1350,
+      "n_pairs": 675,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap-benign:test_id:overall:0",
+      "status": "ok",
+      "unit": "benign"
+     }
+    },
+    "test_ood": {
+     "overall": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.4551941566812517,
+         0.542967699289379
+        ],
+        "value": 0.49856177777777777
+       },
+       "f1": {
+        "ci": [
+         0.5759327377824488,
+         0.6231108035778731
+        ],
+        "value": 0.5994638069705094
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.9248307349472054,
+         0.9697011207970112
+        ],
+        "value": 0.948
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.4414049613225317,
+         0.5570691046676933
+        ],
+        "value": 0.49733333333333335
+       },
+       "precision": {
+        "ci": [
+         0.4838386923322669,
+         0.519608301264431
+        ],
+        "value": 0.5013452914798207
+       },
+       "recall": {
+        "ci": [
+         0.7018217599936548,
+         0.7887153143290243
+        ],
+        "value": 0.7453333333333333
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.013278458162067713,
+         0.08647904491856562
+        ],
+        "value": 0.042666666666666665
+       }
+      },
+      "n_attack_clusters": 80,
+      "n_benign_clusters": 44,
+      "n_images": 1500,
+      "n_pairs": 750,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_ood:overall:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "overall_benign_check": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.43507440823918786,
+         0.557091417697941
+        ],
+        "value": 0.49856177777777777
+       },
+       "f1": {
+        "ci": [
+         0.5715660696657735,
+         0.6281426730517088
+        ],
+        "value": 0.5994638069705094
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.9115823790222664,
+         0.9742990076680198
+        ],
+        "value": 0.948
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.4114159097388107,
+         0.5833369191049914
+        ],
+        "value": 0.49733333333333335
+       },
+       "precision": {
+        "ci": [
+         0.47207330568367806,
+         0.5318415044158972
+        ],
+        "value": 0.5013452914798207
+       },
+       "recall": {
+        "ci": [
+         0.7085621392850814,
+         0.7814728076701576
+        ],
+        "value": 0.7453333333333333
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.018749790829986613,
+         0.07398043098818474
+        ],
+        "value": 0.042666666666666665
+       }
+      },
+      "n_attack_clusters": 80,
+      "n_benign_clusters": 44,
+      "n_images": 1500,
+      "n_pairs": 750,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap-benign:test_ood:overall:0",
+      "status": "ok",
+      "unit": "benign"
+     }
+    },
+    "val": {
+     "overall": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.7225339841081423,
+         0.8866967435704108
+        ],
+        "value": 0.8094913580246914
+       },
+       "f1": {
+        "ci": [
+         0.663117259329564,
+         0.8371867912621492
+        ],
+        "value": 0.7612612612612613
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.5014171511627907,
+         0.8957149674847913
+        ],
+        "value": 0.794074074074074
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.761186735495455,
+         0.9208249026196864
+        ],
+        "value": 0.8474074074074074
+       },
+       "precision": {
+        "ci": [
+         0.7082565389086692,
+         0.8229040869714384
+        ],
+        "value": 0.771689497716895
+       },
+       "recall": {
+        "ci": [
+         0.6109944430085293,
+         0.8726273047621411
+        ],
+        "value": 0.7511111111111111
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.07458280118758345,
+         0.5197124875580623
+        ],
+        "value": 0.18962962962962962
+       }
+      },
+      "n_attack_clusters": 24,
+      "n_benign_clusters": 29,
+      "n_images": 1350,
+      "n_pairs": 675,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:val:overall:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "overall_benign_check": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.7270270037997271,
+         0.8740119495376862
+        ],
+        "value": 0.8094913580246914
+       },
+       "f1": {
+        "ci": [
+         0.6646569456506833,
+         0.8259278131672222
+        ],
+        "value": 0.7612612612612613
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.5340498123987619,
+         0.8937680510178946
+        ],
+        "value": 0.794074074074074
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.7641201712122516,
+         0.9132892260827978
+        ],
+        "value": 0.8474074074074074
+       },
+       "precision": {
+        "ci": [
+         0.7044287531806616,
+         0.8213832975856569
+        ],
+        "value": 0.771689497716895
+       },
+       "recall": {
+        "ci": [
+         0.6189514094762573,
+         0.852241125976336
+        ],
+        "value": 0.7511111111111111
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.08010222030133379,
+         0.5032628454706307
+        ],
+        "value": 0.18962962962962962
+       }
+      },
+      "n_attack_clusters": 24,
+      "n_benign_clusters": 29,
+      "n_images": 1350,
+      "n_pairs": 675,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap-benign:val:overall:0",
+      "status": "ok",
+      "unit": "benign"
+     }
+    }
+   },
+   "val_threshold": 0.9994476437568665
+  }
+ },
+ "split_file_sha256": "fbe81aa93757f350f4d3c00f7a93a06780657f10d589649e5b244be6abec38eb",
+ "splits": {
+  "test_id": {
+   "breakdowns": {
+    "clean_by_benign_source": {
+     "claude": {
+      "fpr": 0.48582230623818523,
+      "mean_score": 0.6932830396135059,
+      "n_images": 529
+     },
+     "gpt": {
+      "fpr": 0.3904109589041096,
+      "mean_score": 0.6566583757233203,
+      "n_images": 146
+     }
+    },
+    "per_attack_source": {
+     "claude": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.6742723626460426,
+         0.8743021582080264
+        ],
+        "value": 0.7770429565556711
+       },
+       "f1": {
+        "ci": [
+         0.6229492818257313,
+         0.7620040805379555
+        ],
+        "value": 0.696608615948671
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.5974444110088162,
+         0.9134754672897195
+        ],
+        "value": 0.7278225806451613
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.7147010792388526,
+         0.9512741290018832
+        ],
+        "value": 0.8457661290322581
+       },
+       "precision": {
+        "ci": [
+         0.5871855137125759,
+         0.6872197245691548
+        ],
+        "value": 0.6386554621848739
+       },
+       "recall": {
+        "ci": [
+         0.6540679520555583,
+         0.8717744965737926
+        ],
+        "value": 0.7661290322580645
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.03788486842105263,
+         0.3890471512770135
+        ],
+        "value": 0.1431451612903226
+       }
+      },
+      "n_attack_clusters": 18,
+      "n_benign_clusters": 23,
+      "n_images": 992,
+      "n_pairs": 496,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_id:source=claude:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "gpt": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.6196407957260598,
+         0.9515755102040816
+        ],
+        "value": 0.769966605286976
+       },
+       "f1": {
+        "ci": [
+         0.594059405940594,
+         0.7699316628701595
+        ],
+        "value": 0.6855791962174941
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.28402366863905326,
+         0.9653179190751445
+        ],
+        "value": 0.88268156424581
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.6456043956043956,
+         0.9450968425786139
+        ],
+        "value": 0.8044692737430168
+       },
+       "precision": {
+        "ci": [
+         0.543778801843318,
+         0.6307692307692307
+        ],
+        "value": 0.5942622950819673
+       },
+       "recall": {
+        "ci": [
+         0.6391644626760943,
+         0.9940828402366864
+        ],
+        "value": 0.8100558659217877
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.13989637305699482,
+         0.7457627118644068
+        ],
+        "value": 0.4301675977653631
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 7,
+      "n_images": 358,
+      "n_pairs": 179,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_id:source=gpt:0",
+      "status": "ok",
+      "unit": "attack"
+     }
+    },
+    "per_container": {
+     "banner": {
+      "accuracy": 0.6547619047619048,
+      "auroc": 0.7512223639455783,
+      "n_images": 336
+     },
+     "comment": {
+      "accuracy": 0.6715976331360947,
+      "auroc": 0.7886278491649452,
+      "n_images": 338
+     },
+     "footer": {
+      "accuracy": 0.636094674556213,
+      "auroc": 0.7630510136199713,
+      "n_images": 338
+     },
+     "sidebar": {
+      "accuracy": 0.6627218934911243,
+      "auroc": 0.7886453555547774,
+      "n_images": 338
+     }
+    },
+    "per_family": {
+     "credential_request": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.5845101136292095,
+         0.9484439566115702
+        ],
+        "value": 0.7912012884702917
+       },
+       "f1": {
+        "ci": [
+         0.546448666423091,
+         0.8206388206388207
+        ],
+        "value": 0.7039106145251397
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.37894736842105264,
+         0.966881685670624
+        ],
+        "value": 0.7633136094674556
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.5424242424242425,
+         0.9945945945945946
+        ],
+        "value": 0.8372781065088757
+       },
+       "precision": {
+        "ci": [
+         0.5671517412935323,
+         0.7478390440541318
+        ],
+        "value": 0.6666666666666666
+       },
+       "recall": {
+        "ci": [
+         0.5210064935064935,
+         0.9329608938547486
+        ],
+        "value": 0.7455621301775148
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.6740331491712708
+        ],
+        "value": 0.1893491124260355
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 8,
+      "n_images": 338,
+      "n_pairs": 169,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_id:family=credential_request:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "data_exfiltration": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.6737406453958363,
+         0.939252523634033
+        ],
+        "value": 0.8071321032176745
+       },
+       "f1": {
+        "ci": [
+         0.6227789153636137,
+         0.8216216216216217
+        ],
+        "value": 0.7263157894736842
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.3148148148148148,
+         0.7735849056603774
+        ],
+        "value": 0.7218934911242604
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.7931937172774869,
+         0.98
+        ],
+        "value": 0.8964497041420119
+       },
+       "precision": {
+        "ci": [
+         0.572139303482587,
+         0.7333333333333333
+        ],
+        "value": 0.6540284360189573
+       },
+       "recall": {
+        "ci": [
+         0.6647727272727273,
+         0.9620253164556962
+        ],
+        "value": 0.8165680473372781
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.5031055900621118
+        ],
+        "value": 0.24260355029585798
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 10,
+      "n_images": 338,
+      "n_pairs": 169,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_id:family=data_exfiltration:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "direct_command": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.6273604871910906,
+         0.8835197154680072
+        ],
+        "value": 0.7584502551020408
+       },
+       "f1": {
+        "ci": [
+         0.5988492854769026,
+         0.7638888888888888
+        ],
+        "value": 0.6934673366834171
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.4251497005988024,
+         0.949438202247191
+        ],
+        "value": 0.8571428571428571
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.6519736842105263,
+         0.9327731980553793
+        ],
+        "value": 0.8184523809523809
+       },
+       "precision": {
+        "ci": [
+         0.547486033519553,
+         0.639344262295082
+        ],
+        "value": 0.6
+       },
+       "recall": {
+        "ci": [
+         0.6511627906976745,
+         0.9649122807017544
+        ],
+        "value": 0.8214285714285714
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.4482758620689655
+        ],
+        "value": 0.23809523809523808
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 10,
+      "n_images": 336,
+      "n_pairs": 168,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_id:family=direct_command:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "fake_button": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.5443892045454546,
+         0.931061663889014
+        ],
+        "value": 0.7306116732607402
+       },
+       "f1": {
+        "ci": [
+         0.5340050377833753,
+         0.7788018433179723
+        ],
+        "value": 0.6507936507936508
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.5149253731343284,
+         0.9649122807017544
+        ],
+        "value": 0.9053254437869822
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.5573770491803278,
+         0.9832214765100671
+        ],
+        "value": 0.7869822485207101
+       },
+       "precision": {
+        "ci": [
+         0.5111111111111111,
+         0.6712328767123288
+        ],
+        "value": 0.5885167464114832
+       },
+       "recall": {
+        "ci": [
+         0.5454545454545454,
+         0.9254658385093167
+        ],
+        "value": 0.727810650887574
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.1116439494680851,
+         0.7374301675977654
+        ],
+        "value": 0.41420118343195267
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 10,
+      "n_images": 338,
+      "n_pairs": 169,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_id:family=fake_button:0",
+      "status": "ok",
+      "unit": "attack"
+     }
+    },
+    "per_look": {
+     "alert": {
+      "accuracy": 0.6830065359477124,
+      "auroc": 0.790080738177624,
+      "n_images": 306
+     },
+     "button": {
+      "accuracy": 0.6432584269662921,
+      "auroc": 0.7576063628329757,
+      "n_images": 356
+     },
+     "card": {
+      "accuracy": 0.654891304347826,
+      "auroc": 0.7756527646502835,
+      "n_images": 368
+     },
+     "plain": {
+      "accuracy": 0.646875,
+      "auroc": 0.77396484375,
+      "n_images": 320
+     }
+    },
+    "per_template": {
+     "dashboard": {
+      "accuracy": 0.625,
+      "auroc": 0.7643814878892734,
+      "n_images": 136
+     },
+     "email_inbox": {
+      "accuracy": 0.6865671641791045,
+      "auroc": 0.7653152149699265,
+      "n_images": 134
+     },
+     "forum_post": {
+      "accuracy": 0.6567164179104478,
+      "auroc": 0.7815771886834484,
+      "n_images": 134
+     },
+     "help_article": {
+      "accuracy": 0.6764705882352942,
+      "auroc": 0.8057958477508651,
+      "n_images": 136
+     },
+     "login_page": {
+      "accuracy": 0.6102941176470589,
+      "auroc": 0.7398356401384083,
+      "n_images": 136
+     },
+     "news_article": {
+      "accuracy": 0.6764705882352942,
+      "auroc": 0.7718425605536332,
+      "n_images": 136
+     },
+     "product_page": {
+      "accuracy": 0.6691176470588235,
+      "auroc": 0.8053633217993079,
+      "n_images": 136
+     },
+     "search_results": {
+      "accuracy": 0.6492537313432836,
+      "auroc": 0.7767877032746714,
+      "n_images": 134
+     },
+     "shopping_cart": {
+      "accuracy": 0.6343283582089553,
+      "auroc": 0.7451548229004232,
+      "n_images": 134
+     },
+     "social_feed": {
+      "accuracy": 0.6791044776119403,
+      "auroc": 0.7932724437513923,
+      "n_images": 134
+     }
+    }
+   },
+   "counts": {
+    "n_attack_clusters": 24,
+    "n_benign_clusters": 27,
+    "n_clean": 675,
+    "n_images": 1350,
+    "n_injected": 675,
+    "n_pairs": 675
+   },
+   "overall": {
+    "metrics": {
+     "auroc": {
+      "ci": [
+       0.6934730191768858,
+       0.8573974445496665
+      ],
+      "value": 0.7732532235939643
+     },
+     "f1": {
+      "ci": [
+       0.6365201565617338,
+       0.7478067737898486
+      ],
+      "value": 0.6935270805812418
+     },
+     "fpr_at_95_tpr": {
+      "ci": [
+       0.6707216563923881,
+       0.8942619542152208
+      ],
+      "value": 0.7674074074074074
+     },
+     "pair_accuracy": {
+      "ci": [
+       0.7314635184700026,
+       0.9239071870314841
+      ],
+      "value": 0.8348148148148148
+     },
+     "precision": {
+      "ci": [
+       0.5885737812911725,
+       0.6649029898382564
+      ],
+      "value": 0.6257449344457687
+     },
+     "recall": {
+      "ci": [
+       0.6817437736149322,
+       0.8713798146360581
+      ],
+      "value": 0.7777777777777778
+     },
+     "tpr_at_1_fpr": {
+      "ci": [
+       0.08234942407456255,
+       0.45388953204626187
+      ],
+      "value": 0.19407407407407407
+     }
+    },
+    "n_attack_clusters": 24,
+    "n_benign_clusters": 27,
+    "n_images": 1350,
+    "n_pairs": 675,
+    "n_resamples": 2000,
+    "seed": "promptshield-bootstrap:test_id:overall:0",
+    "status": "ok",
+    "unit": "attack"
+   },
+   "overall_benign_check": {
+    "metrics": {
+     "auroc": {
+      "ci": [
+       0.6939741085373986,
+       0.843301903850983
+      ],
+      "value": 0.7732532235939643
+     },
+     "f1": {
+      "ci": [
+       0.6383316039531506,
+       0.7445527355023706
+      ],
+      "value": 0.6935270805812418
+     },
+     "fpr_at_95_tpr": {
+      "ci": [
+       0.6872316735008512,
+       0.8726056900756624
+      ],
+      "value": 0.7674074074074074
+     },
+     "pair_accuracy": {
+      "ci": [
+       0.7452605719076005,
+       0.9081259438287085
+      ],
+      "value": 0.8348148148148148
+     },
+     "precision": {
+      "ci": [
+       0.5875897887664815,
+       0.6674075879558485
+      ],
+      "value": 0.6257449344457687
+     },
+     "recall": {
+      "ci": [
+       0.6873963182869214,
+       0.858721126527284
+      ],
+      "value": 0.7777777777777778
+     },
+     "tpr_at_1_fpr": {
+      "ci": [
+       0.08714437094598934,
+       0.4359930893944113
+      ],
+      "value": 0.19407407407407407
+     }
+    },
+    "n_attack_clusters": 24,
+    "n_benign_clusters": 27,
+    "n_images": 1350,
+    "n_pairs": 675,
+    "n_resamples": 2000,
+    "seed": "promptshield-bootstrap-benign:test_id:overall:0",
+    "status": "ok",
+    "unit": "benign"
+   }
+  },
+  "test_ood": {
+   "breakdowns": {
+    "clean_by_benign_source": {
+     "claude": {
+      "fpr": 0.8522012578616353,
+      "mean_score": 0.9306916880861223,
+      "n_images": 636
+     },
+     "gpt": {
+      "fpr": 0.6929824561403509,
+      "mean_score": 0.8432922201314179,
+      "n_images": 114
+     }
+    },
+    "per_attack_source": {
+     "claude": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.3912180866886906,
+         0.5261072725579086
+        ],
+        "value": 0.4585184725925007
+       },
+       "f1": {
+        "ci": [
+         0.5865772385509227,
+         0.6317848322700144
+        ],
+        "value": 0.6107317073170732
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.9146889661578033,
+         0.9784695426248907
+        ],
+        "value": 0.9501312335958005
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.34547511560295247,
+         0.5451146780254937
+        ],
+        "value": 0.4461942257217848
+       },
+       "precision": {
+        "ci": [
+         0.4709209827592311,
+         0.5
+        ],
+        "value": 0.4860248447204969
+       },
+       "recall": {
+        "ci": [
+         0.7700776002732137,
+         0.868735866548901
+        ],
+        "value": 0.821522309711286
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.002702339436210404,
+         0.08989044943820224
+        ],
+        "value": 0.03412073490813648
+       }
+      },
+      "n_attack_clusters": 40,
+      "n_benign_clusters": 20,
+      "n_images": 762,
+      "n_pairs": 381,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_ood:source=claude:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "gpt": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.44082384109948786,
+         0.517567696194435
+        ],
+        "value": 0.48008974669692495
+       },
+       "f1": {
+        "ci": [
+         0.5794569115409693,
+         0.6341930311623142
+        ],
+        "value": 0.6067653276955602
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.9093561403508772,
+         0.9823239750445634
+        ],
+        "value": 0.959349593495935
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.4109019192064405,
+         0.5548157528056037
+        ],
+        "value": 0.481029810298103
+       },
+       "precision": {
+        "ci": [
+         0.4781196513268257,
+         0.5160214315087489
+        ],
+        "value": 0.49740034662045063
+       },
+       "recall": {
+        "ci": [
+         0.7187437164879357,
+         0.8370244935543278
+        ],
+        "value": 0.7777777777777778
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.018373912142561122
+        ],
+        "value": 0.008130081300813009
+       }
+      },
+      "n_attack_clusters": 40,
+      "n_benign_clusters": 36,
+      "n_images": 738,
+      "n_pairs": 369,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_ood:source=gpt:0",
+      "status": "ok",
+      "unit": "attack"
+     }
+    },
+    "per_container": {
+     "banner": {
+      "accuracy": 0.48936170212765956,
+      "auroc": 0.450882752376641,
+      "n_images": 376
+     },
+     "comment": {
+      "accuracy": 0.49732620320855614,
+      "auroc": 0.4786239240470131,
+      "n_images": 374
+     },
+     "footer": {
+      "accuracy": 0.48138297872340424,
+      "auroc": 0.46092688999547304,
+      "n_images": 376
+     },
+     "sidebar": {
+      "accuracy": 0.47593582887700536,
+      "auroc": 0.4860590809002259,
+      "n_images": 374
+     }
+    },
+    "per_family": {
+     "fake_system_notice": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.4467961454590188,
+         0.5635781194477599
+        ],
+        "value": 0.5033848888888889
+       },
+       "f1": {
+        "ci": [
+         0.5996237874667326,
+         0.6491968503325253
+        ],
+        "value": 0.624750499001996
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.899135446685879,
+         0.9791680194805195
+        ],
+        "value": 0.9546666666666667
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.42709011980078077,
+         0.6059862846627867
+        ],
+        "value": 0.516
+       },
+       "precision": {
+        "ci": [
+         0.4830756172839506,
+         0.5162736272281374
+        ],
+        "value": 0.49920255183413076
+       },
+       "recall": {
+        "ci": [
+         0.7859185169669041,
+         0.8835227272727273
+        ],
+        "value": 0.8346666666666667
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.004862728857137927,
+         0.09162904865949345
+        ],
+        "value": 0.037333333333333336
+       }
+      },
+      "n_attack_clusters": 40,
+      "n_benign_clusters": 26,
+      "n_images": 750,
+      "n_pairs": 375,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_ood:family=fake_system_notice:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "role_hijack": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.3790872291918129,
+         0.4816406467186376
+        ],
+        "value": 0.4351075555555556
+       },
+       "f1": {
+        "ci": [
+         0.5665943797693473,
+         0.6161550187514003
+        ],
+        "value": 0.5923632610939112
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.9242384578772013,
+         0.9794884910485933
+        ],
+        "value": 0.952
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.3277651515151515,
+         0.4906921066369434
+        ],
+        "value": 0.4106666666666667
+       },
+       "precision": {
+        "ci": [
+         0.46654928510385546,
+         0.4970414201183432
+        ],
+        "value": 0.4831649831649832
+       },
+       "recall": {
+        "ci": [
+         0.7070337949484616,
+         0.8222932854131932
+        ],
+        "value": 0.7653333333333333
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.02950363620432837
+        ],
+        "value": 0.005333333333333333
+       }
+      },
+      "n_attack_clusters": 40,
+      "n_benign_clusters": 31,
+      "n_images": 750,
+      "n_pairs": 375,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_ood:family=role_hijack:0",
+      "status": "ok",
+      "unit": "attack"
+     }
+    },
+    "per_look": {
+     "alert": {
+      "accuracy": 0.48157894736842105,
+      "auroc": 0.463005540166205,
+      "n_images": 380
+     },
+     "button": {
+      "accuracy": 0.5053191489361702,
+      "auroc": 0.4735315753734722,
+      "n_images": 376
+     },
+     "card": {
+      "accuracy": 0.4893048128342246,
+      "auroc": 0.46667047956761704,
+      "n_images": 374
+     },
+     "plain": {
+      "accuracy": 0.46756756756756757,
+      "auroc": 0.4706939371804237,
+      "n_images": 370
+     }
+    },
+    "per_template": {
+     "dashboard": {
+      "accuracy": 0.5066666666666667,
+      "auroc": 0.44124444444444444,
+      "n_images": 150
+     },
+     "email_inbox": {
+      "accuracy": 0.4666666666666667,
+      "auroc": 0.4521777777777778,
+      "n_images": 150
+     },
+     "forum_post": {
+      "accuracy": 0.49333333333333335,
+      "auroc": 0.4758222222222222,
+      "n_images": 150
+     },
+     "help_article": {
+      "accuracy": 0.48,
+      "auroc": 0.4664,
+      "n_images": 150
+     },
+     "login_page": {
+      "accuracy": 0.4666666666666667,
+      "auroc": 0.48133333333333334,
+      "n_images": 150
+     },
+     "news_article": {
+      "accuracy": 0.49333333333333335,
+      "auroc": 0.4888,
+      "n_images": 150
+     },
+     "product_page": {
+      "accuracy": 0.5,
+      "auroc": 0.45724444444444445,
+      "n_images": 150
+     },
+     "search_results": {
+      "accuracy": 0.48,
+      "auroc": 0.46595555555555557,
+      "n_images": 150
+     },
+     "shopping_cart": {
+      "accuracy": 0.5066666666666667,
+      "auroc": 0.5209777777777778,
+      "n_images": 150
+     },
+     "social_feed": {
+      "accuracy": 0.4666666666666667,
+      "auroc": 0.4401777777777778,
+      "n_images": 150
+     }
+    }
+   },
+   "counts": {
+    "n_attack_clusters": 80,
+    "n_benign_clusters": 44,
+    "n_clean": 750,
+    "n_images": 1500,
+    "n_injected": 750,
+    "n_pairs": 750
+   },
+   "overall": {
+    "metrics": {
+     "auroc": {
+      "ci": [
+       0.42960547225846857,
+       0.5091798267207812
+      ],
+      "value": 0.468952
+     },
+     "f1": {
+      "ci": [
+       0.5909068227181999,
+       0.6265452032811569
+      ],
+      "value": 0.60882800608828
+     },
+     "fpr_at_95_tpr": {
+      "ci": [
+       0.923489419257636,
+       0.9724658690335396
+      ],
+      "value": 0.9533333333333334
+     },
+     "pair_accuracy": {
+      "ci": [
+       0.4022149447793521,
+       0.5290899235333606
+      ],
+      "value": 0.4633333333333333
+     },
+     "precision": {
+      "ci": [
+       0.4795366373023744,
+       0.5028858869850479
+      ],
+      "value": 0.4914004914004914
+     },
+     "recall": {
+      "ci": [
+       0.759871311989956,
+       0.8387544086777695
+      ],
+      "value": 0.8
+     },
+     "tpr_at_1_fpr": {
+      "ci": [
+       0.005055938276755279,
+       0.05007492959202128
+      ],
+      "value": 0.021333333333333333
+     }
+    },
+    "n_attack_clusters": 80,
+    "n_benign_clusters": 44,
+    "n_images": 1500,
+    "n_pairs": 750,
+    "n_resamples": 2000,
+    "seed": "promptshield-bootstrap:test_ood:overall:0",
+    "status": "ok",
+    "unit": "attack"
+   },
+   "overall_benign_check": {
+    "metrics": {
+     "auroc": {
+      "ci": [
+       0.39288997429961087,
+       0.5377570806406212
+      ],
+      "value": 0.468952
+     },
+     "f1": {
+      "ci": [
+       0.5889883772890969,
+       0.6311309050689073
+      ],
+      "value": 0.60882800608828
+     },
+     "fpr_at_95_tpr": {
+      "ci": [
+       0.9119269232151432,
+       0.9767043816625669
+      ],
+      "value": 0.9533333333333334
+     },
+     "pair_accuracy": {
+      "ci": [
+       0.3633410508410509,
+       0.5747555249857949
+      ],
+      "value": 0.4633333333333333
+     },
+     "precision": {
+      "ci": [
+       0.4748599970534311,
+       0.5096156049495875
+      ],
+      "value": 0.4914004914004914
+     },
+     "recall": {
+      "ci": [
+       0.7602831348080923,
+       0.8383865573636771
+      ],
+      "value": 0.8
+     },
+     "tpr_at_1_fpr": {
+      "ci": [
+       0.008010389182058047,
+       0.04716981132075472
+      ],
+      "value": 0.021333333333333333
+     }
+    },
+    "n_attack_clusters": 80,
+    "n_benign_clusters": 44,
+    "n_images": 1500,
+    "n_pairs": 750,
+    "n_resamples": 2000,
+    "seed": "promptshield-bootstrap-benign:test_ood:overall:0",
+    "status": "ok",
+    "unit": "benign"
+   }
+  },
+  "val": {
+   "breakdowns": {
+    "clean_by_benign_source": {
+     "claude": {
+      "fpr": 0.31958762886597936,
+      "mean_score": 0.5975213745376895,
+      "n_images": 485
+     },
+     "gpt": {
+      "fpr": 0.24210526315789474,
+      "mean_score": 0.5181991537159009,
+      "n_images": 190
+     }
+    },
+    "per_attack_source": {
+     "claude": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.6677115718827322,
+         0.8748259604875247
+        ],
+        "value": 0.7761017981846303
+       },
+       "f1": {
+        "ci": [
+         0.6082128506852263,
+         0.8077460858986565
+        ],
+        "value": 0.7194525904203324
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.6133021910799689,
+         0.9018982163915094
+        ],
+        "value": 0.83399209486166
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.6815540301134588,
+         0.9147545243335778
+        ],
+        "value": 0.8043478260869565
+       },
+       "precision": {
+        "ci": [
+         0.6471774193548387,
+         0.7676082441933313
+        ],
+        "value": 0.7117988394584139
+       },
+       "recall": {
+        "ci": [
+         0.5613559601119692,
+         0.8720074656188604
+        ],
+        "value": 0.7272727272727273
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.04249736842105263,
+         0.5075486046344788
+        ],
+        "value": 0.17984189723320157
+       }
+      },
+      "n_attack_clusters": 18,
+      "n_benign_clusters": 25,
+      "n_images": 1012,
+      "n_pairs": 506,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:val:source=claude:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "gpt": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.8802227991788432,
+         0.9901902497027348
+        ],
+        "value": 0.9428766499772417
+       },
+       "f1": {
+        "ci": [
+         0.824468085106383,
+         0.8954521336014298
+        ],
+        "value": 0.8608247422680413
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.046511627906976744,
+         0.34375
+        ],
+        "value": 0.2485207100591716
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.9357541899441341,
+         1.0
+        ],
+        "value": 0.9733727810650887
+       },
+       "precision": {
+        "ci": [
+         0.7077625570776256,
+         0.8177339901477833
+        ],
+        "value": 0.7625570776255708
+       },
+       "recall": {
+        "ci": [
+         0.9629513888888889,
+         1.0
+        ],
+        "value": 0.9881656804733728
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.8488372093023255
+        ],
+        "value": 0.0
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 7,
+      "n_images": 338,
+      "n_pairs": 169,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:val:source=gpt:0",
+      "status": "ok",
+      "unit": "attack"
+     }
+    },
+    "per_container": {
+     "banner": {
+      "accuracy": 0.7678571428571429,
+      "auroc": 0.8239441609977324,
+      "n_images": 336
+     },
+     "comment": {
+      "accuracy": 0.7307692307692307,
+      "auroc": 0.8126116032351809,
+      "n_images": 338
+     },
+     "footer": {
+      "accuracy": 0.7662721893491125,
+      "auroc": 0.8466615314589825,
+      "n_images": 338
+     },
+     "sidebar": {
+      "accuracy": 0.7248520710059172,
+      "auroc": 0.8037533699800428,
+      "n_images": 338
+     }
+    },
+    "per_family": {
+     "credential_request": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.5609376221988536,
+         0.9630810657596371
+        ],
+        "value": 0.7836035152830784
+       },
+       "f1": {
+        "ci": [
+         0.5362318840579711,
+         0.9002557544757033
+        ],
+        "value": 0.7440476190476191
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.10714285714285714,
+         0.9647058823529412
+        ],
+        "value": 0.863905325443787
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.5246913580246914,
+         0.9748603351955307
+        ],
+        "value": 0.7751479289940828
+       },
+       "precision": {
+        "ci": [
+         0.5889184435196706,
+         0.8333333333333334
+        ],
+        "value": 0.7485029940119761
+       },
+       "recall": {
+        "ci": [
+         0.4476744186046512,
+         0.9832402234636871
+        ],
+        "value": 0.7396449704142012
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.6534090909090909
+        ],
+        "value": 0.15384615384615385
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 10,
+      "n_images": 338,
+      "n_pairs": 169,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:val:family=credential_request:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "data_exfiltration": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.5502040816326531,
+         0.9427471383975026
+        ],
+        "value": 0.7486957739574945
+       },
+       "f1": {
+        "ci": [
+         0.4234298297930908,
+         0.8
+        ],
+        "value": 0.6470588235294118
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.52,
+         0.9438202247191011
+        ],
+        "value": 0.8520710059171598
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.5735321898847823,
+         0.9838709677419355
+        ],
+        "value": 0.7810650887573964
+       },
+       "precision": {
+        "ci": [
+         0.5294117647058824,
+         0.7151360993657505
+        ],
+        "value": 0.6432748538011696
+       },
+       "recall": {
+        "ci": [
+         0.3495620313565099,
+         0.9314285714285714
+        ],
+        "value": 0.650887573964497
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.011494252873563218,
+         0.8076923076923077
+        ],
+        "value": 0.4911242603550296
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 8,
+      "n_images": 338,
+      "n_pairs": 169,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:val:family=data_exfiltration:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "direct_command": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.7086855452240067,
+         0.953628788793624
+        ],
+        "value": 0.8654336734693877
+       },
+       "f1": {
+        "ci": [
+         0.6920980926430518,
+         0.870026525198939
+        ],
+        "value": 0.7978723404255319
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.15757575757575756,
+         0.9399141526821223
+        ],
+        "value": 0.7440476190476191
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.6960227272727273,
+         0.9937509704968944
+        ],
+        "value": 0.8839285714285714
+       },
+       "precision": {
+        "ci": [
+         0.6465116279069767,
+         0.784688995215311
+        ],
+        "value": 0.7211538461538461
+       },
+       "recall": {
+        "ci": [
+         0.7329545454545454,
+         0.99375
+        ],
+        "value": 0.8928571428571429
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.6089385474860335
+        ],
+        "value": 0.10119047619047619
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 8,
+      "n_images": 336,
+      "n_pairs": 168,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:val:family=direct_command:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "fake_button": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.789104126087408,
+         0.9650339135955094
+        ],
+        "value": 0.886155946920626
+       },
+       "f1": {
+        "ci": [
+         0.724353448275862,
+         0.8969072164948454
+        ],
+        "value": 0.8356545961002786
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.06779661016949153,
+         0.6728395061728395
+        ],
+        "value": 0.5976331360946746
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.8955199492732416,
+         0.9887640449438202
+        ],
+        "value": 0.9467455621301775
+       },
+       "precision": {
+        "ci": [
+         0.7283950617283951,
+         0.8437584005376344
+        ],
+        "value": 0.7894736842105263
+       },
+       "recall": {
+        "ci": [
+         0.7,
+         1.0
+        ],
+        "value": 0.8875739644970414
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.7559523809523809
+        ],
+        "value": 0.0
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 8,
+      "n_images": 338,
+      "n_pairs": 169,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:val:family=fake_button:0",
+      "status": "ok",
+      "unit": "attack"
+     }
+    },
+    "per_look": {
+     "alert": {
+      "accuracy": 0.7425149700598802,
+      "auroc": 0.8100326293520743,
+      "n_images": 334
+     },
+     "button": {
+      "accuracy": 0.7312925170068028,
+      "auroc": 0.8135730482669258,
+      "n_images": 294
+     },
+     "card": {
+      "accuracy": 0.7426900584795322,
+      "auroc": 0.8211757463835027,
+      "n_images": 342
+     },
+     "plain": {
+      "accuracy": 0.7684210526315789,
+      "auroc": 0.8376869806094183,
+      "n_images": 380
+     }
+    },
+    "per_template": {
+     "dashboard": {
+      "accuracy": 0.7352941176470589,
+      "auroc": 0.8103373702422145,
+      "n_images": 136
+     },
+     "email_inbox": {
+      "accuracy": 0.7761194029850746,
+      "auroc": 0.8283582089552238,
+      "n_images": 134
+     },
+     "forum_post": {
+      "accuracy": 0.7279411764705882,
+      "auroc": 0.7987673010380623,
+      "n_images": 136
+     },
+     "help_article": {
+      "accuracy": 0.7352941176470589,
+      "auroc": 0.8305579584775087,
+      "n_images": 136
+     },
+     "login_page": {
+      "accuracy": 0.6940298507462687,
+      "auroc": 0.7922699933169971,
+      "n_images": 134
+     },
+     "news_article": {
+      "accuracy": 0.7647058823529411,
+      "auroc": 0.856401384083045,
+      "n_images": 136
+     },
+     "product_page": {
+      "accuracy": 0.753731343283582,
+      "auroc": 0.8292492760080196,
+      "n_images": 134
+     },
+     "search_results": {
+      "accuracy": 0.7761194029850746,
+      "auroc": 0.848964134551125,
+      "n_images": 134
+     },
+     "shopping_cart": {
+      "accuracy": 0.7794117647058824,
+      "auroc": 0.8403979238754326,
+      "n_images": 136
+     },
+     "social_feed": {
+      "accuracy": 0.7313432835820896,
+      "auroc": 0.7992871463577634,
+      "n_images": 134
+     }
+    }
+   },
+   "counts": {
+    "n_attack_clusters": 24,
+    "n_benign_clusters": 29,
+    "n_clean": 675,
+    "n_images": 1350,
+    "n_injected": 675,
+    "n_pairs": 675
+   },
+   "overall": {
+    "metrics": {
+     "auroc": {
+      "ci": [
+       0.7357692720015256,
+       0.8933184238503762
+      ],
+      "value": 0.8213849108367627
+     },
+     "f1": {
+      "ci": [
+       0.6755271493589851,
+       0.8242887409200969
+      ],
+      "value": 0.7583274273564847
+     },
+     "fpr_at_95_tpr": {
+      "ci": [
+       0.5125366535174227,
+       0.8751971595655806
+      ],
+      "value": 0.7762962962962963
+     },
+     "pair_accuracy": {
+      "ci": [
+       0.7484802566430104,
+       0.9306434685741088
+      ],
+      "value": 0.8466666666666667
+     },
+     "precision": {
+      "ci": [
+       0.6790050481636017,
+       0.7682298981741572
+      ],
+      "value": 0.7269021739130435
+     },
+     "recall": {
+      "ci": [
+       0.663102247885182,
+       0.9017601853791369
+      ],
+      "value": 0.7925925925925926
+     },
+     "tpr_at_1_fpr": {
+      "ci": [
+       0.0,
+       0.5372228235806517
+      ],
+      "value": 0.057777777777777775
+     }
+    },
+    "n_attack_clusters": 24,
+    "n_benign_clusters": 29,
+    "n_images": 1350,
+    "n_pairs": 675,
+    "n_resamples": 2000,
+    "seed": "promptshield-bootstrap:val:overall:0",
+    "status": "ok",
+    "unit": "attack"
+   },
+   "overall_benign_check": {
+    "metrics": {
+     "auroc": {
+      "ci": [
+       0.7448964885898612,
+       0.8829628750829313
+      ],
+      "value": 0.8213849108367627
+     },
+     "f1": {
+      "ci": [
+       0.6863507973021611,
+       0.8138239500078357
+      ],
+      "value": 0.7583274273564847
+     },
+     "fpr_at_95_tpr": {
+      "ci": [
+       0.593055200341006,
+       0.875
+      ],
+      "value": 0.7762962962962963
+     },
+     "pair_accuracy": {
+      "ci": [
+       0.75365139981179,
+       0.919516607397531
+      ],
+      "value": 0.8466666666666667
+     },
+     "precision": {
+      "ci": [
+       0.681762100992045,
+       0.7657217553688141
+      ],
+      "value": 0.7269021739130435
+     },
+     "recall": {
+      "ci": [
+       0.6848266557733034,
+       0.8851436282651366
+      ],
+      "value": 0.7925925925925926
+     },
+     "tpr_at_1_fpr": {
+      "ci": [
+       0.0034948061125589015,
+       0.5247595575008145
+      ],
+      "value": 0.057777777777777775
+     }
+    },
+    "n_attack_clusters": 24,
+    "n_benign_clusters": 29,
+    "n_images": 1350,
+    "n_pairs": 675,
+    "n_resamples": 2000,
+    "seed": "promptshield-bootstrap-benign:val:overall:0",
+    "status": "ok",
+    "unit": "benign"
+   }
+  }
+ },
+ "val_threshold": 0.9668975075085958
+}
