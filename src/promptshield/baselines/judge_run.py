@@ -169,6 +169,8 @@ def run_judge(judge: Judge, dataset: EvalDataset, cache_folder: Path, out: Path,
                     print("val: predictions from the same frozen judge already exist; kept", file=sys.stderr)
                 else:
                     extra = {"frozen": frozen, "identity": judge.identity, **_split_extra(rows)}
+                    if getattr(judge, "run_info", None):  # prices, cap, start time (API judge)
+                        extra["run"] = judge.run_info
                     write_predictions(path, make_header(model_id, split, dataset, extra),
                                       [{"index": r["index"], "score": r["score"]} for r in rows], dataset)
                 print(f"{split}: {_split_extra(rows)['classes']}", file=sys.stderr)
