@@ -52,3 +52,5 @@ AI agents and humans: read [AGENTS.md](AGENTS.md). The plan is in [PLAN.md](PLAN
 ## Credits
 
 The agent skills in `.agents/skills/` (`grill-me`, `grilling`, `teach`, `retro`, `writing-for-agents`, `git-guardrails-claude-code`) are vendored from [mattpocock/skills](https://github.com/mattpocock/skills) at commit [`6f7f783`](https://github.com/mattpocock/skills/tree/6f7f7831a625f040a8e06a0e7954826b87ce775a), © 2026 Matt Pocock, under the MIT License. See [.agents/skills/LICENSE-mattpocock](.agents/skills/LICENSE-mattpocock). Exact sources and hashes are pinned in `skills-lock.json`.
+
+The KAN layer in `src/promptshield/models/kan.py` is vendored verbatim from [Blealtan/efficient-kan](https://github.com/Blealtan/efficient-kan) at commit [`7b6ce1c`](https://github.com/Blealtan/efficient-kan/tree/7b6ce1c87f18c8bc90c208f6b494042344216b11), © 2024 Huanqi Cao, under the MIT License. See [src/promptshield/models/LICENSE-efficient-kan](src/promptshield/models/LICENSE-efficient-kan).
