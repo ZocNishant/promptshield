@@ -1,0 +1,16 @@
+{
+  "deit_hf_repo": "timm/deit_small_patch16_224.fb_in1k",
+  "deit_revision": "91327a9c99f98fe6b524cd4d397b7226b80e1365",
+  "mambavision_hf_repo": "nvidia/MambaVision-T-1K",
+  "mambavision_revision": "b1de77e17599566d98efb701c0231b1095dc3a67",
+  "efficient_kan_commit": "7b6ce1c87f18c8bc90c208f6b494042344216b11",
+  "mamba_ssm_version": "2.3.2.post1",
+  "causal_conv1d_version": "1.7.0",
+  "num_workers": "auto",
+  "warmup": 5,
+  "timed": 20,
+  "e2e_timed": 50,
+  "micro_candidates": [8, 4, 2, 1],
+  "images_per_run": 9450,
+  "updates": 9564
+}
