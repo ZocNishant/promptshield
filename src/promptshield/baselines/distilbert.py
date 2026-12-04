@@ -19,10 +19,11 @@ with ``selection.json`` (epoch, AUROC per epoch, weights SHA-256, recipe, versio
 written under a temp name and renamed, so a seed folder that exists is complete; it is never
 overwritten.
 
-**score** loads the three seed folders, checks each weights file against its ``selection.json``,
+**score** checks each seed folder (weights, config and tokenizer files) against the digest in its
+``selection.json`` before loading it, and again after,
 scores val for all three seeds, passes the freeze preflight, then scores test_id and test_ood.
 Each predictions file holds every image once per seed (``"seed"`` on each row); the harness reports
-each seed and the seed mean. ``extra.frozen`` holds the three checkpoint SHA-256s.
+each seed and the seed mean. ``extra.frozen`` holds the three checkpoint digests (``checkpoint_digest``).
 
 Exit codes: 0 done; 1 internal failure; 2 bad inputs (existing seed folder or outputs, missing or
 changed checkpoint, unfinished OCR cache, refused preflight); 130 Ctrl-C.
@@ -132,7 +133,8 @@ def train_seed(seed: int, train_blocks: tuple[list[str], list[int], list[str]], 
     tmp = out_dir / f".seed{seed}.{os.getpid()}.tmp"
     sha = trainer.save(best[2], tmp)
     selection = {"seed": seed, "epoch": best[0], "val_auroc": best[1], "val_auroc_by_epoch": history,
-                 "weights_sha256": sha, "hf_id": HF_ID, "recipe": RECIPE, "class_weight": class_weight(labels),
+                 "weights_sha256": sha, "checkpoint_sha256": checkpoint_digest(tmp), "hf_id": HF_ID,
+                 "recipe": RECIPE, "class_weight": class_weight(labels),
                  "n_train_blocks": len(texts), "n_positive_blocks": int(sum(labels)), "versions": _versions()}
     (tmp / SELECTION).write_text(json.dumps(selection, indent=1) + "\n", encoding="utf-8")
     if folder.exists() or folder.is_symlink():
@@ -251,21 +253,38 @@ def _revision(repo: Path) -> str:
     return entry["revision"]
 
 
+def checkpoint_digest(folder: Path) -> str:
+    """Plain words: one SHA-256 over everything the scorer loads from a checkpoint folder: the
+    weights, the model config and every tokenizer file. It is the SHA-256 of one line
+    ``<name> <sha256>`` per file, in name order. ``selection.json`` records this digest, so it is
+    left out. A sub-folder or symlink is refused, so nothing loaded can escape the digest."""
+    folder = Path(folder)
+    lines = []
+    for path in sorted(folder.iterdir(), key=lambda p: p.name):
+        if path.name == SELECTION:
+            continue
+        if path.is_symlink() or not path.is_file():
+            raise cli.InputError(f"{path}: a checkpoint folder holds only regular files")
+        lines.append(f"{path.name} {_sha256(path)}\n")
+    if not any(line.startswith(f"{WEIGHTS} ") for line in lines):
+        raise cli.InputError(f"{folder / WEIGHTS} is missing")
+    return hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
+
+
 def _checked_seed(root: Path, seed: int) -> tuple[Path, str]:
-    """Plain words: a finished seed folder whose weights still match its selection.json."""
+    """Plain words: a finished seed folder whose files (weights, config, tokenizer) still match
+    the digest in its selection.json. Returns the folder and that digest."""
     folder = root / f"seed{seed}"
     selection_path = folder / SELECTION
     try:
         selection = json.loads(selection_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise cli.InputError(f"{selection_path}: missing or malformed ({exc}); train seed {seed} first") from None
-    weights = folder / WEIGHTS
-    if not weights.is_file():
-        raise cli.InputError(f"{weights} is missing")
-    sha = _sha256(weights)
-    if sha != selection.get("weights_sha256"):
-        raise cli.InputError(f"{weights}: sha256 {sha} differs from {selection_path}'s {selection.get('weights_sha256')}")
-    return folder, sha
+    digest = checkpoint_digest(folder)
+    if digest != selection.get("checkpoint_sha256"):
+        raise cli.InputError(f"{folder}: checkpoint digest {digest} differs from {selection_path}'s "
+                             f"{selection.get('checkpoint_sha256')}; the weights, config or tokenizer changed")
+    return folder, digest
 
 
 def _seed_arg(text: str) -> int:
@@ -299,7 +318,10 @@ def _score(args) -> None:
     dataset = load_eval_dataset(args.dataset, split_file=args.split_file, repo=args.repo)
     view = load_ocr(args.ocr, dataset, args.repo / INVENTORY_ROOT)
     scorers = {seed: load_scorer(folder, args.device) for seed, (folder, _) in seeds.items()}
-    selections = {str(seed): json.loads((folder / SELECTION).read_text(encoding="utf-8"))
+    for folder, digest in seeds.values():  # again after loading: nothing changed while it was read
+        if checkpoint_digest(folder) != digest:
+            raise cli.InputError(f"{folder}: checkpoint files changed while they were being loaded")
+    selections ={str(seed): json.loads((folder / SELECTION).read_text(encoding="utf-8"))
                   for seed, (folder, _) in seeds.items()}
     frozen = {"hf_id": HF_ID, "revision": revision, "max_length": RECIPE["max_length"],
               "checkpoints": {str(seed): sha for seed, (_, sha) in seeds.items()},

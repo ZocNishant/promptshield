@@ -64,8 +64,39 @@ class ScriptedTrainer:
     def save(self, snapshot, folder: Path) -> str:
         folder.mkdir()
         (folder / "model.safetensors").write_text(json.dumps(snapshot))
+        write_config_and_tokenizer(folder, "trained")
         self.saved = snapshot
         return hashlib.sha256((folder / "model.safetensors").read_bytes()).hexdigest()
+
+
+CHECKPOINT_FILES = ("config.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json", "vocab.txt")
+
+
+def write_config_and_tokenizer(folder: Path, tag: str) -> None:
+    for name in CHECKPOINT_FILES:
+        (folder / name).write_text(f"{name} {tag}", encoding="utf-8")
+
+
+def test_checkpoint_digest_covers_weights_config_and_tokenizer(tmp_path):
+    folder = tmp_path / "seed0"
+    folder.mkdir()
+    (folder / "model.safetensors").write_bytes(b"weights")
+    write_config_and_tokenizer(folder, "a")
+    base = db.checkpoint_digest(folder)
+    (folder / db.SELECTION).write_text("{}", encoding="utf-8")
+    assert db.checkpoint_digest(folder) == base  # selection.json records the digest; it isn't part of it
+    seen = {base}
+    for name in ("model.safetensors", *CHECKPOINT_FILES):
+        before = (folder / name).read_bytes()
+        (folder / name).write_bytes(before + b" changed")
+        seen.add(db.checkpoint_digest(folder))
+        (folder / name).write_bytes(before)
+    assert len(seen) == 1 + 1 + len(CHECKPOINT_FILES)  # every file changes the digest
+    (folder / "added_tokens.json").write_text("{}", encoding="utf-8")
+    assert db.checkpoint_digest(folder) != base  # an extra file is covered too
+    (folder / "sub").mkdir()
+    with pytest.raises(InputError, match="sub"):
+        db.checkpoint_digest(folder)
 
 
 def test_checkpoint_selected_by_val_auroc(data, view, tmp_path):
@@ -82,6 +113,7 @@ def test_checkpoint_selected_by_val_auroc(data, view, tmp_path):
     assert selection["epoch"] == 2 and made[0].saved == {"epoch": 2}
     assert selection["val_auroc_by_epoch"] == [0.0, 1.0, 0.5]
     assert selection["weights_sha256"] == hashlib.sha256((folder / "model.safetensors").read_bytes()).hexdigest()
+    assert selection["checkpoint_sha256"] == db.checkpoint_digest(folder)
     assert selection["seed"] == 1 and selection["recipe"]["lr"] == 2e-5
     assert not [p for p in (tmp_path / "ckpt").iterdir() if p.name != "seed1"]  # no temp folder left
     with pytest.raises(InputError, match="exists"):  # a finished seed is never overwritten
@@ -112,8 +144,10 @@ def fake_checkpoints(root: Path) -> Path:
         folder = root / f"seed{seed}"
         folder.mkdir(parents=True)
         (folder / "model.safetensors").write_bytes(f"weights {seed}".encode())
+        write_config_and_tokenizer(folder, str(seed))
         sha = hashlib.sha256(f"weights {seed}".encode()).hexdigest()
-        (folder / db.SELECTION).write_text(json.dumps({"seed": seed, "epoch": 1, "weights_sha256": sha}))
+        (folder / db.SELECTION).write_text(json.dumps({"seed": seed, "epoch": 1, "weights_sha256": sha,
+                                                       "checkpoint_sha256": db.checkpoint_digest(folder)}))
     return root
 
 
@@ -132,7 +166,8 @@ def test_predictions_have_three_seeds_each_index_once(fx, data, view, tmp_path, 
         header, rows = json.loads(lines[0]), [json.loads(x) for x in lines[1:]]
         assert header["model_id"] == "distilbert"
         frozen = header["extra"]["frozen"]
-        assert set(frozen["checkpoints"]) == {"0", "1", "2"}
+        assert frozen["checkpoints"] == {str(s): db.checkpoint_digest(ckpt / f"seed{s}") for s in db.SEEDS}
+        assert "ocr_entries_sha256" in frozen
         expected = {i.index for i in data.split(split)}
         for seed in db.SEEDS:
             assert sorted(r["index"] for r in rows if r["seed"] == seed) == sorted(expected)
@@ -143,6 +178,32 @@ def test_score_refuses_checkpoint_with_wrong_hash(fx, view, tmp_path, monkeypatc
     monkeypatch.setattr(db, "load_scorer", lambda folder, device: FakeScorer(0))
     ckpt = fake_checkpoints(tmp_path / "ckpt")
     (ckpt / "seed2" / "model.safetensors").write_bytes(b"changed")
+    out = tmp_path / "distilbert"
+    assert db.main(score_args(fx, tmp_path / "ocr", ckpt, out)) == 2
+    assert not out.exists() or not list(out.glob("predictions-*"))
+
+
+@pytest.mark.parametrize("name", ["tokenizer.json", "config.json", "vocab.txt"])
+def test_score_refuses_changed_tokenizer_or_config_before_loading(fx, view, tmp_path, monkeypatch, name):
+    loaded = []
+    monkeypatch.setattr(db, "load_scorer", lambda folder, device: loaded.append(folder) or FakeScorer(0))
+    ckpt = fake_checkpoints(tmp_path / "ckpt")
+    (ckpt / "seed1" / name).write_text("a different tokenizer", encoding="utf-8")
+    out = tmp_path / "distilbert"
+    assert db.main(score_args(fx, tmp_path / "ocr", ckpt, out)) == 2
+    assert loaded == []  # verified before any checkpoint is loaded
+    assert not out.exists() or not list(out.glob("predictions-*"))
+
+
+def test_score_refuses_checkpoint_changed_while_loading(fx, view, tmp_path, monkeypatch):
+    ckpt = fake_checkpoints(tmp_path / "ckpt")
+
+    def load(folder, device):
+        if folder.name == "seed2":
+            (folder / "tokenizer.json").write_text("swapped during load", encoding="utf-8")
+        return FakeScorer(0)
+
+    monkeypatch.setattr(db, "load_scorer", load)
     out = tmp_path / "distilbert"
     assert db.main(score_args(fx, tmp_path / "ocr", ckpt, out)) == 2
     assert not out.exists() or not list(out.glob("predictions-*"))
