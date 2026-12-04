@@ -1,6 +1,7 @@
 """Predictions contract, freeze preflight, no-clobber publishing and the output lock
 (spec "Predictions contract", F5, F17, F18; plan Task 2)."""
 
+import errno
 import json
 import multiprocessing as mp
 import os
@@ -16,7 +17,7 @@ from promptshield.eval.predictions import (
     read_predictions,
     write_predictions,
 )
-from promptshield.eval.publish import LockError, exclusive_lock, publish_no_clobber
+from promptshield.eval.publish import HardLinkUnsupported, LockError, exclusive_lock, publish_no_clobber
 
 HELPERS = Path(__file__).resolve().parents[1] / "helpers"
 FROZEN = {"C": 1.0, "coef_sha256": "ab" * 32}
@@ -269,6 +270,22 @@ def test_publish_leaves_existing_file_and_symlink_untouched(tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir()) == ["a", "dangling", "link", "target"]
     publish_no_clobber(tmp_path / "sub" / "new", b"fresh")  # missing parents are created
     assert (tmp_path / "sub" / "new").read_bytes() == b"fresh"
+
+
+def test_publish_on_filesystem_without_hard_links_names_the_limitation(tmp_path, monkeypatch):
+    # Google Drive's FUSE mount in Colab refuses os.link with EPERM (2026-12-04). No-clobber needs
+    # the hard link, so there is no fallback: a clear error, nothing published, no temp file left.
+    def refuse(src, dst):
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(os, "link", refuse)
+    target = tmp_path / "manifest.json"
+    with pytest.raises(HardLinkUnsupported) as info:
+        publish_no_clobber(target, b"data")
+    message = str(info.value)
+    assert str(target) in message and "hard link" in message and "local disk" in message
+    assert isinstance(info.value, PermissionError)
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_exclusive_lock_second_holder_exit2_and_released_on_error(tmp_path):

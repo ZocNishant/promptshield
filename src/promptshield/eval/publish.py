@@ -8,11 +8,20 @@ and its own lock.
 
 import contextlib
 import datetime as dt
+import errno
 import os
 import socket
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
+
+
+class HardLinkUnsupported(PermissionError):
+    """The filesystem refuses hard links (EPERM), so no-clobber publishing can't work there.
+
+    Seen on Google Drive's FUSE mount in Colab. There is deliberately no fallback (a rename or a
+    plain write could replace an existing file): write to local disk and copy the folder after.
+    """
 
 
 class LockError(RuntimeError):
@@ -42,6 +51,13 @@ def publish_no_clobber(path: Path, data: bytes) -> None:
             os.link(tmp, path)  # no clobber: raises FileExistsError if path exists
         except FileExistsError:
             raise FileExistsError(f"{path} already exists; it is never overwritten") from None
+        except PermissionError as exc:
+            if exc.errno != errno.EPERM:
+                raise
+            raise HardLinkUnsupported(
+                errno.EPERM, f"cannot publish {path}: the filesystem refuses hard links (EPERM), which "
+                f"no-clobber publishing needs (Google Drive's FUSE mount is one such filesystem); write "
+                f"to local disk and copy the folder there afterwards") from exc
         dir_fd = os.open(path.parent, os.O_RDONLY)
         try:
             os.fsync(dir_fd)
