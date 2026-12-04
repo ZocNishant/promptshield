@@ -1,0 +1,145 @@
+"""Task 7: the spec's budget formulas and go/reopen decisions, from a hand-built report."""
+
+import json
+import math
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+from fixtures import NAMES, part, report
+
+from promptshield.spike import budget
+from promptshield.spike.configs import SpikeInputError
+
+
+def test_t_upd_takes_max_and_names_term():
+    cases = [({"gpu_s": 0.5, "loader_ips": 1000, "e2e_s": 0.4}, 0.5, "gpu_mean"),
+             ({"gpu_s": 0.5, "loader_ips": 16, "e2e_s": 0.4}, 1.0, "loader_bound"),
+             ({"gpu_s": 0.5, "loader_ips": 1000, "e2e_s": 0.7}, 0.7, "e2e_mean")]
+    for kwargs, t, term in cases:
+        row = budget.config_hours(part("resnet50", **kwargs), updates=9564, images_per_run=9450)
+        assert row["t_upd_s"] == pytest.approx(t) and row["t_upd_term"] == term
+        assert row["gpu_mean_s"] == kwargs["gpu_s"] and row["loader_bound_s"] == pytest.approx(16 / kwargs["loader_ips"])
+
+
+def test_step4_planned_hand_computed():
+    out = budget.compute_budget(report())
+    train_h, infer_h = 9564 * 0.5 / 3600, 9450 / 20 / 3600
+    assert out["step4"]["cap"] == 150
+    assert out["step4"]["planned"] == pytest.approx(2.0 * (1.0 + 6 * (train_h + infer_h)), abs=1e-9)
+    assert out["step4"]["two_thirds_cap"] == 100
+    assert out["step4"]["fits"] is True and out["decisions"]["epoch_cut_needed"] is False
+    assert out["step5"]["budget"] == 151
+
+
+def test_step4_fits_boundary():
+    assert budget.fits_two_thirds(100.0, 150) is True
+    assert budget.fits_two_thirds(101.0, 150) is False
+    assert budget.fits_two_thirds(0.0, 0) is True
+
+
+def test_step5_12_vs_15_runs():
+    rep = report()
+    rep["configs"]["resnet50_mlp"] = part("resnet50_mlp", gpu_s=1.0)
+    out15 = budget.compute_budget(rep)
+    out12 = budget.compute_budget(rep, step5_runs=12)
+    row = {n: budget.config_hours(rep["configs"][n], 9564, 9450) for n in NAMES}
+    twelve = 2.0 * 3 * sum(row[n]["run_h"] for n in ("resnet50", "deit_s16", "mambavision_t", "resnet50_kan"))
+    fifteen = twelve + 2.0 * 3 * row["resnet50_mlp"]["run_h"]
+    for out in (out12, out15):
+        assert out["step5"]["projection_12"] == pytest.approx(twelve)
+        assert out["step5"]["projection_15"] == pytest.approx(fifteen)
+    assert out15["step5"]["runs_used"] == 15 and out15["step5"]["projection"] == pytest.approx(fifteen)
+    assert out12["step5"]["runs_used"] == 12 and out12["step5"]["projection"] == pytest.approx(twelve)
+    tight = report(n=2 * 50.0)
+    tight["configs"]["resnet50_mlp"] = part("resnet50_mlp", gpu_s=10.0)
+    assert budget.compute_budget(tight, step5_runs=12)["step5"]["fits"] is True
+    assert budget.compute_budget(tight)["decisions"]["reopen_step5_scope"] is True
+
+
+def test_reopen_input_on_failed_config():
+    rep = report()
+    rep["configs"]["mambavision_t"] = part("mambavision_t", status="failed")
+    out = budget.compute_budget(rep)
+    assert out["decisions"]["reopen_input"] is True
+    assert out["decisions"]["failed_configs"] == ["mambavision_t"]
+    assert out["decisions"]["reopen_step5_scope"] is None
+    assert "mambavision_t" in out["decisions"]["reopen_step5_scope_reason"]
+    assert out["step5"]["projection"] is None
+    assert out["step4"]["fits"] is True  # Step 4 needs only ResNet-50
+
+
+def test_resnet50_failed_makes_step4_unavailable():
+    rep = report()
+    rep["configs"]["resnet50"] = part("resnet50", status="failed")
+    out = budget.compute_budget(rep)
+    assert out["step4"]["planned"] is None and out["decisions"]["epoch_cut_needed"] is None
+    assert out["decisions"]["reopen_no_resume"] is None and out["decisions"]["suggested_epochs"] is None
+
+
+def test_reopen_no_resume_over_2h():
+    over = 2.0001 * 3600 / 9564
+    rep = report()
+    rep["configs"]["resnet50"] = part("resnet50", gpu_s=over, e2e_s=0.1)
+    assert budget.compute_budget(rep)["decisions"]["reopen_no_resume"] is True
+    rep["configs"]["resnet50"] = part("resnet50", gpu_s=1.9999 * 3600 / 9564, e2e_s=0.1)
+    out = budget.compute_budget(rep)
+    assert out["per_config"]["resnet50"]["train_h"] == pytest.approx(1.9999)
+    assert out["decisions"]["reopen_no_resume"] is False
+    assert budget.over_two_hours(2.0) is False and budget.over_two_hours(2.0001) is True
+
+
+def test_suggested_epochs():
+    rep = report(n=18.0, r=1.0, spike_hours=0.0)
+    rep["configs"]["resnet50"] = part("resnet50", gpu_s=0.5, e2e_s=0.1, infer_ips=1e12)
+    out = budget.compute_budget(rep)
+    assert out["decisions"]["epoch_cut_needed"] is True and out["decisions"]["suggested_epochs"] == 9
+    assert out["decisions"]["suggested_updates"] == 797 * 9
+    rep = report(n=1.0, r=1.0, spike_hours=5.0)
+    out = budget.compute_budget(rep)
+    assert out["decisions"]["suggested_epochs"] is None
+    assert "no epoch count" in out["decisions"]["suggested_epochs_reason"]
+
+
+def test_updates_override_recomputes_and_new_filenames(tmp_path):
+    path = tmp_path / "spike.json"
+    path.write_text(json.dumps(report()))
+    assert budget.main(["--report", str(path), "--out", str(tmp_path)]) == 0
+    assert budget.main(["--report", str(path), "--out", str(tmp_path), "--updates", "7173"]) == 0
+    base = json.loads((tmp_path / "budget.json").read_text())
+    cut = json.loads((tmp_path / "budget-U7173.json").read_text())
+    assert base["inputs"]["updates"] == 9564 and cut["inputs"]["updates"] == 7173
+    assert cut["per_config"]["resnet50"]["train_h"] == pytest.approx(7173 * 0.5 / 3600)
+    assert (tmp_path / "spike.md").exists() and (tmp_path / "spike-U7173.md").exists()
+    assert budget.main(["--report", str(path), "--out", str(tmp_path)]) == 2  # no-clobber
+
+
+@pytest.mark.parametrize("bad", ["0", "-5", "abc"])
+def test_budget_refuses_bad_updates(tmp_path, bad):
+    path = tmp_path / "spike.json"
+    path.write_text(json.dumps(report()))
+    assert budget.main(["--report", str(path), "--out", str(tmp_path / "o"), "--updates", bad]) == 2
+    assert not (tmp_path / "o").exists()
+
+
+def test_budget_refuses_malformed_report(tmp_path):
+    rep = report()
+    rep["n_units"] = math.nan
+    path = tmp_path / "spike.json"
+    path.write_text(json.dumps(rep, allow_nan=True))
+    assert budget.main(["--report", str(path), "--out", str(tmp_path / "o")]) == 2
+    with pytest.raises(SpikeInputError):
+        budget.validate_report({"schema": "step4a-spike/1"})
+
+
+def test_spike_md_lists_every_config_and_decision(tmp_path):
+    rep = report()
+    rep["configs"]["mambavision_t"] = part("mambavision_t", status="failed")
+    md = budget.render_md(rep, budget.compute_budget(rep))
+    for name in NAMES:
+        assert name in md
+    for key in ("reopen_input", "reopen_no_resume", "reopen_step5_scope", "epoch_cut_needed"):
+        assert key in md
+    assert "BackboneFailure: boom" in md and "12-run" in md and "15-run" in md
