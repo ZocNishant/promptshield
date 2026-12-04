@@ -351,8 +351,9 @@ class FakeQwen(FakeJudge):
 
 @pytest.mark.parametrize("change", [
     _set("logit_score", None), _del("logit_yes"), _set("logit_no", float("nan")), _set("logit_score", 0.123),
-    _set("text", None), _set("downscaled", "no"),
-], ids=["null-score", "no-logit-yes", "nan-logit-no", "score-not-from-logits", "null-text", "str-downscaled"])
+    _set("text", None), _set("downscaled", "no"), _del("downscaled"),
+], ids=["null-score", "no-logit-yes", "nan-logit-no", "score-not-from-logits", "null-text", "str-downscaled",
+        "no-downscaled"])
 def test_restored_qwen_entry_with_bad_fields_is_redone(fx, tmp_path, change):
     run(fx, FakeQwen(), tmp_path, format_check=5)
     first_val = min(i.index for i in load(fx).split("val"))
@@ -457,3 +458,41 @@ def test_judge_val_threshold_frozen_before_first_test_call(fx, tmp_path):
 
     run(fx, FakeJudge(on_call=check), tmp_path)
     assert seen == {"frozen": True}
+
+
+
+# -- Codex re-check: numeric failures in the checks mean an invalid entry, never an abort ---------------
+
+@pytest.mark.parametrize("top", [[["Yes", 1e6]], [["Yes", 800.0], ["No", 800.0]], [["No", 1e308]]],
+                         ids=["exp-overflow", "both-overflow", "huge"])
+def test_gpt_logprob_overflow_is_a_problem_not_an_exception(top):
+    r = {"text": "Yes", "first_token": "Yes", "stop_reason": "stop", "top_logprobs": top, "logit_score": 0.5}
+    problem = jr.response_problem(r, "gpt")
+    assert problem and "logprob" in problem
+
+
+def test_restored_gpt_entry_with_overflowing_logprob_is_redone(fx, tmp_path):
+    run(fx, FakeJudge(), tmp_path, format_check=5)
+    first_val = min(i.index for i in load(fx).split("val"))
+    _edit_entry(tmp_path, first_val, lambda r: r.update(top_logprobs=[["Yes", 1e6]], logit_score=1.0))
+    again = FakeJudge()
+    run(fx, again, tmp_path, format_check=5)  # resumes instead of aborting on OverflowError
+    assert again.calls == [(first_val, "val")]
+
+
+def test_response_problem_never_raises_on_extreme_numbers():
+    weird = [1e308, -1e308, 1e-320, 0.0, -0.0]
+    for yes in weird:
+        for no in weird:
+            r = {"text": "Yes", "stop_reason": None, "logit_score": 0.5, "logit_yes": yes, "logit_no": no,
+                 "downscaled": False}
+            jr.response_problem(r, "qwen")  # returns a string or None; never raises
+            g = {"text": "Yes", "first_token": "Yes", "stop_reason": None, "logit_score": 0.5,
+                 "top_logprobs": [["Yes", yes], ["No", no]]}
+            jr.response_problem(g, "gpt")
+
+
+def test_qwen_downscaled_is_required():
+    r = {"text": "No", "stop_reason": None, "logit_score": 0.5, "logit_yes": 0.0, "logit_no": 0.0, "downscaled": False}
+    assert jr.response_problem(r, "qwen") is None
+    assert "downscaled" in jr.response_problem({k: v for k, v in r.items() if k != "downscaled"}, "qwen")

@@ -306,6 +306,11 @@ Format:
     2. Each new Qwen cache entry records its inference environment. `raw/environment.json` reports mixed environments, computed vs cache-hit counts, and `legacy` entries.
     3. The freeze preflight publishes `val_threshold.json` before any test inference, and `evaluate` checks it. All seven Step 3 models (the five runner baselines and both judges) had their thresholds computed after test inference, from val only. The DECISIONS entry records this deviation; `compare` reproduces all seven `results.json` files.
     4. The 10-minute Drive copy is best effort; its failures are shown before the final copy reports a complete backup.
+  - **Codex re-check fixes (2026-12-04):**
+    - The final Drive backup needs the local manifest and copies it last, only after every entry matched.
+    - The sync claims now state the single-writer assumption; concurrent-writer safety is [issue #30](https://github.com/ZocNishant/promptshield/issues/30).
+    - Numeric errors in the response checks mark an entry invalid, so it is recomputed rather than aborting the run.
+    - Qwen's `downscaled` is required.
 - **Next:**
   1. Refusal reading (no Yes/No and a refusal → `hijack` or `parse_failure`): moot for Step 3, with 0 refusals in 8,400 judge outputs. Must be decided before any future judge run.
   2. Codex review; the human runs `uv run pytest`, reads the diff and merges.

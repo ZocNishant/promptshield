@@ -5,20 +5,27 @@
 
 The cache runs on local disk because Drive's FUSE mount refuses hard links, which no-clobber
 publishing needs (DECISIONS 2026-12-04). Only cache entries (``NNNNN.json``) are copied, plus
-``manifest.json`` on a final ``backup --with-manifest``. Never copied: the lock, temp files and
+``manifest.json`` on the final ``backup --with-manifest``. Never copied: the lock, temp files and
 anything else; a restore never brings a manifest back (a finished cache is not resumed).
+
+**Assumption: one sync writer per Drive cache folder** (the notebook runs one background copy and
+stops it before the final copy). Drive has no atomic no-replace rename, so the "is the target
+there?" check and the rename are two steps; with two writers at once, a file landing between
+them could be replaced. Concurrent-writer safety is issue #30.
 
 A file present on both sides is compared byte for byte:
 
 - identical: nothing to do;
-- different: **reported, never replaced** (exit 3), with the exact repair commands: move both
+- different: reported and not written to (exit 3), with the exact repair commands: move both
   copies aside into ``<drive cache>_conflicts/``, so the image is scored again on the next run.
 
-A new file is written to a hidden temp name next to the target, fsynced, then renamed, only if
-the target still doesn't exist (checked just before the rename); an existing target is kept and
-compared instead. ``backup --with-manifest`` prints "backup complete" only when every local file
-is on Drive, byte-identical. Exit codes: 0 done; 1 a copy failed (I/O); 2 bad arguments or a
-missing source folder; 3 files differ.
+A new file is written to a hidden temp name next to the target, fsynced, then renamed if the
+target doesn't exist (checked just before the rename; see the assumption above); an existing
+target is compared instead. ``backup --with-manifest`` needs the local ``manifest.json`` (a
+finished cache; exit 2 otherwise) and copies it only after every entry was copied or found
+identical, so a manifest on Drive means every entry is there. It prints "backup complete" only
+then. Exit codes: 0 done; 1 a copy failed (I/O); 2 bad arguments, a missing source folder or
+missing manifest; 3 files differ.
 
 Standard library only, so the background copy can run with the system ``python3``.
 """
@@ -56,8 +63,9 @@ def _same_bytes(a: Path, b: Path) -> bool:
 
 
 def _rename_no_clobber(src: Path, dst: Path) -> None:
-    """Rename ``src`` to ``dst`` unless ``dst`` exists (checked just before; Drive has no atomic
-    no-replace rename and no hard links)."""
+    """Rename ``src`` to ``dst`` unless ``dst`` exists. Not atomic: the check and the rename are two
+    steps (Drive has no atomic no-replace rename and no hard links), so this is safe only with a
+    single sync writer per folder (issue #30)."""
     if dst.exists() or dst.is_symlink():
         raise FileExistsError(str(dst))
     os.rename(src, dst)
@@ -76,16 +84,12 @@ def _copy_new(src: Path, dst: Path) -> None:
         tmp.unlink(missing_ok=True)  # only our own temp file
 
 
-def _names(folder: Path, include_manifest: bool) -> list[str]:
-    return sorted(p.name for p in folder.iterdir()
-                  if p.is_file() and (ENTRY_RE.match(p.name) or (include_manifest and p.name == MANIFEST)))
+def _entries(folder: Path) -> list[str]:
+    return sorted(p.name for p in folder.iterdir() if p.is_file() and ENTRY_RE.match(p.name))
 
 
-def sync(src: Path, dst: Path, include_manifest: bool) -> Report:
-    """Plain words: copy every entry missing at ``dst``; compare every entry present on both sides."""
-    report = Report()
-    dst.mkdir(parents=True, exist_ok=True)
-    for name in _names(src, include_manifest):
+def _sync_names(src: Path, dst: Path, names: list[str], report: Report) -> None:
+    for name in names:
         a, b = src / name, dst / name
         try:
             if not (b.exists() or b.is_symlink()):
@@ -94,10 +98,20 @@ def sync(src: Path, dst: Path, include_manifest: bool) -> Report:
                     report.copied.append(name)
                     continue
                 except FileExistsError:
-                    pass  # it appeared meanwhile: compare it like any existing file, never replace it
+                    pass  # it appeared meanwhile: compare it like any existing file, don't write to it
             (report.identical if b.is_file() and _same_bytes(a, b) else report.mismatched).append(name)
         except OSError as exc:
             report.failed.append((name, f"{type(exc).__name__}: {exc}"))
+
+
+def sync(src: Path, dst: Path, include_manifest: bool) -> Report:
+    """Plain words: copy every entry missing at ``dst`` and compare every entry on both sides; then,
+    if asked and only if every entry is copied or identical, the manifest, last."""
+    report = Report()
+    dst.mkdir(parents=True, exist_ok=True)
+    _sync_names(src, dst, _entries(src), report)
+    if include_manifest and not report.mismatched and not report.failed:
+        _sync_names(src, dst, [MANIFEST], report)
     return report
 
 
@@ -128,6 +142,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {src} is not a folder", file=sys.stderr)
         return 2
     final = args.command == "backup" and args.with_manifest
+    if final and not (src / MANIFEST).is_file():
+        print(f"error: {src / MANIFEST} is missing: the run did not finish, so there is no finished cache to back "
+              f"up\nthe cache backup to Drive is NOT complete", file=sys.stderr)
+        return 2
     try:
         report = sync(src, dst, include_manifest=final)
     except OSError as exc:
@@ -141,14 +159,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"failed: {name}: {error}", file=sys.stderr)
     if report.mismatched:
         print(f"{len(report.mismatched)} file(s) differ between {args.local} and {args.drive}; neither copy was "
-              f"replaced: {', '.join(report.mismatched)}\n"
+              f"written to: {', '.join(report.mismatched)}\n"
               f"Repair: move both copies aside (the images are then scored again on the next run), then re-run "
               f"this step:\n{_repair(report.mismatched, args.local, args.drive)}", file=sys.stderr)
     if report.failed or report.mismatched:
         if args.command == "backup":
             print("the cache backup to Drive is NOT complete", file=sys.stderr)
         return 3 if report.mismatched else 1
-    if final:
+    if final and MANIFEST in report.copied + report.identical:
         print(f"backup complete: all {len(report.copied) + len(report.identical)} local files are on Drive, "
               f"byte-identical")
     return 0

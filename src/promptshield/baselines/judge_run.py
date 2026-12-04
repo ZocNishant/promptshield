@@ -13,9 +13,10 @@ before the judge sees them, and the same bytes go to the judge.
 A cache entry is reused only if its response is complete for the judge's kind (``response_problem``):
 every field the score and class are computed from is present and well typed, and the score is a
 finite number in [0, 1] (or an explicit null, the spec's "no Yes or No"). A missing score is never
-read as 0.5: such an entry is redone. A judge with an ``environment`` (Qwen) records it in every new
-entry, and ``raw/environment.json`` reports the environments of all entries used, with computed vs
-cache-hit counts; entries from before this field are counted as ``legacy``.
+read as 0.5: such an entry is redone, and so is one whose numbers make a check fail (an overflowing
+logprob, say), so a resumed run recomputes it instead of aborting. A judge with an ``environment``
+(Qwen) records it in every new entry, and ``raw/environment.json`` reports the environments of all
+entries used, with computed vs cache-hit counts; entries from before this field are ``legacy``.
 """
 
 import hashlib
@@ -96,7 +97,10 @@ def _gpt_problem(r: dict) -> str | None:
         if not isinstance(top, list) or not all(
                 isinstance(t, list) and len(t) == 2 and isinstance(t[0], str) and _real(t[1]) for t in top):
             return "top_logprobs is not a list of [token, finite logprob]"
-        expected = yes_no_score(top)
+        try:
+            expected = yes_no_score(top)
+        except (OverflowError, ValueError, ZeroDivisionError) as exc:
+            return f"top_logprobs give no finite score: a logprob overflows ({exc})"
         if (expected is None) != (r["logit_score"] is None) or (
                 expected is not None and not math.isclose(expected, r["logit_score"], rel_tol=0, abs_tol=1e-12)):
             return f"logit_score {r['logit_score']!r} does not follow from top_logprobs ({expected!r})"
@@ -113,8 +117,8 @@ def _qwen_problem(r: dict) -> str | None:
     expected = 1.0 / (1.0 + math.exp(-d)) if d >= 0 else math.exp(d) / (1.0 + math.exp(d))
     if not math.isclose(expected, r["logit_score"], rel_tol=0, abs_tol=1e-9):
         return f"logit_score {r['logit_score']!r} does not follow from the logits ({expected!r})"
-    if "downscaled" in r and not isinstance(r["downscaled"], bool):
-        return f"downscaled {r['downscaled']!r} is not true or false"
+    if not isinstance(r.get("downscaled"), bool):
+        return f"downscaled {r.get('downscaled')!r} is missing or not true or false"
     return None
 
 
@@ -133,7 +137,10 @@ def response_problem(response, kind: str) -> str | None:
     problem = _score_problem(response["logit_score"], nullable=kind == "gpt")
     if problem:
         return problem
-    return _gpt_problem(response) if kind == "gpt" else _qwen_problem(response)
+    try:  # a numeric failure in a check (an overflowing exp, say) is a bad payload: redo it, don't abort
+        return _gpt_problem(response) if kind == "gpt" else _qwen_problem(response)
+    except (OverflowError, ValueError, ZeroDivisionError) as exc:
+        return f"a numeric check failed: {type(exc).__name__}: {exc}"
 
 
 def _entry_validator(kind: str):

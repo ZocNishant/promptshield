@@ -84,16 +84,40 @@ def test_backup_without_manifest_flag_skips_it_and_never_claims_complete(tmp_pat
     assert "backup complete" not in capsys.readouterr().out  # a periodic copy is partial by design
 
 
-def test_backup_mismatch_exit3_and_not_complete(tmp_path, capsys):
-    local = make(tmp_path / "local", {"00001.json": b"local"})
+def test_backup_mismatch_exit3_not_complete_and_manifest_not_published(tmp_path, capsys):
+    local = make(tmp_path / "local", {"00001.json": b"local", "00002.json": b"b", "manifest.json": b"m"})
     drive = make(tmp_path / "drive", {"00001.json": b"drive, partial"})
     assert backup(local, drive, "--with-manifest") == 3
     out = capsys.readouterr()
     assert "backup complete" not in out.out and "NOT complete" in out.err
-    assert listing(drive) == {"00001.json": b"drive, partial"}
+    assert listing(drive) == {"00001.json": b"drive, partial", "00002.json": b"b"}  # no manifest on Drive
 
 
-def test_copy_never_overwrites_a_file_that_appears_meanwhile(tmp_path, monkeypatch):
+def test_final_backup_requires_a_source_manifest(tmp_path, capsys):
+    local = make(tmp_path / "local", {"00001.json": b"a"})  # the run never finished: no manifest
+    drive = tmp_path / "drive"
+    assert backup(local, drive, "--with-manifest") == 2
+    out = capsys.readouterr()
+    assert "manifest.json" in out.err and "NOT complete" in out.err and "backup complete" not in out.out
+    assert not (drive / "manifest.json").exists()
+
+
+def test_final_backup_publishes_manifest_last(tmp_path, monkeypatch):
+    local = make(tmp_path / "local", {"00002.json": b"b", "00001.json": b"a", "manifest.json": b"m"})
+    drive = tmp_path / "drive"
+    order = []
+    real = cache_sync._copy_new
+
+    def spy(src, dst):
+        order.append(dst.name)
+        return real(src, dst)
+
+    monkeypatch.setattr(cache_sync, "_copy_new", spy)
+    assert backup(local, drive, "--with-manifest") == 0
+    assert order == ["00001.json", "00002.json", "manifest.json"]
+
+
+def test_file_that_appears_meanwhile_is_kept_and_compared(tmp_path, monkeypatch):
     local = make(tmp_path / "local", {"00001.json": b"local"})
     drive = make(tmp_path / "drive", {})
     real = cache_sync._rename_no_clobber
@@ -108,8 +132,8 @@ def test_copy_never_overwrites_a_file_that_appears_meanwhile(tmp_path, monkeypat
     assert listing(drive) == {"00001.json": b"someone else"}  # theirs kept, our temp file removed
 
 
-def test_failed_copy_leaves_no_entry_and_counts_as_failure(tmp_path, monkeypatch, capsys):
-    local = make(tmp_path / "local", {"00001.json": b"a"})
+def test_failed_copy_leaves_no_entry_counts_as_failure_and_withholds_manifest(tmp_path, monkeypatch, capsys):
+    local = make(tmp_path / "local", {"00001.json": b"a", "manifest.json": b"m"})
     drive = make(tmp_path / "drive", {})
 
     def broken(src, dst):
@@ -117,7 +141,7 @@ def test_failed_copy_leaves_no_entry_and_counts_as_failure(tmp_path, monkeypatch
 
     monkeypatch.setattr(cache_sync, "_rename_no_clobber", broken)
     assert backup(local, drive, "--with-manifest") == 1
-    assert "00001.json" not in listing(drive)
+    assert listing(drive) == {}  # neither the entry nor the manifest
     err = capsys.readouterr().err
     assert "Input/output error" in err and "NOT complete" in err
 
