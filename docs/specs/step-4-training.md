@@ -423,7 +423,7 @@ L = (1/I)·Σᵢ ℓᵢᵐᵍ + λ·(1/I)·Σᵢ ℓᵢᵖᵃᵗ + μ·(1/P)·Σ
   - **Step 4 cap = ⌊N/2⌋ units.** It covers the spike, the 6 runs, inference and re-runs. Step 5 gets the rest.
   - **U** is the update count per run: 9,564 canonically, or the post-cut value after the one allowed budget change.
   - **Planned Step 4 spend** = R_gpu × (spike hours + 6 × U × the measured time per update + inference hours), using the measured GPU. It must be ≤ **2/3 of the cap**, so a third stays for re-runs. Otherwise epochs are cut once, before Lock 1 (see Training recipe).
-  - **Step 5 projection,** in 4a: R_gpu × (Σ over 12 runs of that configuration's measured time per update × U, plus inference). The 12 runs are ResNet-50, ViT-S/16 and MambaVision-T × 3 seeds, plus the KAN head × 3 seeds on one backbone. It must be ≤ N − ⌊N/2⌋, or Step 5's scope is reopened before Step 4 training.
+  - **Step 5 projection,** in 4a: R_gpu × (Σ over 15 runs of that configuration's measured time per update × U, plus inference). The 15 runs are ResNet-50, ViT-S/16 (DeiT-S) and MambaVision-T × 3 seeds, plus the KAN head and its MLP-head partner × 3 seeds each on ResNet-50. It must be ≤ N − ⌊N/2⌋, or Step 5's scope is reopened before Step 4 training. The 12-run figure (without the MLP partner) is also shown. *(Amended 2026-12-04 in PR 4a, human Q-B: 12 → 15 runs.)*
   - **After a cut,** both projections are recomputed with the new U and rechecked before Lock 1, and U is recorded in Lock 1.
 
 ### Evaluation and statistics
@@ -937,6 +937,9 @@ v1-aux and the probes are generated data. The v1 generator's target-vs-decoy gua
   - Holm families 1 and 2;
   - KAN scope (one backbone or each) fixed before its Lock 1;
   - ViT-S/16 at 4,000 tokens with interpolated position embeddings is recorded as a threat (outside its pretraining regime);
+  - ViT-S/16 is DeiT-S (`deit_small_patch16_224`, ImageNet-1k only), so all three backbones share ImageNet-1k-only pretraining (DECISIONS 2026-12-04, 4a);
+  - the KAN head's comparison partner (family 2) is an MLP head of the same shape [4096 → 64 → 1], not the linear head, with parameter counts reported for both (DECISIONS 2026-12-04, 4a);
+  - **edge-window padding is a threat:** at 1280×800 MambaVision-T's own code zero-pads its attention stages' maps to whole windows (stage 2, 50×80 at window 14: +6 rows, +4 columns; stage 3, 25×40 at window 7: +3 rows, +2 columns), so the bottom and right edge windows attend over zero padding. This is recorded as a fact, not changed (human, 2026-12-04, Q-A);
   - scope reopened if the 4a projection doesn't fit N − ⌊N/2⌋.
 - **Step 6:** external screenshots are normalised to **device-scale-factor 1** before scoring, by downscaling by their known or estimated DPR. The rule (including how DPR is estimated) is fixed in the Step 6 spec **before any external data is scored**.
 - **Step 7:** the patch head and slot selection are the starting point for XAI-vs-true-box comparisons.

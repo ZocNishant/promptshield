@@ -384,3 +384,18 @@ Format:
   1. The human reads the diff and merges.
   2. 4a: feasibility spike, with N and R_gpu recorded from the human's Colab page.
 - **Blockers:** none.
+
+## PR 4a — step-4a-spike — 2026-12-04
+- **Done:**
+  - Plan `docs/plans/step-4a-plan.md` (approved by the human, with answers to Q-A and Q-B).
+  - Model wrappers in `src/promptshield/models/`: frozen-statistics BN; ResNet-50, DeiT-S and MambaVision-T backbones at native 1280×800, each giving a 25×40 map (a wrong grid is a failure, never adapted); linear, MLP and KAN image heads ([4096 → 64 → 1]), patch head, fp32 heads under bf16 autocast; AdamW groups per the spec. efficient-kan vendored verbatim with its MIT licence and a README credit.
+  - Spike in `src/promptshield/spike/`: config pins (`configs/step4/spike.json`); one complete accumulated update with micro-batch fallback and once-only clipping; update, inference, loader and end-to-end timing; the per-config run CLI (a failure is a result); the report merge (N, R_gpu, Colab text, VM uptime); the budget formulas and the four decisions (`budget.json`, `spike.md`).
+  - Notebook `notebooks/step4a_spike_colab.ipynb`.
+  - Tests: `tests/models/`, `tests/spike/` (pure-Python ones run in CI; torch ones need `uv sync --group ml`). Local run: `uv run pytest` → 1208 passed, 2 skipped, 1 xfailed.
+  - DECISIONS: "Step 4a: spike choices". Spec amended: Step 5 projection on 15 runs; Step 5 notes (DeiT-S, MLP partner, edge-window padding threat).
+- **Next:**
+  1. **The human decides on MambaVision** (see Blockers) before the Colab run, or runs the spike as is and decides after.
+  2. The human builds `promptshield-4a.bundle`, puts it and `v1.zip` in `MyDrive/promptshield/`, and runs the notebook with N, R_gpu and the Colab text.
+  3. Commit `results/step-4/spike/`; DECISIONS "Step 4a: spike result"; any reopen goes to the human before 4b.
+  4. Codex review; the human runs `uv run pytest`, reads the diff and merges.
+- **Blockers:** the pinned MambaVision-T-1K remote code fails to load under transformers 5.25.1 (`AttributeError: 'MambaVisionModel' object has no attribute 'all_tied_weights_keys'`). As built, the spike will report `mambavision_t` as failed with that error (so `reopen_input` is set). A workaround is the human's decision.
