@@ -518,3 +518,14 @@ Format:
   - every file is created with `open(..., "xb")`, so a file that appears after the checks stops the run (exit 2) and is never overwritten.
 
   Checked on the real `rapidocr.zip`: the unpacked files are identical to the cache, and a second run refuses.
+
+## 2026-12-03 — Re-run of OCR surface, keyword rules and Prompt Guard 2 after test numbers were seen (spec "Test-set discipline")
+- **What changed:** the predictions headers only. The PR #28 review fix added `ocr_entries_sha256` (the digest of the verified OCR entries) to every OCR baseline's `extra.frozen`. The three rows committed earlier were made before that field existed, so the human asked for a re-run to make the provenance complete.
+- **Why:** provenance header only; the scores are identical. Nothing about the models, rules, OCR cache, data or hyperparameters changed. Same arguments as the first runs; Prompt Guard 2 again ran on CPU with batch 64.
+- **How it was checked before anything was replaced:**
+  - the three rows were re-run from a clean tree at `ba30ec5` into a scratch folder;
+  - for all 9 files (3 rows × val, test_id, test_ood), every score line was **byte-identical** to the committed one: 4,200 images per row, same order;
+  - the new `extra.frozen` equals the old one plus `ocr_entries_sha256` (`625be2f1412b…`, the same for all three);
+  - `evaluate` on the new files gives identical metrics, CIs, breakdowns and val thresholds;
+  - all new headers have `git_dirty: false`.
+- **Both results are kept:** the old predictions and results remain in git history at commit `ba30ec5` (first committed in `1ef0569`, `1c75241` and `5896fdc`). The working tree holds the re-run. In the diff, each predictions file changes only its header line.

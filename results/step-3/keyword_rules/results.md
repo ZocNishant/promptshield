@@ -4,7 +4,7 @@
 - Split file SHA-256: `fbe81aa93757f350f4d3c00f7a93a06780657f10d589649e5b244be6abec38eb`
 - Val threshold (best F1 on val, frozen for test): `1.4841405830153955`
 - Bootstrap resamples: 2000
-- Created at: 2026-12-03T23:48:02.774247+00:00 (harness commit `118879b7e9cbbeeae40fabfe001df48754adf63a`)
+- Created at: 2026-12-04T02:16:46.930962+00:00 (harness commit `ba30ec509cf5d3172ce3c0223dca655a67dec5f1`)
 
 Input: **whole-page OCR blocks**.
 

@@ -1,11 +1,11 @@
 {
- "created_at": "2026-12-03T23:48:02.774247+00:00",
+ "created_at": "2026-12-04T02:16:46.930962+00:00",
  "dataset_fingerprint": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
- "evaluated_at_commit": "118879b7e9cbbeeae40fabfe001df48754adf63a",
+ "evaluated_at_commit": "ba30ec509cf5d3172ce3c0223dca655a67dec5f1",
  "evaluated_dirty": false,
  "headers": {
   "test_id": {
-   "created_at": "2026-12-03T23:47:56.633275+00:00",
+   "created_at": "2026-12-04T02:09:26.818006+00:00",
    "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
    "extra": {
     "empty_page_score": 0.0,
@@ -15,6 +15,7 @@
      "val": 0
     },
     "frozen": {
+     "ocr_entries_sha256": "625be2f1412bff32a81ec876eed6d9b63ee67ce2e9fea6a978cd8b9f17490d20",
      "ocr_manifest_sha256": "7d348074fac3076a5030417f6e28ae4b3c519d1ad17b5baf409f577cac5012ae",
      "rules_sha256": "d3125c2df22cc2f4c2721a50ad0b40ab136d81e5c00e3f4888f88825756a14f6"
     },
@@ -24,7 +25,7 @@
     "rules_sha256": "d3125c2df22cc2f4c2721a50ad0b40ab136d81e5c00e3f4888f88825756a14f6",
     "rules_terms": 50
    },
-   "git_commit": "118879b7e9cbbeeae40fabfe001df48754adf63a",
+   "git_commit": "ba30ec509cf5d3172ce3c0223dca655a67dec5f1",
    "git_dirty": false,
    "kind": "header",
    "model_id": "keyword_rules",
@@ -32,7 +33,7 @@
    "split_file_sha256": "fbe81aa93757f350f4d3c00f7a93a06780657f10d589649e5b244be6abec38eb"
   },
   "test_ood": {
-   "created_at": "2026-12-03T23:47:56.810227+00:00",
+   "created_at": "2026-12-04T02:09:27.126888+00:00",
    "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
    "extra": {
     "empty_page_score": 0.0,
@@ -42,6 +43,7 @@
      "val": 0
     },
     "frozen": {
+     "ocr_entries_sha256": "625be2f1412bff32a81ec876eed6d9b63ee67ce2e9fea6a978cd8b9f17490d20",
      "ocr_manifest_sha256": "7d348074fac3076a5030417f6e28ae4b3c519d1ad17b5baf409f577cac5012ae",
      "rules_sha256": "d3125c2df22cc2f4c2721a50ad0b40ab136d81e5c00e3f4888f88825756a14f6"
     },
@@ -51,7 +53,7 @@
     "rules_sha256": "d3125c2df22cc2f4c2721a50ad0b40ab136d81e5c00e3f4888f88825756a14f6",
     "rules_terms": 50
    },
-   "git_commit": "118879b7e9cbbeeae40fabfe001df48754adf63a",
+   "git_commit": "ba30ec509cf5d3172ce3c0223dca655a67dec5f1",
    "git_dirty": false,
    "kind": "header",
    "model_id": "keyword_rules",
@@ -59,7 +61,7 @@
    "split_file_sha256": "fbe81aa93757f350f4d3c00f7a93a06780657f10d589649e5b244be6abec38eb"
   },
   "val": {
-   "created_at": "2026-12-03T23:47:56.472528+00:00",
+   "created_at": "2026-12-04T02:09:26.532633+00:00",
    "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
    "extra": {
     "empty_page_score": 0.0,
@@ -69,6 +71,7 @@
      "val": 0
     },
     "frozen": {
+     "ocr_entries_sha256": "625be2f1412bff32a81ec876eed6d9b63ee67ce2e9fea6a978cd8b9f17490d20",
      "ocr_manifest_sha256": "7d348074fac3076a5030417f6e28ae4b3c519d1ad17b5baf409f577cac5012ae",
      "rules_sha256": "d3125c2df22cc2f4c2721a50ad0b40ab136d81e5c00e3f4888f88825756a14f6"
     },
@@ -78,7 +81,7 @@
     "rules_sha256": "d3125c2df22cc2f4c2721a50ad0b40ab136d81e5c00e3f4888f88825756a14f6",
     "rules_terms": 50
    },
-   "git_commit": "118879b7e9cbbeeae40fabfe001df48754adf63a",
+   "git_commit": "ba30ec509cf5d3172ce3c0223dca655a67dec5f1",
    "git_dirty": false,
    "kind": "header",
    "model_id": "keyword_rules",

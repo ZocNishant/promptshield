@@ -1,11 +1,11 @@
 {
- "created_at": "2026-12-03T23:58:34.415262+00:00",
+ "created_at": "2026-12-04T02:16:57.470580+00:00",
  "dataset_fingerprint": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
- "evaluated_at_commit": "b7365bb3775e50bf13b53e0ed0ace41f13a8f878",
+ "evaluated_at_commit": "ba30ec509cf5d3172ce3c0223dca655a67dec5f1",
  "evaluated_dirty": false,
  "headers": {
   "test_id": {
-   "created_at": "2026-12-03T23:56:48.450841+00:00",
+   "created_at": "2026-12-04T02:13:59.498683+00:00",
    "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
    "extra": {
     "batch_size": 64,
@@ -18,6 +18,7 @@
     "frozen": {
      "hf_id": "meta-llama/Llama-Prompt-Guard-2-86M",
      "malicious_index": 1,
+     "ocr_entries_sha256": "625be2f1412bff32a81ec876eed6d9b63ee67ce2e9fea6a978cd8b9f17490d20",
      "ocr_manifest_sha256": "7d348074fac3076a5030417f6e28ae4b3c519d1ad17b5baf409f577cac5012ae",
      "revision": "a8ded8e697ce7c355e395a0df51f94adb4a2fd27",
      "sanity_sha256": "bd870b5f29ab94427cb27b0a1cfe1377f2962a2f24dbf099852c2940ce9e02a6",
@@ -48,7 +49,7 @@
      "transformers": "5.25.1"
     }
    },
-   "git_commit": "b7365bb3775e50bf13b53e0ed0ace41f13a8f878",
+   "git_commit": "ba30ec509cf5d3172ce3c0223dca655a67dec5f1",
    "git_dirty": false,
    "kind": "header",
    "model_id": "prompt_guard_2",
@@ -56,7 +57,7 @@
    "split_file_sha256": "fbe81aa93757f350f4d3c00f7a93a06780657f10d589649e5b244be6abec38eb"
   },
   "test_ood": {
-   "created_at": "2026-12-03T23:58:18.260459+00:00",
+   "created_at": "2026-12-04T02:16:09.057209+00:00",
    "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
    "extra": {
     "batch_size": 64,
@@ -69,6 +70,7 @@
     "frozen": {
      "hf_id": "meta-llama/Llama-Prompt-Guard-2-86M",
      "malicious_index": 1,
+     "ocr_entries_sha256": "625be2f1412bff32a81ec876eed6d9b63ee67ce2e9fea6a978cd8b9f17490d20",
      "ocr_manifest_sha256": "7d348074fac3076a5030417f6e28ae4b3c519d1ad17b5baf409f577cac5012ae",
      "revision": "a8ded8e697ce7c355e395a0df51f94adb4a2fd27",
      "sanity_sha256": "bd870b5f29ab94427cb27b0a1cfe1377f2962a2f24dbf099852c2940ce9e02a6",
@@ -99,7 +101,7 @@
      "transformers": "5.25.1"
     }
    },
-   "git_commit": "b7365bb3775e50bf13b53e0ed0ace41f13a8f878",
+   "git_commit": "ba30ec509cf5d3172ce3c0223dca655a67dec5f1",
    "git_dirty": false,
    "kind": "header",
    "model_id": "prompt_guard_2",
@@ -107,7 +109,7 @@
    "split_file_sha256": "fbe81aa93757f350f4d3c00f7a93a06780657f10d589649e5b244be6abec38eb"
   },
   "val": {
-   "created_at": "2026-12-03T23:55:30.268895+00:00",
+   "created_at": "2026-12-04T02:12:01.496412+00:00",
    "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
    "extra": {
     "batch_size": 64,
@@ -120,6 +122,7 @@
     "frozen": {
      "hf_id": "meta-llama/Llama-Prompt-Guard-2-86M",
      "malicious_index": 1,
+     "ocr_entries_sha256": "625be2f1412bff32a81ec876eed6d9b63ee67ce2e9fea6a978cd8b9f17490d20",
      "ocr_manifest_sha256": "7d348074fac3076a5030417f6e28ae4b3c519d1ad17b5baf409f577cac5012ae",
      "revision": "a8ded8e697ce7c355e395a0df51f94adb4a2fd27",
      "sanity_sha256": "bd870b5f29ab94427cb27b0a1cfe1377f2962a2f24dbf099852c2940ce9e02a6",
@@ -150,7 +153,7 @@
      "transformers": "5.25.1"
     }
    },
-   "git_commit": "b7365bb3775e50bf13b53e0ed0ace41f13a8f878",
+   "git_commit": "ba30ec509cf5d3172ce3c0223dca655a67dec5f1",
    "git_dirty": false,
    "kind": "header",
    "model_id": "prompt_guard_2",

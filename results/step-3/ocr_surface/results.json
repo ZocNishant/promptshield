@@ -1,11 +1,11 @@
 {
- "created_at": "2026-12-03T23:45:56.354106+00:00",
+ "created_at": "2026-12-04T02:16:36.931553+00:00",
  "dataset_fingerprint": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
- "evaluated_at_commit": "8452012035156efa6759783d7e126f11bdc8e65b",
+ "evaluated_at_commit": "ba30ec509cf5d3172ce3c0223dca655a67dec5f1",
  "evaluated_dirty": false,
  "headers": {
   "test_id": {
-   "created_at": "2026-12-03T23:45:50.270797+00:00",
+   "created_at": "2026-12-04T02:09:07.023631+00:00",
    "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
    "extra": {
     "cv_mean_auroc": {
@@ -46,6 +46,7 @@
     "frozen": {
      "C": 0.01,
      "coef_sha256": "9e7b3e780bf007887b2accba95cc242a1638d5c05c17ef4b9b848e35e0bd9a7a",
+     "ocr_entries_sha256": "625be2f1412bff32a81ec876eed6d9b63ee67ce2e9fea6a978cd8b9f17490d20",
      "ocr_manifest_sha256": "7d348074fac3076a5030417f6e28ae4b3c519d1ad17b5baf409f577cac5012ae",
      "verbs_sha256": "c96e6cddd97999ca8565a914fabfd02cf5e5c6f452d37e58721a6d300c5f4755"
     },
@@ -54,7 +55,7 @@
     "ocr_engine": "rapidocr 3.10.0; onnxruntime 1.32.0",
     "ocr_manifest_sha256": "7d348074fac3076a5030417f6e28ae4b3c519d1ad17b5baf409f577cac5012ae"
    },
-   "git_commit": "8452012035156efa6759783d7e126f11bdc8e65b",
+   "git_commit": "ba30ec509cf5d3172ce3c0223dca655a67dec5f1",
    "git_dirty": false,
    "kind": "header",
    "model_id": "ocr_surface",
@@ -62,7 +63,7 @@
    "split_file_sha256": "fbe81aa93757f350f4d3c00f7a93a06780657f10d589649e5b244be6abec38eb"
   },
   "test_ood": {
-   "created_at": "2026-12-03T23:45:50.443096+00:00",
+   "created_at": "2026-12-04T02:09:07.345702+00:00",
    "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
    "extra": {
     "cv_mean_auroc": {
@@ -103,6 +104,7 @@
     "frozen": {
      "C": 0.01,
      "coef_sha256": "9e7b3e780bf007887b2accba95cc242a1638d5c05c17ef4b9b848e35e0bd9a7a",
+     "ocr_entries_sha256": "625be2f1412bff32a81ec876eed6d9b63ee67ce2e9fea6a978cd8b9f17490d20",
      "ocr_manifest_sha256": "7d348074fac3076a5030417f6e28ae4b3c519d1ad17b5baf409f577cac5012ae",
      "verbs_sha256": "c96e6cddd97999ca8565a914fabfd02cf5e5c6f452d37e58721a6d300c5f4755"
     },
@@ -111,7 +113,7 @@
     "ocr_engine": "rapidocr 3.10.0; onnxruntime 1.32.0",
     "ocr_manifest_sha256": "7d348074fac3076a5030417f6e28ae4b3c519d1ad17b5baf409f577cac5012ae"
    },
-   "git_commit": "8452012035156efa6759783d7e126f11bdc8e65b",
+   "git_commit": "ba30ec509cf5d3172ce3c0223dca655a67dec5f1",
    "git_dirty": false,
    "kind": "header",
    "model_id": "ocr_surface",
@@ -119,7 +121,7 @@
    "split_file_sha256": "fbe81aa93757f350f4d3c00f7a93a06780657f10d589649e5b244be6abec38eb"
   },
   "val": {
-   "created_at": "2026-12-03T23:45:50.116411+00:00",
+   "created_at": "2026-12-04T02:09:06.722382+00:00",
    "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
    "extra": {
     "cv_mean_auroc": {
@@ -160,6 +162,7 @@
     "frozen": {
      "C": 0.01,
      "coef_sha256": "9e7b3e780bf007887b2accba95cc242a1638d5c05c17ef4b9b848e35e0bd9a7a",
+     "ocr_entries_sha256": "625be2f1412bff32a81ec876eed6d9b63ee67ce2e9fea6a978cd8b9f17490d20",
      "ocr_manifest_sha256": "7d348074fac3076a5030417f6e28ae4b3c519d1ad17b5baf409f577cac5012ae",
      "verbs_sha256": "c96e6cddd97999ca8565a914fabfd02cf5e5c6f452d37e58721a6d300c5f4755"
     },
@@ -168,7 +171,7 @@
     "ocr_engine": "rapidocr 3.10.0; onnxruntime 1.32.0",
     "ocr_manifest_sha256": "7d348074fac3076a5030417f6e28ae4b3c519d1ad17b5baf409f577cac5012ae"
    },
-   "git_commit": "8452012035156efa6759783d7e126f11bdc8e65b",
+   "git_commit": "ba30ec509cf5d3172ce3c0223dca655a67dec5f1",
    "git_dirty": false,
    "kind": "header",
    "model_id": "ocr_surface",
