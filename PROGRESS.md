@@ -252,5 +252,12 @@ Format:
 - **Next:**
   1. The human runs DistilBERT on Colab (`notebooks/step3_distilbert_colab.ipynb`). It needs `v1.zip`, `rapidocr.zip` (SHA-256 `e0e87019…fd7614`) and `promptshield-3c.bundle` in Drive `promptshield/`. Then download `results/distilbert/` into `results/step-3/distilbert/`, run `uv run python -m promptshield.eval.evaluate --dataset data/generated/v1 --predictions results/step-3/distilbert/ --out results/step-3/distilbert/` and commit the predictions and results.
   2. Optional, on a machine where DistilBERT may run: `uv run --group ml pytest tests/baselines/test_distilbert.py -k smoke` (S3; not run by the agent).
-  3. Codex review; the human runs `uv run pytest`, reads the diff and merges.
+  3. Codex re-check of the fixes below; the human runs `uv run pytest`, reads the diff and merges.
+  4. The human decides whether to re-run OCR surface, keyword rules and Prompt Guard 2 so their headers carry `ocr_entries_sha256`. Scores would be unchanged; see DECISIONS "PR #28 CI and Codex review fixes".
+- **CI and Codex review fixes (2026-12-03):**
+  - CI lint: 2 import-order findings in the notebook fixed with `ruff --fix`. ruff is pinned to 0.17.6; CI and local both run `uv run ruff check`, notebooks included; AGENTS.md note added.
+  - P2: `ocr_entries_sha256` (a digest of every verified OCR entry's bytes, in index order) is in every OCR baseline's frozen configuration.
+  - P2: the DistilBERT checkpoint digest covers weights, config and all tokenizer files, and is checked before and after loading.
+  - P2: `colab_unpack` hashes and extracts one open archive, refuses duplicate destinations and creates files exclusively.
+  - Each fix has tests that failed first. `data/promptshield-3c.bundle` is rebuilt from the pushed branch; re-upload it to Drive before the Colab run.
 - **Blockers:** DistilBERT results wait on the human's Colab run.

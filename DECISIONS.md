@@ -503,3 +503,18 @@ Format:
 - **The shared runner checks coverage per seed**, so a multi-seed model (DistilBERT) returns each image once per seed.
 - **DistilBERT recipe details the spec leaves open:** weight decay 0 (the Hugging Face Trainer default); gradient norm clipped at 1.0 (the Trainer default); fp32 (no mixed precision); shuffling from `torch.Generator().manual_seed(seed)` after `transformers.set_seed(seed)`; dynamic padding. The best epoch's weights are kept in memory and saved once to `seed<N>/` through a temp folder and a rename, with `selection.json` (epoch, val AUROC per epoch, weights SHA-256, recipe, versions). A val AUROC tie keeps the earlier epoch. `score` refuses a seed whose weights no longer match its `selection.json`.
 - **Colab inputs (the human's choice):** the OCR cache is shipped as `data/ocr/v1/rapidocr.zip`, SHA-256 `e0e87019ea7f36a4d292789079a6bc26562884136227722a9619a17862fd7614` (15,002 entries: the folder, 15,000 entries, the manifest). The repo is private, so the notebook clones the code from a `git bundle` uploaded to Drive rather than from GitHub with a token. `scripts/colab_unpack.py` hashes the whole archive before unpacking and refuses members that escape `--dest` or already exist.
+
+## 2026-12-03 — PR #28 CI and Codex review fixes
+- **Lint is the same locally and in CI.** CI failed on 2 import-order findings in the Colab notebook, which the agent had not linted (it ran `ruff check src tests scripts`). Now:
+  - ruff is pinned exactly (`ruff==0.17.6` in the `dev` group, locked in `uv.lock`);
+  - CI runs `uv run ruff check`, with no path;
+  - `[tool.ruff] extend-include = ["*.ipynb"]` states that notebooks are linted;
+  - AGENTS.md says to run exactly `uv run ruff check` before pushing.
+- **OCR entry digest in every frozen configuration** (P2). `load_ocr` reads each entry's bytes once, parses those bytes, and hashes them. The digest is the SHA-256 of one line `NNNNN.json <sha256>` per entry, in index order (`OcrView.entries_sha256`). OCR surface, keyword rules, Prompt Guard 2 and DistilBERT put it in `extra.frozen` as `ocr_entries_sha256`, so a valid edit to an entry's text or boxes makes old val predictions fail the freeze preflight. **The committed predictions of OCR surface, keyword rules and Prompt Guard 2 were made before this field existed.** They are not re-run here: the OCR cache hasn't changed since, and these are finished results, so the field only matters for a resumed run. A re-run would give the same scores with a header that also carries the field; that is the human's call.
+- **DistilBERT checkpoint digest** (P2). `checkpoint_digest(folder)` is the SHA-256 of one line `<name> <sha256>` per file in the seed folder, in name order: weights, model config and every tokenizer file, but not `selection.json`, which records the digest. A sub-folder or symlink is refused. `train` stores it as `checkpoint_sha256`. `score` checks it before loading each seed and again after, and freezes the three digests. `weights_sha256` is still recorded for reference.
+- **`colab_unpack`** (P2):
+  - the archive is opened once; the hash and the extraction both read that file object;
+  - members that resolve to the same path are refused;
+  - every file is created with `open(..., "xb")`, so a file that appears after the checks stops the run (exit 2) and is never overwritten.
+
+  Checked on the real `rapidocr.zip`: the unpacked files are identical to the cache, and a second run refuses.
