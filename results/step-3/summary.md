@@ -4,7 +4,7 @@ Built by `scripts/step3_summary.py` from the committed `results/step-3/<model>/r
 
 - Dataset fingerprint: `061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6`
 - Split file SHA-256: `fbe81aa93757f350f4d3c00f7a93a06780657f10d589649e5b244be6abec38eb`
-- OCR (rows marked †): RapidOCR, slot-text CER 0.0319% on the 50-image val pilot (`ocr_pilot.json`).
+- OCR (rows marked †): rapidocr, slot-text CER 0.0319% on the 50-image val pilot (`ocr_pilot.json`).
 
 Columns: AUROC with its 95% CI (attack-cluster bootstrap); pair accuracy with ties counted ½ (official, per spec) and with ties counted wrong; tied pairs (injected and clean image scored exactly the same); FPR at 95% TPR; TPR at 1% FPR; clean false alarms = share of clean images at or above the frozen val threshold; F1 at that threshold.
 

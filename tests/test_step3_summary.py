@@ -99,3 +99,16 @@ def test_committed_summary_reproduced_exactly(tmp_path):
                                "--out", str(out), "--repo", str(REPO)]) == 0
     for name in ("summary.json", "summary.md"):
         assert (out / name).read_bytes() == (REPO / "results" / "step-3" / name).read_bytes()
+
+
+def test_ocr_pilot_engine_size_and_split_read_from_the_file(fx, data, write_model, tmp_path):
+    root = tmp_path / "results"
+    build(fx, data, write_model, root, {"plain": None})
+    pilot = {"n": 7, "split": "test_id", "recommendation": "tesseract",
+             "engines": {"tesseract": {"slot_text_cer": 0.0125}, "rapidocr": {"slot_text_cer": 0.5}}}
+    (root / "ocr_pilot.json").write_text(json.dumps(pilot))
+    assert run(fx, root, tmp_path / "out", "plain") == 0
+    summary = json.loads((tmp_path / "out" / "summary.json").read_text())
+    assert {k: summary["ocr_pilot"][k] for k in ("engine", "n", "split", "slot_text_cer")} == {
+        "engine": "tesseract", "n": 7, "split": "test_id", "slot_text_cer": 0.0125}
+    assert "tesseract, slot-text CER 1.2500% on the 7-image test_id pilot" in (tmp_path / "out" / "summary.md").read_text()

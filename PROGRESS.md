@@ -332,9 +332,14 @@ Format:
     - thresholds computed after test inference, from val only;
     - threshold artifacts of best-F1-on-val;
     - GPT ties at exactly 0 or 1;
-    - 0 non-Yes/No judge outputs.
+    - judge output format as three facts: full-run Yes/No counts, classifier outcome (all `ok`), the human-checked samples.
   - DECISIONS: the best-F1-on-val rule is retired for Step 4; the Step 4 spec must choose a new rule before any Step 4 test inference. A close-out entry has the headline numbers. The spec is amended (summary and compare locations). Step 3 is ticked in PLAN.md.
   - No inference ran, and no file under `results/step-3/<model>/` changed.
+  - **Codex review fixes (2026-12-04):**
+    - Claim (d) in `paper/notes.md` is corrected and split into three facts. Qwen had 9 full-run outputs that were not exactly "Yes" or "No" ('YES' ×5, 'NO' ×4, test_id); all 8,400 outputs were classed `ok`; the human checked 50 per judge.
+    - The summary reads the OCR pilot's engine, sample size and split from `ocr_pilot.json`.
+    - The committed-summary test checks the recorded prediction hashes, and that every paired difference equals A − B from the two `results.json` files (126 values, exact).
+    - `compare`'s example output path is fixed.
 - **Next:**
   1. Codex review; the human reads the table by eye (H3), runs `uv run pytest` and merges.
   2. Step 4 spec, including the new threshold rule and the DistilBERT novelty finding.

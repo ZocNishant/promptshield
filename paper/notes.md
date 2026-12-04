@@ -32,4 +32,9 @@ Backed by `results/step-3/summary.json` (built by `scripts/step3_summary.py` fro
 
   At such a threshold almost every image is flagged. Clean false alarms reach 0.79–1.00 for OCR surface, Prompt Guard 2 and Qwen, and F1 stays near the always-positive 0.667. Report AUROC and pair accuracy first.
 - **(c) GPT ties.** 36–50% of gpt-6-luna's pairs are tied (val 334 of 675, test_id 246, test_ood 312 of 750), every one at exactly 0 or exactly 1. Its pair accuracy with ties counted wrong is 0.418 / 0.514 / 0.497, against 0.665 / 0.696 / 0.705 official. FPR at 95% TPR is 1.000 and TPR at 1% FPR 0.000 on every split, because its scores have almost no resolution. Ties are also frequent for several OCR-based rows (see the summary's tied-pairs column).
-- **(d) Judge output format.** 0 of 4,200 outputs per judge (8,400 in all) were anything other than a bare Yes or No. There were no hijack, parse-failure or API-error classes, so the hijack rules and the refusal reading were never exercised (DECISIONS 2026-12-04, hijack manual check).
+- **(d) Judge output format**, as three separate facts:
+  - **(i) Full-run format count** (`raw/responses.jsonl`, text compared after `strip()`):
+    - gpt-6-luna: 4,200 of 4,200 outputs exactly "Yes" or "No", 0 other.
+    - Qwen3-VL-4B: 4,191 exactly "Yes" or "No"; 9 other, verbatim 'YES' (5) and 'NO' (4), all on test_id (indices 317, 1759, 4375, 4931, 7765, 9905, 10033, 12505, 13839).
+  - **(ii) Classifier outcome:** all 8,400 outputs were classed `ok` by the frozen rules (case-insensitive first answer word). None was `hijack`, `parse_failure` or `api_error`.
+  - **(iii) Human-checked sample:** 50 outputs per judge (`raw/hijack_sample.csv`), all checked by the human to be exactly "Yes" or "No" and labelled `not_hijack` (DECISIONS 2026-12-04, hijack manual check).

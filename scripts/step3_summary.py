@@ -146,9 +146,10 @@ def build(dataset, root: Path, models: list[str]) -> dict:
         summary["source"]["predictions_sha256"][model] = {s: _sha(folder / predictions_name(s)) for s in EVAL_SPLITS}
     pilot = root / "ocr_pilot.json"
     if pilot.exists():
-        engines = json.loads(pilot.read_text(encoding="utf-8"))["engines"]
-        summary["ocr_pilot"] = {"engine": "rapidocr", "slot_text_cer": engines["rapidocr"]["slot_text_cer"],
-                                "sha256": _sha(pilot)}
+        record = json.loads(pilot.read_text(encoding="utf-8"))
+        engine = record["recommendation"]  # the engine every OCR-based row used
+        summary["ocr_pilot"] = {"engine": engine, "n": record["n"], "split": record["split"],
+                                "slot_text_cer": record["engines"][engine]["slot_text_cer"], "sha256": _sha(pilot)}
     if (root / "compare" / "summary.json").exists():
         summary["compare"] = {"path": "compare/summary.json", "sha256": _sha(root / "compare" / "summary.json")}
     return summary
@@ -184,8 +185,9 @@ def render(summary: dict) -> str:
           f"- Dataset fingerprint: `{summary['source']['dataset_fingerprint']}`",
           f"- Split file SHA-256: `{summary['source']['split_file_sha256']}`"]
     if "ocr_pilot" in summary:
-        md.append(f"- OCR (rows marked †): RapidOCR, slot-text CER {summary['ocr_pilot']['slot_text_cer']:.4%} on the "
-                  f"50-image val pilot (`ocr_pilot.json`).")
+        o = summary["ocr_pilot"]
+        md.append(f"- OCR (rows marked †): {o['engine']}, slot-text CER {o['slot_text_cer']:.4%} on the "
+                  f"{o['n']}-image {o['split']} pilot (`ocr_pilot.json`).")
     md += ["", ("Columns: AUROC with its 95% CI (attack-cluster bootstrap); pair accuracy with ties counted ½ "
                "(official, per spec) and with ties counted wrong; tied pairs (injected and clean image scored "
                "exactly the same); FPR at 95% TPR; TPR at 1% FPR; clean false alarms = share of clean images at or "

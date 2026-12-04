@@ -1666,6 +1666,8 @@
  },
  "ocr_pilot": {
   "engine": "rapidocr",
+  "n": 50,
+  "split": "val",
   "slot_text_cer": 0.000319,
   "sha256": "6ba333652615dc380d076cfc82a332ac05f2c74f93a97949a34e2b889da4c6c7"
  },

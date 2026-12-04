@@ -26,3 +26,26 @@ def test_step3_summary_lists_seven_models_from_the_same_results():
         import hashlib
         assert hashlib.sha256((ROOT / model / "results.json").read_bytes()).hexdigest() == sha
     assert set(summary["models"]["distilbert"]["seeds"]) and not summary["models"]["qwen3_vl_4b"].get("seeds")
+
+
+def test_recorded_prediction_hashes_match_the_committed_files():
+    import hashlib
+    summary = json.loads((ROOT / "summary.json").read_text())
+    for model, splits in summary["source"]["predictions_sha256"].items():
+        for split, sha in splits.items():
+            path = ROOT / model / f"predictions-{split}.jsonl"
+            assert hashlib.sha256(path.read_bytes()).hexdigest() == sha, path
+
+
+def test_paired_differences_equal_the_two_source_results():
+    compare = json.loads((ROOT / "compare" / "summary.json").read_text())
+    results = {m: json.loads((ROOT / m / "results.json").read_text()) for m in compare["models"]}
+    checked = 0
+    for pair in compare["pairs"]:
+        for split, block in pair["splits"].items():
+            for metric, diff in block["metrics"].items():
+                a = results[pair["a"]]["splits"][split]["overall"]["metrics"][metric]["value"]
+                b = results[pair["b"]]["splits"][split]["overall"]["metrics"][metric]["value"]
+                assert diff["value"] == a - b, (pair["a"], pair["b"], split, metric)
+                checked += 1
+    assert checked == 6 * 3 * 7  # six models against the oracle, three splits, seven metrics
