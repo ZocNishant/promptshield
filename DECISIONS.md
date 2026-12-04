@@ -702,7 +702,7 @@ Format:
 - **Workload:** about 2,025 benign + 200 attack drafts to curate, about 4–5 h of the human's time.
 
 ## 2026-12-04 — Step 4: native 1280×800 feature-map grid replaces PLAN.md's "tiling" (human)
-- **Decision:** the network sees the whole page at native 1280×800, never resized or tiled. The patch head is a 1×1 conv on the stride-32 map (a 40×25 grid of 32 px cells). This is the human's decision, conditional on the 4a feasibility spike (ResNet-50, ViT-S/16, MambaVision-T, KAN head; forward + backward at batch 2, bf16, frozen BN). Any backbone failure reopens this decision before Step 4 code. An L4 fallback keeps the effective batch identical with gradient accumulation.
+- **Decision:** the network sees the whole page at native 1280×800, never resized or tiled. The patch head is a 1×1 conv on the stride-32 map (a 40×25 grid of 32 px cells). This is the human's decision, conditional on the 4a feasibility spike (ResNet-50, ViT-S/16, MambaVision-T, KAN head; repeated complete AdamW updates of the full effective batch at 1280×800, accumulated if needed, bf16, frozen BN; amended after the Codex review of PR #32). Any backbone failure reopens this decision before Step 4 code. An L4 fallback keeps the effective batch identical with gradient accumulation.
 - **Why:** target text is 12–22 px; a 224 input shrinks it to about 2 px. Tiles would cut 376–680 px phrases apart and hide the decoys from the image head.
 
 ## 2026-12-04 — Step 4: model, loss, normalisation, recipe, augmentation and compute (human, grilling Q8–Q14)
@@ -730,3 +730,29 @@ Format:
   - the OOD guard's reference corpus and percentile method pinned, first-five-word matches rejected, per-phrase approvals bound to text hashes, every draw (shadows included) checked against the allowed pools;
   - decoy replay verified against recorded label fields and re-rendered bytes, not slot geometry;
   - the novelty explanation qualified as likely, and T11 checks the twin-difference spatial invariant (24 px margin).
+
+## 2026-12-04 — PR #32 Codex re-check fixes: lock chain, failure precedence, threshold publisher, stream identity, approvals
+- **Lock chain (P1):**
+  - Lock 1 adds the executable entry points, the `uv.lock` hash and the post-cut update count U. Training verifies every actual input against Lock 1: configs as loaded, data as verified, the audit and plan read, the weights, the trees, `uv.lock` and the entry point.
+  - Lock 2 references the exact committed Lock 1 hash and records all six outcomes, with manifest, checkpoint, val and threshold hashes for valid runs only. Its confirmatory flag is derived from the outcomes.
+  - Test inference, and `compare` and the summary when they make a confirmatory claim, verify the whole chain.
+  - Lock 2 may be replaced (`lock2-r<k>.json`) only before the first test image.
+- **Failures (P2):**
+  - Classification has a fixed precedence: a verified infrastructure cause wins over a `promptshield` traceback; OOM at the locked micro-batch is train-side.
+  - A completed run whose copy fails is preserved and its copy retried, not re-run.
+  - The retry cap counts across Lock 1 versions.
+  - Zero matched valid seeds makes the contrast unavailable.
+  - The epoch-2 window ends at min(the plan's epoch-2 boundary, the run's end), and needs e₂ ≥ 200.
+- **Threshold (P2):** a val-only, no-clobber publisher (before Lock 2) and a verifier that compares the complete recomputed record. Predict-none with a null threshold is allowed for the headline and seeds.
+- **Bootstrap (P2):** described as an approximate centred bootstrap. A nonzero difference with zero bootstrap spread makes the confirmatory decision unavailable.
+- **Incremental value (P2):**
+  - A reference-implementation test replaces the zero-gain duplicate-column assertion. Codex showed that with L2, duplicate columns can change the pooled AUROC (0.69 vs 0.67).
+  - Unavailable draws (≤ 1%) are excluded from the CI and counted; a degenerate original split is reported unavailable.
+  - Logits are read only from lock-bound predictions files.
+- **Stream identity (P2):** the no-aux plan holds full permutations, including the last epoch, plus `executed_updates`. Visited ids are dataset-qualified and hashed from the loaded samples.
+- **Approvals (P2):** every retained phrase needs an `approved` row with matching class and family. Routes are reconstructed from the recorded review population and seed.
+- **Budget (P2):** both projections use U, recomputed after a cut and before Lock 1. The DECISIONS spike description is aligned. T7 adds an uneven micro-batch fixture.
+- **P3:** contrast is a fixed pointwise transform centred at 0.5. The 24 px distance is Chebyshev, and T11 includes contrast.
+
+## 2026-12-04 — Step 4 spec frozen
+- Step 4 spec frozen after the review + re-check round; further gaps are fixed in the implementing PRs, each with its own review.

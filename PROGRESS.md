@@ -368,7 +368,19 @@ Format:
     - an explicit threshold mode;
     - verifiable curation and OOD guard;
     - P3 wording and T11.
+  - **Codex re-check fixes (2026-12-04):** P1, all P2s and the P3 fixed minimally:
+    - the full lock chain (Lock 2 bound to the committed Lock 1, actual inputs verified, replacement only before the first test image);
+    - failure precedence and copy-failure handling;
+    - a separate threshold publisher and verifier;
+    - zero-spread bootstrap → no confirmatory decision;
+    - an incremental-value reference test and logit binding;
+    - dataset-qualified stream ids and the no-aux executed prefix;
+    - approval decisions and reconstructed routes;
+    - U-based projections;
+    - a pointwise contrast transform.
+
+    DECISIONS records the spec as frozen.
 - **Next:**
-  1. Codex re-check; the human reads the diff and merges.
+  1. The human reads the diff and merges.
   2. 4a: feasibility spike, with N and R_gpu recorded from the human's Colab page.
 - **Blockers:** none.
