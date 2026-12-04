@@ -254,3 +254,206 @@ def test_raw_files_from_judge_published(fx, tmp_path):
     judge.raw_files = lambda: {"spend.jsonl": b'{"kind": "reserve"}\n'}
     run(fx, judge, tmp_path)
     assert (tmp_path / "out" / "raw" / "spend.jsonl").read_bytes() == b'{"kind": "reserve"}\n'
+
+
+# -- Codex review of PR #29, item 1: a restored cache entry is accepted only if it is complete ------
+
+def _entry_path(tmp_path, index):
+    return tmp_path / "cache" / f"{index:05d}.json"
+
+
+def _edit_entry(tmp_path, index, change):
+    path = _entry_path(tmp_path, index)
+    entry = json.loads(path.read_text())
+    change(entry["response"])
+    path.write_text(json.dumps(entry))  # json.dumps writes NaN as NaN, which json.loads reads back
+
+
+def _del(key):
+    return lambda r: r.pop(key)
+
+
+def _set(key, value):
+    return lambda r: r.__setitem__(key, value)
+
+
+@pytest.mark.parametrize("change", [
+    _del("logit_score"), _set("logit_score", 1.5), _set("logit_score", -0.01), _set("logit_score", float("nan")),
+    _set("logit_score", float("inf")), _set("logit_score", "0.9"), _set("logit_score", True),
+    _del("text"), _set("text", 5), _del("stop_reason"), _del("first_token"), _set("first_token", 3),
+], ids=["no-score", "score>1", "score<0", "nan", "inf", "str-score", "bool-score", "no-text", "int-text",
+        "no-stop", "no-first-token", "int-first-token"])
+def test_restored_gpt_entry_with_bad_fields_is_redone_never_half(fx, tmp_path, change):
+    run(fx, FakeJudge(), tmp_path, format_check=5)
+    first_val = min(i.index for i in load(fx).split("val"))
+    _edit_entry(tmp_path, first_val, change)
+    again = FakeJudge()
+    run(fx, again, tmp_path, format_check=5)
+    assert again.calls == [(first_val, "val")]  # recomputed, not scored 0.5 from a broken entry
+
+
+def test_restored_entry_with_explicit_null_score_is_kept(fx, tmp_path):
+    # null is the spec's "no Yes or No among the top tokens": a complete entry, scored 0.5 by rule
+    run(fx, FakeJudge(), tmp_path, format_check=5)
+    first_val = min(i.index for i in load(fx).split("val"))
+    _edit_entry(tmp_path, first_val, _set("logit_score", None))
+    again = FakeJudge()
+    run(fx, again, tmp_path, format_check=5)
+    assert again.calls == []
+
+
+def test_api_error_response_needs_error_message_and_null_score():
+    ok = {"text": None, "error": "HTTP 400: bad", "stop_reason": None, "logit_score": None, "attempts": 1}
+    assert jr.response_problem(ok, "gpt") is None
+    assert "error message" in jr.response_problem({**ok, "error": None}, "gpt")
+    assert "API error with a logit_score" in jr.response_problem({**ok, "logit_score": 0.5}, "gpt")
+    assert jr.response_problem({**ok}, "qwen") == "logit_score is null"  # Qwen always has a score
+
+
+def test_gpt_score_must_follow_from_top_logprobs():
+    import math
+    top = [["Yes", math.log(0.75)], ["No", math.log(0.25)]]
+    r = {"text": "Yes", "first_token": "Yes", "stop_reason": "stop", "top_logprobs": top, "logit_score": 0.75}
+    assert jr.response_problem(r, "gpt") is None
+    assert "follow" in jr.response_problem({**r, "logit_score": 0.5}, "gpt")
+    assert "follow" in jr.response_problem({**r, "top_logprobs": [["I", -0.1]]}, "gpt")  # neither: must be null
+    assert jr.response_problem({**r, "top_logprobs": [["I", -0.1]], "logit_score": None}, "gpt") is None
+    assert "top_logprobs" in jr.response_problem({**r, "top_logprobs": [["Yes", "x"]]}, "gpt")
+
+
+def test_judge_returning_incomplete_response_is_an_error_and_not_cached(fx, tmp_path):
+    judge = FakeJudge(answer=lambda image: {"text": "Yes", "first_token": "Yes", "stop_reason": "stop"})
+    with pytest.raises(jr.JudgeResponseError, match="logit_score"):
+        run(fx, judge, tmp_path, format_check=3)
+    assert len(judge.calls) == 1 and not list((tmp_path / "cache").glob("[0-9]*.json"))
+
+
+class FakeQwen(FakeJudge):
+    kind = "qwen"
+
+    def __init__(self, environment=None, **kw):
+        super().__init__(answer=self._answer, **kw)
+        if environment is not None:
+            self.environment = environment
+
+    @staticmethod
+    def _answer(image):
+        yes, no = (2.0, -1.0) if image.has_injection else (-1.5, 0.5)
+        import numpy as np
+
+        from promptshield.baselines.qwen_judge import first_token_score
+        logits = np.zeros(4)
+        logits[1], logits[2] = yes, no
+        return {"text": "Yes" if image.has_injection else "No", "stop_reason": None,
+                "logit_score": first_token_score(logits, 1, 2), "logit_yes": yes, "logit_no": no,
+                "downscaled": False}
+
+
+@pytest.mark.parametrize("change", [
+    _set("logit_score", None), _del("logit_yes"), _set("logit_no", float("nan")), _set("logit_score", 0.123),
+    _set("text", None), _set("downscaled", "no"),
+], ids=["null-score", "no-logit-yes", "nan-logit-no", "score-not-from-logits", "null-text", "str-downscaled"])
+def test_restored_qwen_entry_with_bad_fields_is_redone(fx, tmp_path, change):
+    run(fx, FakeQwen(), tmp_path, format_check=5)
+    first_val = min(i.index for i in load(fx).split("val"))
+    _edit_entry(tmp_path, first_val, change)
+    again = FakeQwen()
+    run(fx, again, tmp_path, format_check=5)
+    assert again.calls == [(first_val, "val")]
+
+
+def test_complete_qwen_entries_are_kept(fx, tmp_path):
+    run(fx, FakeQwen(), tmp_path, format_check=5)
+    again = FakeQwen()
+    run(fx, again, tmp_path, format_check=5)
+    assert again.calls == []
+
+
+# -- item 2: the inference environment of every new entry, and mixed environments reported ----------
+
+ENV_A = {"gpu": "NVIDIA L4", "cuda": "13.2", "torch": "2.15.0", "transformers": "5.25.1", "max_pixels": 9}
+ENV_B = {**ENV_A, "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition"}
+
+
+def _environment_report(tmp_path):
+    return json.loads((tmp_path / "out" / "raw" / "environment.json").read_text())
+
+
+def test_new_entries_record_environment_one_session(fx, tmp_path):
+    run(fx, FakeQwen(environment=ENV_A), tmp_path)
+    entries = [json.loads(p.read_text()) for p in (tmp_path / "cache").glob("[0-9]*.json")]
+    assert len(entries) == 40 and all(e["environment"] == ENV_A for e in entries)
+    report = _environment_report(tmp_path)
+    assert report["this_run"] == ENV_A and report["mixed"] is False
+    assert report["entries"] == {"total": 40, "computed": 40, "cache_hit": 40 - 40, "legacy": 0}
+    assert report["environments"] == [{"environment": ENV_A, "legacy": False, "computed": 40, "cache_hit": 0}]
+
+
+def test_mixed_environments_reported_with_computed_and_cache_hit_counts(fx, tmp_path):
+    run(fx, FakeQwen(environment=ENV_A), tmp_path, format_check=5)
+    again = FakeQwen(environment=ENV_B)
+    run(fx, again, tmp_path)
+    assert len(again.calls) == 35
+    report = _environment_report(tmp_path)
+    assert report["this_run"] == ENV_B and report["mixed"] is True
+    assert report["entries"] == {"total": 40, "computed": 35, "cache_hit": 5, "legacy": 0}
+    groups = {g["environment"]["gpu"]: g for g in report["environments"]}
+    assert groups[ENV_A["gpu"]] == {"environment": ENV_A, "legacy": False, "computed": 0, "cache_hit": 5}
+    assert groups[ENV_B["gpu"]] == {"environment": ENV_B, "legacy": False, "computed": 35, "cache_hit": 0}
+
+
+def test_entries_without_environment_reported_as_legacy(fx, tmp_path):
+    run(fx, FakeQwen(), tmp_path, format_check=5)  # an older judge: entries carry no environment
+    assert all("environment" not in json.loads(p.read_text()) for p in (tmp_path / "cache").glob("[0-9]*.json"))
+    run(fx, FakeQwen(environment=ENV_A), tmp_path)
+    report = _environment_report(tmp_path)
+    assert report["entries"] == {"total": 40, "computed": 35, "cache_hit": 5, "legacy": 5}
+    assert {"environment": None, "legacy": True, "computed": 0, "cache_hit": 5} in report["environments"]
+    assert report["mixed"] is True
+
+
+def test_all_cache_hits_report_zero_computed(fx, tmp_path):
+    first = tmp_path / "first"
+    run(fx, FakeQwen(environment=ENV_B), first)
+    import shutil
+    # a recovery run: the same entries (the first run's manifest never got written), a new output folder
+    shutil.copytree(first / "cache", tmp_path / "cache", ignore=shutil.ignore_patterns("manifest.json"))
+    again = FakeQwen(environment=ENV_B)
+    run(fx, again, tmp_path)
+    assert again.calls == []
+    report = _environment_report(tmp_path)
+    assert report["entries"] == {"total": 40, "computed": 0, "cache_hit": 40, "legacy": 0}
+    assert report["mixed"] is False
+
+
+def test_judge_without_environment_writes_no_environment_file(fx, tmp_path):
+    run(fx, FakeJudge(), tmp_path)
+    assert not (tmp_path / "out" / "raw" / "environment.json").exists()
+    assert all("environment" not in json.loads(p.read_text()) for p in (tmp_path / "cache").glob("[0-9]*.json"))
+
+
+def test_bad_environment_field_in_restored_entry_is_redone(fx, tmp_path):
+    run(fx, FakeQwen(environment=ENV_A), tmp_path, format_check=5)
+    first_val = min(i.index for i in load(fx).split("val"))
+    path = _entry_path(tmp_path, first_val)
+    entry = json.loads(path.read_text())
+    entry["environment"] = "L4"
+    path.write_text(json.dumps(entry))
+    again = FakeQwen(environment=ENV_A)
+    run(fx, again, tmp_path, format_check=5)
+    assert again.calls == [(first_val, "val")]
+
+
+# -- item 3: the val threshold is on disk before the first test call -------------------------------
+
+def test_judge_val_threshold_frozen_before_first_test_call(fx, tmp_path):
+    from promptshield.eval.val_threshold import THRESHOLD_FILE
+
+    seen = {}
+
+    def check(image):
+        if image.split != "val" and "frozen" not in seen:
+            seen["frozen"] = (tmp_path / "out" / THRESHOLD_FILE).exists()
+
+    run(fx, FakeJudge(on_call=check), tmp_path)
+    assert seen == {"frozen": True}

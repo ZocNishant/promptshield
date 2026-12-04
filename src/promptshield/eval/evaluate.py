@@ -12,7 +12,6 @@ Exit codes: 0 written; 1 internal failure; 2 bad inputs (nothing written); 130 C
 
 import datetime as dt
 import json
-import math
 import sys
 from pathlib import Path
 
@@ -22,34 +21,20 @@ from . import cli
 from .bootstrap import bootstrap_ci, counts
 from .breakdowns import bootstrap_seed, breakdowns
 from .dataset import EVAL_SPLITS, SPLIT_FILE, EvalDataset, load_eval_dataset
-from .metrics import best_f1_threshold
-from .predictions import REPO, Predictions, PredictionsError, harness_git_state, predictions_name, read_predictions
+from .predictions import (
+    REPO,
+    Predictions,
+    PredictionsError,
+    check_frozen_threshold,
+    harness_git_state,
+    predictions_name,
+    read_predictions,
+)
 from .publish import exclusive_lock, publish_no_clobber
 from .report import render_results
+from .val_threshold import THRESHOLD_FILE, mean_over_seeds, thresholds
 
 RESULT_NAMES = ("results.md", "results.json")
-
-
-def _mean(values: list[float]) -> float:
-    """Plain words: the mean of finite floats; it never overflows.
-
-    ``math.fsum`` sums without accumulated error; if the exact sum is too large for a float (two scores of 1e308),
-    the values are first scaled down by a power of two (exact), averaged, and scaled back up.
-    """
-    n = len(values)
-    try:
-        return math.fsum(values) / n
-    except OverflowError:
-        k = n.bit_length()
-        return math.ldexp(math.fsum(math.ldexp(v, -k) for v in values) / n, k)
-
-
-def _mean_over_seeds(scores: dict[int | None, dict[int, float]]) -> dict[int, float]:
-    """Plain words: one score per image; for a seeded model, the mean of its seeds' scores."""
-    if set(scores) == {None}:
-        return scores[None]
-    seeds = sorted(scores)
-    return {index: _mean([scores[s][index] for s in seeds]) for index in scores[seeds[0]]}
 
 
 def _labels(images) -> np.ndarray:
@@ -75,11 +60,6 @@ def _split_results(dataset: EvalDataset, scores: dict[str, dict[int, float]], th
     return out
 
 
-def _threshold(dataset: EvalDataset, val_scores: dict[int, float]) -> float:
-    images = dataset.split("val")
-    return best_f1_threshold(np.array([val_scores[i.index] for i in images]), _labels(images))
-
-
 def compute_results(dataset: EvalDataset, predictions: dict[str, Predictions], n: int) -> dict:
     """Plain words: every number in results.json, computed from the three predictions files.
 
@@ -90,14 +70,13 @@ def compute_results(dataset: EvalDataset, predictions: dict[str, Predictions], n
     seed_sets = {split: set(p.scores) for split, p in predictions.items()}
     if len({frozenset(s) for s in seed_sets.values()}) != 1:
         raise PredictionsError(f"the three splits have different seeds: {seed_sets}")
-    headline = {split: _mean_over_seeds(p.scores) for split, p in predictions.items()}
-    threshold = _threshold(dataset, headline["val"])
+    headline = {split: mean_over_seeds(p.scores) for split, p in predictions.items()}
+    frozen = thresholds(dataset, predictions["val"].scores)  # the same function freeze_preflight uses
+    threshold = frozen["val_threshold"]
     seeds = {}
-    if seed_sets["val"] != {None}:
-        for seed in sorted(seed_sets["val"]):
-            per = {split: p.scores[seed] for split, p in predictions.items()}
-            t = _threshold(dataset, per["val"])
-            seeds[str(seed)] = {"val_threshold": t, "splits": _split_results(dataset, per, t, n, full=False)}
+    for seed, t in frozen["seeds"].items():
+        per = {split: p.scores[int(seed)] for split, p in predictions.items()}
+        seeds[seed] = {"val_threshold": t, "splits": _split_results(dataset, per, t, n, full=False)}
     return {"val_threshold": threshold, "resamples": n,
             "splits": _split_results(dataset, headline, threshold, n, full=True), "seeds": seeds}
 
@@ -143,6 +122,9 @@ def main(argv: list[str] | None = None) -> int:
             cli.check_out_folder(args.out, RESULT_NAMES)  # re-checked now that we hold the lock
             dataset = load_eval_dataset(args.dataset, split_file=args.split_file, repo=args.repo)
             predictions = load_predictions(dataset, args.predictions)
+            if not check_frozen_threshold(args.predictions, dataset, predictions["val"]):
+                print(f"note: {args.predictions / THRESHOLD_FILE} is missing, so the val threshold was not frozen "
+                      f"before test inference; it is computed now from val predictions only", file=sys.stderr)
             results = build_results(dataset, predictions, args.resamples)
             md = render_results(results).encode("utf-8")
             payload = (json.dumps(results, indent=1, sort_keys=True) + "\n").encode("utf-8")

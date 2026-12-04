@@ -7,7 +7,10 @@ Apple MPS are not supported. The image is sent at native resolution unless it is
 processor's pixel limit, and such images are counted.
 
     python -m promptshield.baselines.qwen_judge --dataset data/generated/v1 \
-        --cache /content/drive/MyDrive/promptshield/judges/qwen3_vl_4b --out results/step-3/qwen3_vl_4b
+        --cache /content/qwen_cache --out results/step-3/qwen3_vl_4b
+
+On Colab the cache must be on local disk, not Drive: Drive refuses the hard links that no-clobber
+publishing needs. The notebook copies it to and from Drive with ``scripts/cache_sync.py``.
 """
 
 import hashlib
@@ -134,7 +137,7 @@ class QwenJudge:
                 "downscaled": is_downscaled(picture.width, picture.height, self.max_pixels)}
 
     def raw_files(self) -> dict[str, bytes]:
-        return {"environment.json": (json.dumps(self.environment, indent=1, sort_keys=True) + "\n").encode()}
+        return {}  # raw/environment.json is written by run_judge from every entry's environment
 
 
 def make_judge(revision: str, prompt: str, rules_sha256: str, device: str):
@@ -153,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
         p = cli.parser("python -m promptshield.baselines.qwen_judge", "Qwen3-VL-4B first-token judge.")
         p.add_argument("--dataset", type=Path, required=True)
         p.add_argument("--cache", type=Path, default=Path("data/judges") / MODEL_ID,
-                       help="per-image response cache; on Colab, a folder on the mounted Drive")
+                       help="per-image response cache; on Colab, local disk (not Drive)")
         p.add_argument("--out", type=Path, required=True)
         p.add_argument("--device", choices=("cuda",), default="cuda")
         p.add_argument("--format-check", type=_format_check_arg, default=None)

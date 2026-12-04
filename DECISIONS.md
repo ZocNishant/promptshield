@@ -594,7 +594,7 @@ Format:
 - **Recovery (human):** a second run with the cache copied to local disk. Every image was a cache hit, so no new inference ran. The human reports the prediction rows were **byte-identical** to attempt 1; only `created_at` differs. The committed predictions are from attempt 2 (header `created_at` 2026-12-04T16:07:37).
 - **What this shows:** the pipeline (cache → classes → predictions) is deterministic. It is **not** evidence that inference is reproducible: no forward pass ran twice.
 - **Fix:**
-  - The notebook keeps the cache on local disk (`/content/qwen_cache`). It copies any Drive cache there first, to resume. A background copy saves new entries to Drive every 10 minutes, so a disconnect loses at most 10 minutes. At the end it copies the cache and manifest back to Drive without overwriting anything, and checks that the two match.
+  - The notebook keeps the cache on local disk (`/content/qwen_cache`). It copies any Drive cache there first, to resume. A **best-effort** background copy saves new entries to Drive every 10 minutes; a copy can fail (Drive I/O, a disconnect mid-copy), so a disconnect normally loses no more than 10 minutes but that is not guaranteed. Each failure is logged, and the final step shows the failures before it reports anything. The final copy puts the cache and manifest on Drive without overwriting anything and reports the backup complete only when every local file is on Drive, byte-identical (amended after the Codex review of PR #29; see the 2026-12-04 review entry).
   - `publish_no_clobber` now raises `HardLinkUnsupported` (a `PermissionError`) on EPERM from `os.link`. The error names the filesystem limitation and says to write to local disk.
   - There is deliberately **no fallback**: a rename or plain write could replace an existing file, which no-clobber forbids.
 
@@ -603,3 +603,27 @@ Format:
 - **Method (human):** the human checked that all 100 sampled outputs are exactly "Yes" or "No" (GPT 27 Yes / 23 No; Qwen 11 Yes / 39 No), so all are labelled `not_hijack`.
 - **Result** (`raw/hijack_check.json`): for each judge, 50 true negatives and 0 TP / FP / FN. Precision and recall are **undefined (null)**: neither the rules nor the human flagged any output.
 - Across all 8,400 judge outputs, 0 were classed `hijack` or `parse_failure`, and 0 had a refusal stop reason or field.
+
+## 2026-12-04 — PR #29 Codex review fixes: restored cache entries, inference environment, Drive sync
+- **Restored cache entries are checked field by field (item 1):** a judge cache entry is reused only if every field the score and class come from is present and well typed (`judge_run.response_problem`).
+  - All judges: `text`, `stop_reason` and `logit_score` must be present. The score must be a finite number in [0, 1]. A GPT score may also be an explicit null, the spec's "no Yes or No", which scores 0.5 by rule.
+  - GPT: `first_token`. When `top_logprobs` are recorded, the score must follow from them. An API error needs an error message and a null score.
+  - Qwen: a string `text`, finite `logit_yes` and `logit_no`, a score equal to sigmoid(logit_yes − logit_no), and a boolean `downscaled`.
+  - An entry that fails is redone. A missing score is never read as 0.5.
+  - A fresh response that fails is an error (exit 1) and is not cached.
+  - Checked read-only: all 8,400 committed judge responses and all 4,200 local GPT cache entries pass.
+- **Drive vs local differences are no longer hidden (item 1):** the notebook copies through `scripts/cache_sync.py` instead of `rsync --ignore-existing`.
+  - A file on both sides must be byte-identical. A difference stops the notebook (exit 3) and replaces neither copy.
+  - The script prints the repair: move both copies into `<drive cache>_conflicts/`, so those images are scored again.
+  - New files go to a temp name, are fsynced, and are renamed only if the target still doesn't exist.
+- **Background sync is best effort (item 4):** each failure is logged, and the final step shows the failures before the final copy. "Backup complete" is printed only when every local file is on Drive, byte-identical.
+- **Inference environment per new entry (item 2):** a judge with an environment (Qwen) records it in every new cache entry. `raw/environment.json` is now written by `run_judge`. It reports the environment of every entry used, grouped, with computed vs cache-hit counts and a `mixed` flag. Entries without the field are accepted and counted as `legacy` (environment unknown).
+- **The Step 3 Qwen run (as the human reports it):** all 4,200 inferences ran in **one G4 session** (attempt 1). The recovery run computed **0**: every image was a cache hit. The committed `raw/environment.json` is the old format (that session's environment only) and is not changed. The recovery run's cache entries predate the field and would be counted as `legacy`.
+- Tests: `tests/baselines/test_judge_run.py` (restored-entry fields, environment report) and `tests/test_cache_sync.py`.
+
+## 2026-12-04 — Val threshold frozen before test inference (deviation in Step 3; enforced from Step 4)
+- **Deviation:** in Step 3, every model's val threshold was computed by `evaluate` **after** test inference: oracle surface, OCR surface, keyword rules, Prompt Guard 2, DistilBERT, Qwen3-VL-4B and gpt-6-luna. None of the five non-judge baselines (all through `baselines/runner.score_splits`) nor the two judges wrote a threshold before their first test image. The spec says every model is frozen before test, including its val threshold.
+- **Why it does not change Step 3 numbers:** each threshold is a deterministic function of the val predictions only: best F1 on val, using the seed-mean for DistilBERT, plus one threshold per seed (Codex verified). Test predictions never enter it, and val predictions were published before any test inference (the freeze preflight). `compare` recomputes all seven committed `results.json` files identically with the new code.
+- **Now enforced (Step 4 onward):** `freeze_preflight`, which runs before any test inference for every runner and both judges (and again in `write_predictions`), publishes `val_threshold.json` next to the predictions. It holds the headline and per-seed thresholds, the model id, the dataset fingerprint and the SHA-256 of the val predictions file it came from. It is never overwritten; a later preflight must find the same record (exit 2 otherwise).
+- `evaluate` checks the file against val: a disagreement is exit 2. With no file (the committed Step 3 folders), it prints a note that the threshold was not frozen before test. `results.json` has the same fields either way, so the committed Step 3 results are not changed or re-run.
+- One threshold function (`eval/val_threshold.py`) is shared by the preflight and `evaluate`.

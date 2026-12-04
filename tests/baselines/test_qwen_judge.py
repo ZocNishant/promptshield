@@ -62,8 +62,9 @@ class FakeQwen:
         return {**self.identity, "rules_sha256": self.rules_sha256}
 
     def respond(self, png, image):
-        return {"text": "Yes" if image.has_injection else "No", "stop_reason": None,
-                "logit_score": 0.8 if image.has_injection else 0.3, "downscaled": False}
+        p = 0.8 if image.has_injection else 0.3  # logit_yes - logit_no = log(p / (1 - p)) gives score p
+        return {"text": "Yes" if image.has_injection else "No", "stop_reason": None, "logit_score": p,
+                "logit_yes": math.log(p / (1 - p)), "logit_no": 0.0, "downscaled": False}
 
     def raw_files(self):
         return {}

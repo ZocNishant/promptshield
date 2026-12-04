@@ -201,6 +201,7 @@ Raw responses are cached per image under `data/judges/<model>/NNNNN.json` with t
 
 - Every model is **frozen** (weights, rules, val threshold, prompt, hijack rules) before test_id or test_ood is scored.
 - **Freeze preflight** (amended 2026-12-02): val is always scored first, and its predictions header records the model's frozen configuration (`extra.frozen`: hashes of weights, rules, prompt, hijack rules and fixed hyperparameters). **Before any test inference starts** (no model forward pass on a test image, no OCR-based scoring of a test block, no judge call or ledger reservation for a test image), the run checks that `predictions-val.jsonl` exists in the output folder and that its `extra.frozen` equals the current run's. Otherwise it refuses (exit 2), and no test work has been done. **Judges run val first:** a judge run scores every val image, publishes `predictions-val.jsonl` with the frozen configuration, passes the preflight, and only then makes its first test call. If val predictions already exist, they must match the current configuration (exit 2 otherwise) and val is not scored again. The prediction writer repeats the check as a second guard.
+- **Val threshold frozen to disk** (amended 2026-12-04, Codex review of PR #29): the freeze preflight also publishes `val_threshold.json` (best F1 on val, plus one per seed, with the SHA-256 of the val predictions it came from) before any test inference; it is never overwritten and a later preflight must match it. `evaluate` refuses a file that disagrees with val (exit 2). The Step 3 runs predate this: their thresholds were computed by `evaluate` after test inference, from val predictions only (DECISIONS 2026-12-04).
 - A re-run after test numbers have been seen needs a DECISIONS entry saying what changed and why, and both results are kept.
 
 ### Output layout (committed)
@@ -210,7 +211,8 @@ results/step-3/
   <model>/            # oracle_surface, ocr_surface, keyword_rules, distilbert, prompt_guard_2, qwen3_vl_4b, gpt_6_luna_judge
     predictions-val.jsonl, predictions-test_id.jsonl, predictions-test_ood.jsonl
     results.json, results.md
-    raw/              # judges only: raw responses and output classes
+    val_threshold.json  # from Step 4 on (amended 2026-12-04); absent in the Step 3 folders
+    raw/              # judges only: raw responses and output classes (Qwen: environment.json, per-entry environments)
   summary.json, summary.md
 ```
 

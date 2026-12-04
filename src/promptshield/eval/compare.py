@@ -21,10 +21,11 @@ from . import cli
 from .bootstrap import paired_difference
 from .breakdowns import bootstrap_seed
 from .dataset import EVAL_SPLITS, SPLIT_FILE, load_eval_dataset
-from .evaluate import _mean_over_seeds, compute_results, load_predictions
+from .evaluate import compute_results, load_predictions
 from .predictions import REPO, predictions_name, read_header
 from .publish import exclusive_lock, publish_no_clobber
 from .report import render_summary
+from .val_threshold import mean_over_seeds
 
 SUMMARY_NAMES = ("summary.md", "summary.json")
 COMPARED_KEYS = ("val_threshold", "resamples", "splits", "seeds")
@@ -120,7 +121,7 @@ def build_summary(args) -> dict:
         models[model] = {"val_threshold": recomputed["val_threshold"],
                          "splits": {s: {k: recomputed["splits"][s][k] for k in ("overall", "overall_benign_check")}
                                     for s in EVAL_SPLITS}}
-        headline[model] = {s: _mean_over_seeds(p.scores) for s, p in predictions.items()}
+        headline[model] = {s: mean_over_seeds(p.scores) for s, p in predictions.items()}
 
     pairs = [(m, args.reference) for m in args.models if m != args.reference]
     pairs += [p for p in args.pair if p not in pairs]
