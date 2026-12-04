@@ -1,7 +1,7 @@
 """Compare models: ``python -m promptshield.eval.compare``.
 
     uv run python -m promptshield.eval.compare --dataset data/generated/v1 \\
-        --models oracle_surface,ocr_surface --reference oracle_surface --out results/step-3/
+        --models oracle_surface,ocr_surface --reference oracle_surface --out results/step-3/compare/
 
 Recomputes every model's metrics and CIs from its predictions files (one harness version, one
 run), refuses unless each model's committed ``results.json`` holds exactly the same numbers, and

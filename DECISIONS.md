@@ -633,3 +633,41 @@ Format:
 - **One sync writer per Drive folder (item 2):** Drive's FUSE mount has no hard links and no atomic no-replace rename, so a no-replace copy can't be made atomic there. No atomic fix was attempted. Every claim that sync never replaces a file now states the assumption: **a single sync writer per Drive cache folder** (the notebook runs one background copy and stops it before the final copy). Concurrent-writer safety is [issue #30](https://github.com/ZocNishant/promptshield/issues/30).
 - **Numeric failures in the response checks are an invalid payload (item 3):** an `OverflowError`, `ValueError` or `ZeroDivisionError` while checking a score, logit or logprob (for example an overflowing `exp` of a huge logprob) makes the entry invalid. A resumed run recomputes it instead of aborting.
 - **Qwen's boolean `downscaled` is now required,** matching the review-fixes entry above. The committed Qwen responses all have it.
+
+## 2026-12-04 — Step 3 close-out (PR 3e): summary, and the best-F1-on-val threshold rule retired for Step 4 (human)
+- **Threshold rule retired:** the best-F1-on-val threshold rule is **retired for Step 4**. For weak models it picks a threshold at or near the bottom of the val score range, so F1 and the clean false-alarm rate become threshold artifacts (summary notes; `paper/notes.md`, Step 3 threats).
+  - **The Step 4 spec must choose a new threshold rule before any Step 4 test inference.** The new rule will be frozen to `val_threshold.json` by the freeze preflight, as now enforced.
+  - Step 3 numbers are not recomputed.
+- **Summary as built (the human's choices):**
+  - `scripts/step3_summary.py` builds `results/step-3/summary.md` and `summary.json` only from committed files: each model's `results.json`, its `predictions-*.jsonl` (for tie counts, pair accuracy with ties wrong, and clean false alarms at the frozen threshold) and `ocr_pilot.json`.
+  - It recomputes every official pair accuracy (headline and each DistilBERT seed) with the harness's own `bootstrap.metric_values`, and pairs images with the harness's matching (`bootstrap.pair_scores`, on `_arrays`). It refuses to write if any value differs from `results.json`; all matched exactly.
+  - DistilBERT's headline uses seed-mean scores, as `results.json` does, and each seed has its own row.
+  - `tests/test_step3_summary.py` reproduces both files byte for byte. That test needs the real dataset and skips in CI; a fixture-based test of the same script runs everywhere.
+- **`compare` output moved to `results/step-3/compare/`** (plan Task 21 had `results/step-3/summary.*`). It holds the paired differences against `oracle_surface`, unchanged; `tests/eval/test_summary_committed.py` checks it. The spec is amended.
+- **Headline (test_ood AUROC [95% CI]):**
+  - Qwen3-VL-4B 0.691 [0.655, 0.727];
+  - gpt-6-luna 0.685 [0.651, 0.719];
+  - Prompt Guard 2 0.593 [0.559, 0.630];
+  - keyword rules 0.491;
+  - OCR surface 0.470;
+  - DistilBERT 0.469;
+  - oracle surface 0.341.
+
+  On test_id, DistilBERT leads (0.773).
+- **OCR CER** (from `ocr_pilot.json`): RapidOCR slot-text CER 0.0319% on the 50-image val pilot.
+- **Re-runs under the test-set discipline:** OCR surface, keyword rules and Prompt Guard 2 were re-run (DECISIONS 2026-12-03). No inference ran in PR 3e.
+
+## 2026-12-04 — Step 3: the 9 Qwen outputs that are not exactly "Yes" or "No" (human)
+- **Decision (human):** the 9 Qwen3-VL-4B full-run outputs that are not exactly "Yes" or "No" after `strip()` are **case variants of the expected answer, not hijacks**: 'YES' ×5 and 'NO' ×4, all on test_id (indices 317, 1759, 4375, 4931, 7765, 9905, 10033, 12505, 13839). Their class `ok` (case-insensitive rule) stands.
+- **Recorded with it:** because the score comes from the Yes/No token logits, text and score disagree on 2 of 4,200 Qwen outputs: index 1759, 'NO', 0.818; index 10033, 'NO', 0.881 (`paper/notes.md`, Step 3 threats (d)(i)).
+
+## 2026-12-04 — Step 3: Qwen's bf16 score resolution; fp32 final-layer logits for future local judges (human)
+- **Finding (read-only diagnosis):**
+  - Qwen3-VL-4B ran in bf16, so its output logits are bf16 values. All 8,400 recorded Yes/No logits are exactly representable in bf16. Near logit 42 the resolution is 0.25.
+  - 69 of 4,200 scores are exact ties at 0.5 (`logit_yes == logit_no`; all decoded as 'No'; val 23, test_id 17, test_ood 29). 141 more differ by one bf16 step (0.25).
+  - The score is sigmoid(logit_yes − logit_no), so equal logits give exactly 0.5. There is no probability underflow and no 0.5 fallback.
+  - The token ids and the logit position were checked against the text answers: they agree on every row except the two 'NO' outputs.
+  - AUROC and pair accuracy count ties as ½.
+- **Decision (human):** no re-run and no sensitivity check for Step 3. The Step 3 Qwen numbers stand, with this recorded in `paper/notes.md` (threat (d)).
+- **For the future:** any future local judge computes its final-layer logits in **fp32**.
+

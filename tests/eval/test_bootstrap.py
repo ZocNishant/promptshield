@@ -167,3 +167,15 @@ def test_metric_values_match_metrics_module():
     assert v["pair_accuracy"] == metrics.pair_accuracy(np.array(pos), np.array(neg))
     t = metrics.thresholded(s, y, 0.4)
     assert (v["f1"], v["precision"], v["recall"]) == (t["f1"], t["precision"], t["recall"])
+
+
+def test_pair_scores_uses_the_official_twin_matching(fx):
+    from promptshield.eval.bootstrap import metric_values, pair_scores
+    from promptshield.eval.dataset import load_eval_dataset
+
+    images = load_eval_dataset(fx.root, split_file=fx.split_file, repo=fx.repo).split("val")
+    scores = {i.index: (0.9 if i.has_injection else 0.1) if i.pair_id % 2 else 0.5 for i in images}
+    pos, neg = pair_scores(scores, images)
+    assert len(pos) == len(neg) == len({i.pair_id for i in images})
+    official = metric_values(scores, images, 0.5)["pair_accuracy"]
+    assert official == float(np.mean((pos > neg) + 0.5 * (pos == neg)))

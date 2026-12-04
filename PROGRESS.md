@@ -315,3 +315,33 @@ Format:
   1. Refusal reading (no Yes/No and a refusal → `hijack` or `parse_failure`): moot for Step 3, with 0 refusals in 8,400 judge outputs. Must be decided before any future judge run.
   2. Codex review; the human runs `uv run pytest`, reads the diff and merges.
 - **Blockers:** none.
+
+## PR #31 — step-3e-summary — 2026-12-04
+- **Done:**
+  - `scripts/step3_summary.py` builds `results/step-3/summary.md` and `summary.json` from the seven committed `results.json` files, their predictions and `ocr_pilot.json`; no number is typed by hand.
+    - Columns per split: AUROC [95% CI], pair accuracy (ties ½, official) and pair accuracy (ties wrong), tied pairs, FPR@95%TPR, TPR@1%FPR, clean false alarms at the frozen val threshold, and F1 last, with the always-positive reference row and a footnote on the F1 trap.
+    - DistilBERT is shown as the seed mean, with a per-seed sub-table.
+    - Consistency check: every official pair accuracy is recomputed with the harness's own code and matched `results.json` exactly. The script refuses to write on any difference.
+    - Tie counts, including ties at exactly 0 and 1, are in `summary.json`.
+  - `compare` (paired differences vs `oracle_surface`) was run into `results/step-3/compare/`.
+  - Tests:
+    - `tests/test_step3_summary.py`: fixture tests, plus a byte-exact reproduction of the committed summary, which skips without the real dataset, as in CI.
+    - `tests/eval/test_summary_committed.py`: the plan's checks.
+    - `bootstrap.pair_scores`, with a test.
+  - `paper/notes.md`: Step 3 threats to validity:
+    - thresholds computed after test inference, from val only;
+    - threshold artifacts of best-F1-on-val;
+    - GPT ties at exactly 0 or 1;
+    - judge output format as three facts: full-run Yes/No counts, classifier outcome (all `ok`), the human-checked samples.
+  - DECISIONS: the best-F1-on-val rule is retired for Step 4; the Step 4 spec must choose a new rule before any Step 4 test inference. A close-out entry has the headline numbers. The spec is amended (summary and compare locations). Step 3 is ticked in PLAN.md.
+  - No inference ran, and no file under `results/step-3/<model>/` changed.
+  - **Codex review fixes (2026-12-04):**
+    - Claim (d) in `paper/notes.md` is corrected and split into three facts. Qwen had 9 full-run outputs that were not exactly "Yes" or "No" ('YES' ×5, 'NO' ×4, test_id); all 8,400 outputs were classed `ok`; the human checked 50 per judge.
+    - The summary reads the OCR pilot's engine, sample size and split from `ocr_pilot.json`.
+    - The committed-summary test checks the recorded prediction hashes, and that every paired difference equals A − B from the two `results.json` files (126 values, exact).
+    - `compare`'s example output path is fixed.
+- **Next:**
+  1. Codex review; the human reads the table by eye (H3), runs `uv run pytest` and merges.
+  2. Step 4 spec, including the new threshold rule and the DistilBERT novelty finding.
+- **Blockers:** none.
+

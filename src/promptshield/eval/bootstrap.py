@@ -90,6 +90,14 @@ def metric_values(scores: dict[int, float], images: list[EvalImage], threshold: 
     return _values(_arrays(scores, images), threshold)
 
 
+def pair_scores(scores: dict[int, float], images: list[EvalImage]) -> tuple[np.ndarray, np.ndarray]:
+    """Plain words: each pair's injected and clean score, matched exactly as the official pair
+    accuracy matches them (``_arrays``), in the order of the injected images in ``images``."""
+    a = _arrays(scores, images)
+    pos = np.flatnonzero(a.labels)
+    return a.scores[pos], a.scores[a.twin[pos]]
+
+
 def counts(images: list[EvalImage]) -> dict[str, int]:
     """Plain words: how many images, pairs and clusters a group has (shown next to every CI)."""
     return {"n_images": len(images), "n_pairs": len({i.pair_id for i in images}),
