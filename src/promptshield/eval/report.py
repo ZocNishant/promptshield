@@ -200,7 +200,8 @@ def render_step4_summary(s: dict) -> str:
     for name, m in s["models"].items():
         t = m["splits"]["test_ood"]
         ens = _with_ci(t["ensemble"]["metrics"]["auroc"]) if "ensemble" in t else "—"
-        lines.append(f"| {name} | {m['kind']} | {', '.join(map(str, m['seeds'])) or '—'} | "
+        label = f"{name} ({m['post_hoc_note']})" if m.get("post_hoc_note") else name
+        lines.append(f"| {label} | {m['kind']} | {', '.join(map(str, m['seeds'])) or '—'} | "
                      f"{_with_ci(t['per_seed_mean']['metrics']['auroc'])} | {ens} |")
     for fam_name, fam in s["families"].items():
         lines += ["", f"## Family {fam_name} ({fam['status']})", ""]

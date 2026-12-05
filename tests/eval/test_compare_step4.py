@@ -200,3 +200,26 @@ def test_beats_shown_only_on_test_ood_row():
              "splits": {"val": ok, "test_id": ok, "test_ood": ok}}]}}}
     rows = [line for line in render_step4_summary(s).splitlines() if line.startswith("| aux | noaux |")]
     assert [line.endswith("| aux |") for line in rows] == [False, False, True]
+
+
+def test_predictions_root_separate_from_results(fx, data, tmp_path):
+    """Codex review of PR #35, P2: the post-hoc Step 3 rows keep their predictions under Step 3; compare
+    reads predictions from --predictions-root and records/results from --results-root, and keeps the
+    post-hoc label."""
+    preds = tmp_path / "step-3"
+    write_folder(data, preds / "base", model_id="base", slots=None)
+    write_folder(data, preds / "other", model_id="other", slots=None,
+                 rule=lambda image, seed: logit_rule(image, (seed or 0) + 3))
+    rows = tmp_path / "rows"
+    from promptshield.eval.threshold_rule import publish_folder
+    for m in ("base", "other"):
+        (rows / m).mkdir(parents=True)
+        publish_folder(preds / m, data, record_path=rows / m / "val_threshold.json")
+        evaluate.write_step4_results(data, preds / m, rows / m, N, threshold_dir=rows / m, post_hoc=True)
+    out = tmp_path / "cmp"
+    assert compare.main(["--results-root", str(rows), "--predictions-root", str(preds), "--models", "base,other",
+                         "--pair", "base:other", "--out", str(out), "--threshold-rule", RULE, *common(fx)]) == 0
+    s = json.loads((out / "summary.json").read_text())
+    assert s["models"]["base"]["post_hoc_note"] == "threshold rule chosen post hoc for baselines"
+    assert s["pairs"][0]["splits"]["test_ood"]["status"] == "ok"
+    assert "post hoc" in (out / "summary.md").read_text()

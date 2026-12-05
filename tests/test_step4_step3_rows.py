@@ -84,3 +84,19 @@ def test_committed_rows_recompute():
                                                                  post_hoc=True)))
         assert {k: v for k, v in stored.items() if k not in PROVENANCE and k not in (
             "dataset_fingerprint", "split_file_sha256")} == recomputed, name
+
+
+@pytest.mark.skipif(not REAL.exists(), reason="needs the real v1 dataset")
+def test_compare_loads_committed_rows(tmp_path):
+    """Codex review of PR #35, P2: compare loads the committed post-hoc rows with predictions left under
+    results/step-3, and computes a paired contrast."""
+    from promptshield.eval import compare
+    out = tmp_path / "cmp"
+    code = compare.main(["--dataset", str(REAL), "--results-root", str(REPO / "results" / "step-4" / "step3-rows"),
+                         "--predictions-root", str(REPO / "results" / "step-3"), "--models",
+                         "oracle_surface,qwen3_vl_4b", "--pair", "qwen3_vl_4b:oracle_surface", "--out", str(out),
+                         "--threshold-rule", "val_clean_fpr<=0.05"])
+    assert code == 0
+    s = json.loads((out / "summary.json").read_text())
+    assert s["pairs"][0]["splits"]["test_ood"]["status"] == "ok"
+    assert all(m["post_hoc_note"] for m in s["models"].values())

@@ -185,13 +185,17 @@ def build_step4_summary(args, chain_check: ChainCheck | None) -> dict:
 
     dataset = load_eval_dataset(args.dataset, split_file=args.split_file, repo=args.repo)
     root = Path(args.results_root)
+    pred_root = Path(getattr(args, "predictions_root", None) or root)
     n = args.resamples or 2000
     models, summary_models = {}, {}
     for name in args.models:
-        folder = root / name
-        if not folder.is_dir():
-            raise cli.InputError(f"{folder}: no such model folder")
-        model = load_model(folder, dataset)
+        folder, pred_folder = root / name, pred_root / name
+        for f in {folder, pred_folder}:
+            if not f.is_dir():
+                raise cli.InputError(f"{f}: no such model folder")
+        # predictions may live elsewhere (the post-hoc Step 3 rows keep theirs under results/step-3);
+        # records and results.json always come from --results-root
+        model = load_model(pred_folder, dataset, threshold_dir=None if pred_folder == folder else folder)
         stored = json.loads((folder / "results.json").read_text(encoding="utf-8")) if (
             folder / "results.json").is_file() else {}
         recomputed = compute_step4_results(dataset, model, n, oracle=None,
@@ -199,6 +203,7 @@ def build_step4_summary(args, chain_check: ChainCheck | None) -> dict:
         _stored_step4(root, name, recomputed)
         models[name] = model
         summary_models[name] = {"kind": model.kind, "seeds": list(model.seeds),
+                                "post_hoc_note": recomputed["post_hoc_note"],
                                 "splits": {s: {k: v for k, v in recomputed["splits"][s].items()
                                                if k in ("per_seed_mean", "ensemble")} for s in EVAL_SPLITS}}
     known = set(args.models)
@@ -304,6 +309,8 @@ def main(argv: list[str] | None = None) -> int:
                             "comparisons)")
         p.add_argument("--split-file", type=Path, default=Path(SPLIT_FILE))
         p.add_argument("--repo", type=Path, default=REPO)
+        p.add_argument("--predictions-root", type=Path, default=None,
+                       help="Step 4 mode: where each model's predictions live (default: --results-root)")
         p.add_argument("--threshold-rule", help="Step 4 mode: val_clean_fpr<=0.05 (default: legacy best F1)")
         p.add_argument("--family", type=_family_arg, action="append", default=[],
                        help="Step 4 mode: a Holm family NAME=a:b[,c:d...] (repeatable)")
@@ -311,8 +318,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.threshold_rule is not None:
             _step4(args)
             return
-        if args.family:
-            raise cli.InputError("--family needs --threshold-rule val_clean_fpr<=0.05")
+        if args.family or args.predictions_root is not None:
+            raise cli.InputError("--family and --predictions-root need --threshold-rule val_clean_fpr<=0.05")
         args.reference = args.reference or "oracle_surface"
         args.resamples = args.resamples or 2000
         if args.reference not in args.models:
