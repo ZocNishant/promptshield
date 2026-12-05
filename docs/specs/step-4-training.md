@@ -333,7 +333,7 @@ L = (1/I)·Σᵢ ℓᵢᵐᵍ + λ·(1/I)·Σᵢ ℓᵢᵖᵃᵗ + μ·(1/P)·Σ
 
 - **Optimizer:** AdamW.
   - Learning rate 1e-4 for the backbone, 1e-3 for the heads.
-  - Weight decay 0.05, except none on every bias (head biases included), every norm layer's weights (BN γ/β, LayerNorm), and the parameters a model lists in timm's `no_weight_decay()` (DeiT: `pos_embed`, `cls_token`). *(Amended 2026-12-04 in PR 4a, human; applies to 4e.)*
+  - Weight decay 0.05, except none on every bias (head biases included), every norm layer's weights (BN γ/β, LayerNorm), the parameters a model lists in timm's `no_weight_decay()` (DeiT: `pos_embed`, `cls_token`), and parameters a model marks `_no_weight_decay = True` (MambaVision's Mamba `A_log` and `D`). *(Amended 2026-12-04 in PR 4a, human; applies to 4e and Step 5.)*
   - Linear warmup over 500 updates, then cosine decay to 0 at the run's last update.
   - Gradient clipping at a global norm of 1.0, once per update.
   - bf16 autocast, with the heads in fp32.

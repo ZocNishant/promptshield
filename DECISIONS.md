@@ -790,3 +790,8 @@ Format:
 
   Everything else decays at 0.05 (`no_decay_names` / `param_groups` in `src/promptshield/models/heads.py`).
   - **Open for the human (Step 5):** MambaVision's Mamba mixers flag `A_log` and `D` with `_no_weight_decay = True` (the Mamba convention). The rule above doesn't cover these flags, so they currently decay. Its `no_weight_decay_keywords()` (`rpb`) matches no parameter.
+
+## 2026-12-04 — Weight decay: MambaVision's own no-decay marking is honoured (human; for 4e and Step 5)
+- **Decision:** parameters a model marks `_no_weight_decay = True` get no weight decay. In MambaVision-T these are each Mamba mixer's `A_log` and `D` (the Mamba convention). This adds to the 2026-12-04 weight-decay correction (biases, norm weights, timm's `no_weight_decay()` names); the spec's training recipe is amended.
+- **Why:** it is the model's own declaration, treated like DeiT's `no_weight_decay()` list.
+- **When:** implemented in 4e's `param_groups`. There is no code change in 4a: weight decay doesn't change the spike's memory or timing (same parameters, same AdamW state), so the spike runs as is.

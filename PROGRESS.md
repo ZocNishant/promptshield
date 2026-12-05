@@ -398,7 +398,7 @@ Format:
     - Weight decay is off for every bias, every norm weight (BN, LayerNorm) and timm's `no_weight_decay()` names (DeiT `pos_embed`, `cls_token`). The spec's recipe is amended (applies to 4e).
     - DECISIONS entry for both.
 - **Next:**
-  1. The human decides whether MambaVision's own `_no_weight_decay` flags (`A_log`, `D`) are honoured (Step 5; doesn't affect the spike).
+  1. 4e: `param_groups` also skips parameters marked `_no_weight_decay` (MambaVision `A_log`, `D`; DECISIONS 2026-12-04). Not needed for the spike.
   2. The human builds `promptshield-4a.bundle`, puts it and `v1.zip` in `MyDrive/promptshield/`, and runs the notebook with N, R_gpu and the Colab text.
   3. Commit `results/step-4/spike/`; DECISIONS "Step 4a: spike result"; any reopen goes to the human before 4b.
   4. Codex review; the human runs `uv run pytest`, reads the diff and merges.
