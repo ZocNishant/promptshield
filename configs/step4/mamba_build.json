@@ -9,9 +9,23 @@
   "archs": ["sm_120", "sm_80", "sm_90", "sm_89"],
   "drive_wheel_dir": "wheels",
   "wheels": {
-    "sm_120": null,
+    "sm_120": {
+      "file": "mamba_ssm-2.3.2.post1-cp311-cp311-linux_x86_64.whl",
+      "sha256": "ab76c3862f3d8c56d8fe96cc3a046ddd2e1fea29a79fe82eb7d0df383a33d5ee",
+      "torch": "2.15.0+cu132",
+      "cuda": "13.2",
+      "python": "3.11",
+      "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition"
+    },
     "sm_80": null,
     "sm_90": null,
-    "sm_89": null
+    "sm_89": {
+      "file": "mamba_ssm-2.3.2.post1-cp311-cp311-linux_x86_64.whl",
+      "sha256": "4a7fe45d14e58d6e1bc0ccc191fe7e981750d3ba6c338e72895749a5407dd1de",
+      "torch": "2.15.0+cu132",
+      "cuda": "13.2",
+      "python": "3.11",
+      "gpu": "NVIDIA L4"
+    }
   }
 }

@@ -890,3 +890,36 @@ Format:
 - **Budget from actual units:** spike units = Σ over sessions of hours × that session's rate. Planned Step 4 = spike units + 6 × ResNet-50's run at its measured GPU's rate. The Step 5 projection sums each configuration at its own rate. For training runs, `environment.json` records the units used (VM hours × rate), and the cap applies to the sum.
 - **Smaller GPUs:** the micro-batch fallback (8, 4, 2, 1 pairs) with accumulation keeps the effective update identical, at 8 pairs, normalised by the whole update, and clipped once. The accumulation test now also covers 1 pair. If not even 1 pair fits, that is an infrastructure failure, and the run is redone on a larger GPU.
 - **Spec amended:** 4a, Compute (supported GPUs, micro-batch, budget), Reproducibility tier 2, Supported platforms, and test 22.
+
+## 2026-12-05 — Step 4a: re-run result (human's Colab runs; results in `results/step-4/spike-rerun/`)
+- **Where the results come from:** `results/step-4/spike-rerun/` is from **one L4 session**: the `mambavision_t` part, the reference-scan timing, `mamba_install.log`, and the merged `spike.json`, `budget.json` and `spike.md`. The human verified it.
+  - The four other parts are byte-identical copies of the first G4 run's parts. The merged report keeps them in that G4 session (12.35/h).
+  - The L4 session's Colab text reads: "Available: 280.19 compute units. Usage rate: approximately 2.73 per hour." Its VM time was 0.240 h, or 0.66 units.
+- **mamba-ssm on the L4 (sm_89):**
+  - The build from the patched sdist took `BUILD_SECONDS 176`, and every one of the 32 `KERNEL_CHECK` comparisons passed.
+  - The wheel was saved to `wheels/sm_89/` with SHA-256 `4a7fe45d…`, built for torch 2.15.0+cu132, CUDA 13.2 and Python 3.11.
+- **mamba-ssm on a G4 (sm_120):** a later G4 session built and saved the sm_120 wheel (`BUILD_SECONDS 55`, `KERNEL_CHECK ok`, SHA-256 `ab76c386…`, as the human reported). That session's results copy did not reach the repo.
+  - Both wheel entries are now in `configs/step4/mamba_build.json`.
+  - For sm_120, the torch, CUDA and Python fields come from the locked environment, which is the same in every session, not from that session's log. The `.json` beside the wheel on Drive is the record. If any field were wrong, the Drive install would refuse the wheel rather than use it.
+  - sm_80 and sm_90 have no wheel yet; the first session on an A100 or H100 builds one.
+- **Kernel check semantics (confirmed):** each comparison is `torch.allclose(a, b, rtol, atol)`, element-wise |a − b| ≤ atol + rtol·|b|, where b is the reference scan. It also requires the same shape and all-finite kernel output.
+  - The logged `max_abs_diff` is the largest absolute difference, without the scale of b. So "stage3 float32 dA: max_abs_diff 0.344 (rtol 0.001, atol 0.005) ok" is correct: dA is summed over batch and tokens.
+  - On the check's own inputs, the reference |dA| reaches about 111,000 in stage 3 (median 55) and 5,400 in stage 4 (computed on the Mac). The allowed difference at the largest element is about 111.
+  - The same holds for stage3 float32 `ddelta_bias` (0.00177 against atol 0.001), which passed through its rtol term.
+- **Decisions from the merged budget (U = 9,564; N = 283.25):**
+  - Every reopen flag is false: `reopen_input`, `reopen_no_resume`, `reopen_step5_scope` and `epoch_cut_needed`. No configuration failed, and no epoch cut is needed (12 epochs).
+  - **Step 4 planned = 42.0 units** of the 94 allowed (2/3 of the cap of 141). That is the spike's 2.50 units actually spent (G4 0.149 h at 12.35, plus L4 0.240 h at 2.73), plus 6 ResNet-50 runs at 6.58 units each on the G4.
+  - **Step 5's 15-run projection = 90.6 units** of its 142.25, so it fits. The 12-run figure is 70.9.
+- **MambaVision-T on the L4:**
+  - It fits 8 pairs per micro-batch, so there is no accumulation, with 12.0 GiB peak allocated.
+  - It takes **0.771 s per update**, the end-to-end mean (the GPU-only mean is 0.749 s).
+  - Training takes **2.05 h per run** (2.09 h with inference), which is **5.7 units per run** at 2.73/h.
+  - Each configuration is costed on the GPU it was measured on. If MambaVision runs on a G4 instead, it costs that GPU's rate and speed.
+- **Open, not decided:** a MambaVision run on an L4 trains for 2.05 h, just over the 2 h no-resume line. That line is defined for Step 4 runs (ResNet-50, 0.52 h on the G4), so no flag fires. Whether Step 5 MambaVision runs need resume, or a faster GPU, is for Step 5's plan.
+- **Reference scan, a data point only:**
+  - On the L4 it takes **9.30 s per update**, with 8 pairs, 6 mixers and one scan call each. That is about **12× slower** than the kernel's 0.749 s GPU mean, so about **25 h per run** (9,564 updates).
+  - **Not viable: MambaVision-T requires the mamba-ssm kernel.**
+- **Today's sessions outside this report.** Their units count against Step 4's spend; these are approximate, because their exact page readings weren't recorded.
+  - **An A100 session of about 10 min.** Its rate is not recorded. The page balance fell from 283.25 (first G4 session) to 280.19 (L4 session), 3.06 units. The first G4 session's uptime explains 1.84 of that. The remaining **~1.2 units** fit a 10-minute A100 session, if it ran between the two.
+  - **The G4 build session.** Its length is not recorded. With setup, a 55 s build and the check, it was probably about 10 min, so **~2 units** at 12.35/h.
+  - With these, Step 4's spend so far is about **5.7 units actually spent** (2.50 in the report, plus ~1.2, plus ~2). Planned Step 4 is about 45 of 94 allowed. The human can correct the two estimates from the Colab page.

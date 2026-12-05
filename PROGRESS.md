@@ -413,10 +413,12 @@ Format:
     - The patch builds one arch per wheel (80, 89, 90 or 120). Wheels are keyed by arch on Drive and in `mamba_build.json`, and the kernel check runs every session on that GPU.
     - Report schema `step4a-spike/2`: sessions with their own GPU and rate, `--prior-report`, and parts from different GPUs merge. The budget is costed per config at its own rate, with spike units actually spent; `spike.md` has GPU columns.
     - Spec, paper threats line, and tests updated. Local run: `uv run pytest` → 1260 passed, 2 skipped; `uv run ruff check` clean.
+  - **MambaVision re-run (2026-12-05, L4; DECISIONS "Step 4a: re-run result"):**
+    - Results committed in `results/step-4/spike-rerun/`. The kernel check passed on sm_89, and later on sm_120 in a G4 session. Both wheels are recorded in `configs/step4/mamba_build.json`.
+    - MambaVision-T: 0.771 s per update on the L4, 2.05 h and 5.7 units per run.
+    - All reopen flags are false. Step 4 planned 42.0 of 94 units; Step 5's 15-run projection is 90.6 of 142.25.
+    - The reference scan takes 9.3 s per update (about 12× slower), so it is not viable and the kernel is required.
 - **Next:**
-  1. **The human runs `notebooks/step4a_mamba_rerun_colab.ipynb`** on any supported GPU, with a new bundle of this branch. Then: commit `results/step-4/spike-rerun/`; record the `WHEEL_CONFIG_ENTRY` under that arch in `configs/step4/mamba_build.json` if a wheel was saved; add a DECISIONS entry with the re-run's result.
-  2. 4e: `param_groups` also skips parameters marked `_no_weight_decay` (MambaVision `A_log`, `D`; DECISIONS 2026-12-04). Not needed for the spike.
-  3. Codex review; the human runs `uv run pytest`, reads the diff and merges.
-- **Blockers:**
-  - The MambaVision re-run above (`reopen_input` stays until it's measured).
-  - Step 5's projection is n/a until MambaVision is measured.
+  1. 4e: `param_groups` also skips parameters marked `_no_weight_decay` (MambaVision `A_log`, `D`; DECISIONS 2026-12-04). Not needed for the spike.
+  2. Codex review; the human runs `uv run pytest`, reads the diff and merges.
+- **Blockers:** none for 4a. Open for Step 5's plan: a MambaVision run on an L4 trains for 2.05 h, just over the 2 h no-resume line, which applies to Step 4 runs only.

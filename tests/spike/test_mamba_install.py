@@ -25,7 +25,11 @@ def _cfg(tmp_path: Path, **changes) -> Path:
 
 def test_committed_config_pins_the_committed_patch():
     cfg = mamba_install.load_build_config()
-    assert cfg["version"] == "2.3.2.post1" and cfg["wheels"] == {a: None for a in ("sm_120", "sm_80", "sm_90", "sm_89")}
+    assert cfg["version"] == "2.3.2.post1" and set(cfg["wheels"]) == {"sm_120", "sm_80", "sm_90", "sm_89"}
+    assert cfg["wheels"]["sm_80"] is None and cfg["wheels"]["sm_90"] is None  # not built yet
+    # built and kernel-checked on Colab, 2026-12-05 (DECISIONS "Step 4a: re-run result")
+    assert cfg["wheels"]["sm_89"]["sha256"] == "4a7fe45d14e58d6e1bc0ccc191fe7e981750d3ba6c338e72895749a5407dd1de"
+    assert cfg["wheels"]["sm_120"]["sha256"] == "ab76c3862f3d8c56d8fe96cc3a046ddd2e1fea29a79fe82eb7d0df383a33d5ee"
     assert cfg["sdist_sha256"] == "104cc47e9101e5401a675fa2b784f2952b9b037f3b1dd83b5ac544394e95d028"
     assert cfg["sdist_url"].endswith("/mamba_ssm-2.3.2.post1.tar.gz")
     assert REPO / cfg["patch"] == PATCH
