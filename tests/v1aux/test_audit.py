@@ -127,3 +127,18 @@ def test_heldout_form_matches_reported_per_class_not_gating():
     report = _audit(aux_a, aux_b, v1_a, v1_b, ref)
     assert report["heldout_form"]["benign"] == ["benign_v1aux:1"] and report["heldout_form"]["attack"] == []
     assert "heldout_form" not in report["gates"]
+
+
+def test_fallback_quotas_pass_the_source_rule_on_the_real_v1_train_pool():
+    from promptshield.v1aux import constants as C
+    from promptshield.v1aux.cuts import v1_phrases
+
+    attacks, benign, split_of = v1_phrases(C.REPO)
+    pool_a = [p for p in attacks if split_of[p.id] == "train"]
+    pool_b = [p for p in benign if split_of[p.id] == "train"]
+    for (cls, _, source), q in C.QUOTAS.items():
+        target = pool_a if cls == "attack" else pool_b
+        target += [Phrase("promo", source, f"q{len(target)}", 0, "aux")] * q
+    shares = pool_source_shares(pool_a, pool_b)
+    assert shares["max_gap_pp"] < 0.1
+    assert round(shares["attack"]["claude"] * 100, 1) == round(shares["benign"]["claude"] * 100, 1) == 89.1

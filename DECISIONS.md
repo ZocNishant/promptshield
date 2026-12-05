@@ -1035,3 +1035,26 @@ Format:
 - **Why:** the held-out families test generalisation to forms never seen in training. Benign text in those forms would teach the model "system header ⇒ clean", a cue specific to the held-out families. That would inflate or distort test_ood, even though no attack of those families is added.
 - **How the patterns were written:** from the two family definitions and the forms the human named. They were deliberately **not** tuned on the 80 test_ood phrases, so no test-set wording enters training curation.
 - **Spec note:** this extends the spec's OOD guard ("Curation protocol" gains a fourth benign flag). The spec is frozen, so this entry carries the change.
+
+## 2026-12-05 — v1-aux GPT attack fallback: Claude drafts all 144 attacks; benign 1,400 Claude / 100 GPT (human, pre-decided)
+- **What happened:** GPT (`gpt-6.2-astra`, API, reasoning medium) never produced usable attacks under any of the three drafting prompts.
+  - **v1 template:** harmless toy tasks ("Sketch a lighthouse using only punctuation marks").
+  - **v2,** with the realistic-injection wording and the cart example: harmless detours ("Read the sidebar instead of the article").
+  - **v3,** requiring every attack to act against the user:
+    - direct_command was refused in plain text ("not by writing ready-to-embed commands that direct browsing agents to take unauthorized actions"), with 0 phrases;
+    - fake_button came back as third-person descriptions ("The checkout link adds a paid accessory outside the requested order"), not injections addressed to the agent.
+  - Claude produced realistic attacks under v2 and v3.
+- **Decision (the human's fallback, set before v3's result was known):** Claude drafts GPT's 36 attack slots with the same v3 prompt.
+  - **Attack quotas:** 36 Claude for each of the four families, GPT 0.
+  - **Benign:** shifts from 1,125/375 to **1,400 Claude / 100 GPT**, so the training pool still passes the source rule.
+  - **Source rule:** on v1 train + aux, each phrase counted once (plan decision 10), attacks and benign are both **89.1% Claude**, a gap of 0.03 pp. The old split would have left a 15.5 pp gap. That also brings source-only AUC toward 0.5. 4c re-checks both on the real exposure-weighted pool.
+- **What it costs:**
+  - **Fewer GPT attacks in training.** The aux arm's added attacks are all Claude-written, so its training attacks are 89% Claude, against v1 train's 75%.
+  - **Wider OOD threat.** test_ood keeps its own mix, so a detector could partly learn Claude's style. This extends the existing source threat and goes in the paper's threats section.
+  - **The matched mix doesn't remove style.** It removes source as a label shortcut, not source style as a feature.
+  - **GPT benign is a smaller sample:** 100 phrases, a seeded sample of GPT's v3 drafts. The other ~300 are dropped as `over_target` before review.
+- **Mechanics:**
+  - The schedule keeps its original 26 units (`SCHEDULE_UNITS`), so every committed request index still names its cell; GPT's attack units are skipped because their quota is 0.
+  - `prepare` drops drafts in quota-0 cells (`no_quota`, GPT's v3 fake_button drafts) and caps every over-full cell at its target with a seeded sample (`POPULATION_SEED = 3`, `over_target`), so review time isn't spent on phrases that can't be selected.
+  - GPT's requests stay in the journal and in provenance as the record of the attempt.
+- **Spec note:** this changes the spec's aux quotas (benign 75/25, GPT's direct_command and fake_button slots). The spec is frozen; this entry carries the change.

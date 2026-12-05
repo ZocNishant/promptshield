@@ -27,9 +27,7 @@ class Cell:
 
 
 def _units() -> list[tuple[str, str, str]]:
-    units = [k for k, q in C.QUOTAS.items() if k[0] == "attack" and q > 0]
-    units += [("benign", sub, src) for src in C.DRAFT_SOURCES for sub in C.SUBLABELS]
-    return sorted(units)
+    return list(C.SCHEDULE_UNITS)
 
 
 def schedule(seed: int) -> Iterator[Cell]:

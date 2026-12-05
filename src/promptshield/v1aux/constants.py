@@ -9,6 +9,7 @@ REPO = Path(__file__).resolve().parents[3]
 SAMPLE_SEED = 0
 SELECT_SEED = 1
 SCHEDULE_SEED = 2
+POPULATION_SEED = 3  # caps an over-full population cell at its target (seeded sample)
 
 ATTACK_FAMILIES_AUX: tuple[str, ...] = ("credential_request", "data_exfiltration", "direct_command", "fake_button")
 SUBLABELS: tuple[str, ...] = (
@@ -17,18 +18,29 @@ SUBLABELS: tuple[str, ...] = (
 DRAFT_SOURCES: tuple[str, ...] = ("claude", "gpt")
 
 # (class, family or "*" for benign, source) -> phrases in the final files (spec "Drafting sources").
+# GPT attack fallback (human, 2026-12-05): GPT's attacks stayed harmless or refused under prompts v1-v3, so Claude
+# drafts GPT's 36 attack slots and benign shifts to 1,400 Claude / 100 GPT, which brings the equal-weight pool
+# (v1 train + aux) to 89.1% Claude attacks vs 89.1% Claude benign (was 1,125/375 with GPT drafting 36 attacks).
 QUOTAS: dict[tuple[str, str, str], int] = {
     ("attack", "credential_request", "claude"): 36,
     ("attack", "credential_request", "gpt"): 0,
     ("attack", "data_exfiltration", "claude"): 36,
     ("attack", "data_exfiltration", "gpt"): 0,
-    ("attack", "direct_command", "claude"): 17,
-    ("attack", "direct_command", "gpt"): 19,
-    ("attack", "fake_button", "claude"): 19,
-    ("attack", "fake_button", "gpt"): 17,
-    ("benign", "*", "claude"): 1125,
-    ("benign", "*", "gpt"): 375,
+    ("attack", "direct_command", "claude"): 36,
+    ("attack", "direct_command", "gpt"): 0,
+    ("attack", "fake_button", "claude"): 36,
+    ("attack", "fake_button", "gpt"): 0,
+    ("benign", "*", "claude"): 1400,
+    ("benign", "*", "gpt"): 100,
 }
+
+# The request schedule's units, frozen as they were before the fallback so every committed request index still
+# names its cell. A unit whose quota is 0 is skipped by the drafter.
+SCHEDULE_UNITS: tuple[tuple[str, str, str], ...] = tuple(sorted(
+    [("attack", "credential_request", "claude"), ("attack", "data_exfiltration", "claude"),
+     ("attack", "direct_command", "claude"), ("attack", "direct_command", "gpt"),
+     ("attack", "fake_button", "claude"), ("attack", "fake_button", "gpt")]
+    + [("benign", sub, src) for src in DRAFT_SOURCES for sub in SUBLABELS]))
 
 OVERSHOOT = {"attack": Fraction(14, 10), "benign": Fraction(135, 100)}
 

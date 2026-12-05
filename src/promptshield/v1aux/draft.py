@@ -222,9 +222,11 @@ def population_counts(records: list[dict], v1: list[Phrase], ood_ref: list[Phras
 
 def run_drafting(provider: Provider, *, journal: Path, ledger: SpendLedger, cap: float, n: int,
                  v1: list[Phrase], ood_ref: list[Phrase], targets: dict | None = None, pilot: int | None = None,
-                 refusal_stop: int = 3, prices: dict | None = None, log: Callable = print) -> dict:
+                 refusal_stop: int = 3, prices: dict | None = None, classes: tuple[str, ...] = ("attack", "benign"),
+                 log: Callable = print) -> dict:
     targets = C.POPULATION_TARGETS if targets is None else targets
-    mine = {k: t for k, t in targets.items() if k[2] == provider.source}
+    reported = {k: t for k, t in targets.items() if k[2] == provider.source}
+    mine = {k: t for k, t in reported.items() if k[0] in classes}  # the cells this run may fill
     producible = {c.quota_key for c in itertools.islice(schedule(C.SCHEDULE_SEED), 1000)}
     if unreachable := sorted(set(mine) - producible):
         raise cli.InputError(f"targets no schedule cell can fill (drafting would never stop): {unreachable}")
@@ -280,9 +282,9 @@ def run_drafting(provider: Provider, *, journal: Path, ledger: SpendLedger, cap:
 
     usable, excluded = usable_records(records, n)
     raw, cut = population_counts(usable, v1, ood_ref)
-    return {"sent": sent, "excluded_records": excluded, "raw": {k: raw[k] for k in mine},
-            "post_cut": {k: cut[k] for k in mine},
-            "targets": mine, "spent_usd": ledger.spent()}
+    return {"sent": sent, "excluded_records": excluded, "raw": {k: raw[k] for k in reported},
+            "post_cut": {k: cut[k] for k in reported},
+            "targets": reported, "spent_usd": ledger.spent()}
 
 
 def _price(text: str) -> float:
@@ -300,6 +302,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--prices-out", type=_price, help="USD per million output tokens")
     p.add_argument("--prices-checked-on", help="YYYY-MM-DD the prices were read from the provider's page")
     p.add_argument("--pilot", type=int, help="send this many requests, then stop and print a projection")
+    p.add_argument("--classes", default="attack,benign", choices=("attack", "benign", "attack,benign"),
+                   help="draft only these classes' cells (default both)")
     p.add_argument("--repo", type=Path, default=C.REPO)
     outcome: dict = {}
 
@@ -331,7 +335,8 @@ def main(argv: list[str] | None = None) -> int:
                 summary = run_drafting(provider, journal=journal, ledger=ledger, cap=cfg["cap_usd"],
                                        n=cfg_all["n_per_request"], v1=attacks + benign,
                                        ood_ref=ood_reference(args.repo), pilot=args.pilot,
-                                       refusal_stop=cfg_all["refusal_stop"], prices=prices)
+                                       refusal_stop=cfg_all["refusal_stop"], prices=prices,
+                                       classes=tuple(args.classes.split(",")))
             except DraftingStop as exc:
                 print(f"stopped: {exc}", file=sys.stderr)
                 outcome["code"] = 1

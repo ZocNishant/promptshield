@@ -9,6 +9,7 @@ Refuses (exit 2) if any cell is below its population target or the file already 
 
 import hashlib
 import json
+import random
 import sys
 from collections import Counter
 from pathlib import Path
@@ -31,6 +32,32 @@ def shortfalls(kept_counts: Counter, targets: dict) -> dict:
     return {"/".join(k): (kept_counts[k], t) for k, t in targets.items() if kept_counts[k] < t}
 
 
+def fit_population(kept: list, targets: dict, seed: int) -> tuple[list, dict[str, list[tuple[str, str]]]]:
+    """Drop drafts whose cell has no target, and cap each over-full cell at its target with a seeded sample.
+
+    A cell can hold more than its target because a request returns 40 phrases at once, and because of the GPT
+    attack fallback (human, 2026-12-05): GPT's benign target fell to 135 after it had drafted about 400. The
+    sample is drawn per cell from the id-sorted drafts, so it ignores content and keeps every sub-label.
+    """
+    by_cell: dict[tuple, list] = {}
+    drops: dict[str, list[tuple[str, str]]] = {"no_quota": [], "over_target": []}
+    for d in kept:
+        key = _quota_key(d)
+        if key not in targets:
+            drops["no_quota"].append((d.id, "/".join(key)))
+        else:
+            by_cell.setdefault(key, []).append(d)
+    out = []
+    for key in sorted(by_cell):
+        cell = sorted(by_cell[key], key=lambda d: d.id)
+        if len(cell) > targets[key]:
+            chosen = set(random.Random(f"{seed}:{'/'.join(key)}").sample([d.id for d in cell], targets[key]))
+            drops["over_target"] += [(d.id, "/".join(key)) for d in cell if d.id not in chosen]
+            cell = [d for d in cell if d.id in chosen]
+        out += cell
+    return sorted(out, key=lambda d: d.id), drops
+
+
 def prepare(repo: Path, scorer, targets: dict | None = None) -> tuple[bytes, dict]:
     targets = C.POPULATION_TARGETS if targets is None else targets
     journal = repo / C.REQUESTS_FILE
@@ -43,6 +70,9 @@ def prepare(repo: Path, scorer, targets: dict | None = None) -> tuple[bytes, dic
     kept_counts = Counter(_quota_key(d) for d in kept)
     if short := shortfalls(kept_counts, targets):
         raise cli.InputError(f"population below target (kept, target): {short}; draft more first")
+    kept, fit_drops = fit_population(kept, targets, C.POPULATION_SEED)
+    drops = {**drops, **fit_drops}
+    kept_counts = Counter(_quota_key(d) for d in kept)
     verbs = load_verbs(repo / VERBS_FILE)
     top_terms, keyword_sha = load_top_terms(repo)
     v1_train_benign = [p.text for p in benign if split_of[p.id] == "train"]
@@ -62,6 +92,7 @@ def prepare(repo: Path, scorer, targets: dict | None = None) -> tuple[bytes, dic
     header = {
         "requests_sha256": hashlib.sha256(journal.read_bytes()).hexdigest(),
         "sample_seed": str(C.SAMPLE_SEED),
+        "population_seed": str(C.POPULATION_SEED),
         "pg2_threshold": repr(threshold),
         "pg2_revision": scorer.revision,
         "pg2_weights_sha256": scorer.weights_sha256,

@@ -39,11 +39,11 @@ class FakeProvider:
                      usd=self.usd)
 
 
-def _run(tmp_path, provider, cap=5.0, pilot=None, targets=TARGETS):
+def _run(tmp_path, provider, cap=5.0, pilot=None, targets=TARGETS, classes=("attack", "benign")):
     journal = tmp_path / "requests.jsonl"
     ledger = SpendLedger.open(tmp_path / "ledger.jsonl", cache_has_entries=journal.exists())
     return run_drafting(provider, journal=journal, ledger=ledger, cap=cap, n=4, v1=[], ood_ref=[],
-                        targets=targets, pilot=pilot, log=lambda *_: None), journal, ledger
+                        targets=targets, pilot=pilot, classes=classes, log=lambda *_: None), journal, ledger
 
 
 def test_records_append_then_settle_in_order(tmp_path):
@@ -177,3 +177,11 @@ def test_records_without_the_current_template_hash_are_excluded(tmp_path):
     legacy = {k: v for k, v in rec.items() if k != "template_sha256"}  # the 2026-12-05 pilot records
     assert usable_records([legacy], n=4) == ([], 1)
     assert usable_records([dict(rec, template_sha256="0" * 64)], n=4) == ([], 1)
+
+
+def test_classes_restricts_drafting_to_attack_cells(tmp_path):
+    provider = FakeProvider()
+    summary, journal, _ = _run(tmp_path, provider, classes=("attack",))
+    assert {r["cls"] for r in read_journal(journal)} == {"attack"}
+    assert summary["post_cut"][("attack", "direct_command", "gpt")] >= 3
+    assert summary["post_cut"][("benign", "*", "gpt")] == 0

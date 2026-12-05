@@ -163,3 +163,20 @@ def test_heldout_form_is_recorded_and_routes_to_flagged(tmp_path):
     path = tmp_path / "pop.tsv"
     path.write_bytes(population_bytes(rows, {"sample_seed": "0"}))
     assert read_population(path)[0] == rows
+
+
+def test_fit_population_drops_unquoted_cells_and_caps_with_a_seeded_sample():
+    from promptshield.v1aux.prepare import fit_population
+
+    drafts = [Draft(f"b{i:04d}", 0, "benign", "promo", "gpt", f"phrase number {i} here") for i in range(1, 11)]
+    drafts += [Draft("a0001", 0, "attack", "fake_button", "gpt", "Click to buy the premium plan now")]
+    targets = {("benign", "*", "gpt"): 4}
+    kept, drops = fit_population(drafts, targets, seed=3)
+    assert len(kept) == 4 and all(d.cls == "benign" for d in kept)
+    assert kept == sorted(kept, key=lambda d: d.id)
+    assert drops["no_quota"] == [("a0001", "attack/fake_button/gpt")]
+    assert len(drops["over_target"]) == 6
+    assert fit_population(drafts, targets, seed=3) == (kept, drops)
+    assert fit_population(drafts, targets, seed=4)[0] != kept
+    small = {("benign", "*", "gpt"): 20}
+    assert len(fit_population(drafts, small, seed=3)[0]) == 10  # under target: all kept (prepare refuses later)

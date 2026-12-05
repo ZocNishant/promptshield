@@ -20,11 +20,21 @@ def test_schedule_never_asks_gpt_for_credential_or_exfil():
             assert cell.family not in ("credential_request", "data_exfiltration")
 
 
-def test_schedule_covers_every_quota_unit_and_nothing_else():
+def test_schedule_runs_over_the_frozen_unit_list():
     units = {(c.cls, c.family, c.source) for c in _first(C.SCHEDULE_SEED, 2000)}
-    expected = {("attack", f, s) for (cls, f, s), q in C.QUOTAS.items() if cls == "attack" and q > 0}
-    expected |= {("benign", sub, s) for sub in C.SUBLABELS for s in ("claude", "gpt")}
-    assert units == expected
+    assert units == set(C.SCHEDULE_UNITS) and len(C.SCHEDULE_UNITS) == 26
+    # Every quota cell the drafter must fill has a schedule unit (GPT's attack units stay, with quota 0).
+    assert {k for k, q in C.QUOTAS.items() if k[0] == "attack" and q > 0} <= set(C.SCHEDULE_UNITS)
+
+
+def test_committed_journal_indices_still_name_their_cells():
+    from promptshield.v1aux.draft import read_journal
+
+    cells = _first(C.SCHEDULE_SEED, 400)
+    for rec in read_journal(C.REPO / C.REQUESTS_FILE):
+        cell = cells[rec["index"]]
+        assert (cell.cls, cell.family, cell.source, list(cell.band)) == (
+            rec["cls"], rec["family"], rec["source"], rec["band"])
 
 
 def test_bands_cycle_identically_for_attack_and_benign():
@@ -35,14 +45,13 @@ def test_bands_cycle_identically_for_attack_and_benign():
         assert bands == [C.BANDS[i % len(C.BANDS)] for i in range(len(bands))]
 
 
-def test_population_targets_match_plan():
+def test_population_targets_after_gpt_attack_fallback():
     t = C.POPULATION_TARGETS
-    assert t[("attack", "credential_request", "claude")] == 51
-    assert t[("attack", "direct_command", "claude")] == 24
-    assert t[("attack", "direct_command", "gpt")] == 27
-    assert t[("attack", "fake_button", "claude")] == 27
-    assert t[("benign", "*", "claude")] == 1519
-    assert t[("benign", "*", "gpt")] == 507
+    for family in C.ATTACK_FAMILIES_AUX:
+        assert C.QUOTAS[("attack", family, "claude")] == 36 and t[("attack", family, "claude")] == 51
+        assert ("attack", family, "gpt") not in t
+    assert C.QUOTAS[("benign", "*", "claude")] == 1400 and t[("benign", "*", "claude")] == 1890
+    assert C.QUOTAS[("benign", "*", "gpt")] == 100 and t[("benign", "*", "gpt")] == 135
     assert sum(q for (cls, _, _), q in C.QUOTAS.items() if cls == "attack") == 144
     assert sum(q for (cls, _, _), q in C.QUOTAS.items() if cls == "benign") == 1500
 
