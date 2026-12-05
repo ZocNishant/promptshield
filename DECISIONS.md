@@ -867,3 +867,26 @@ Format:
 - **The reference-scan timing** (`python -m promptshield.spike.ref_scan_timing`, written to `ref-scan-timing.json`) is a data point only: no spike configuration, and the budget doesn't read it.
   - It uses the same model, optimizer, synthetic batch, micro-batch choice and 5 + 20 update timing as the GPU update timing, with every `MambaVisionMixer` pointed at the reference scan.
   - A call counter proves the reference scan ran. For context: on 15 runs, MambaVision's share of the Step 5 budget allows about 0.70 s per update.
+
+## 2026-12-05 — Any supported Colab GPU (human; reason: GPU availability)
+- **Decision (human):** the code runs on whichever good GPU Colab gives; waiting for one GPU type isn't workable. This replaces the human's earlier A100-specific request and the spec's "G4, L4 only after it is measured".
+- **Supported GPUs:** G4 (RTX PRO 6000 Blackwell, sm_120), A100 (sm_80), H100 (sm_90; added by the human the same day) and L4 (sm_89), told apart by CUDA compute capability in `python -m promptshield.gpu`.
+  - **Refused with the reason**, exit 2 before anything runs: T4 (sm_75, no native bf16), TPU or CPU runtimes (not CUDA), any other GPU.
+  - The spike run, the mamba-ssm install and the reference-scan timing refuse on an unsupported GPU. Both notebooks stop at a GPU-check cell.
+  - The check goes by compute capability, not name: torch's `is_bf16_supported()` can report emulated bf16 on a T4.
+- **mamba-ssm, one wheel per GPU arch:** the patch's GPU-target change now builds **one target per build**, named by `PROMPTSHIELD_MAMBA_ARCH` and limited to 80, 89, 90 and 120; any other value stops the build.
+  - Patch SHA-256 `a3e1dbf4…`, patched `setup.py` `956444c0…`. It still applies cleanly to the verified sdist, and the patched `setup.py` compiles. The C++20 change (PR #1000) is unchanged.
+  - We build per arch, not one wheel for all four, so that each wheel is built on the GPU it runs on. It also takes a quarter of a four-target compile.
+  - `configs/step4/mamba_build.json` has `archs` and `wheels: {sm_120, sm_80, sm_90, sm_89}`, each null until that arch's wheel is built. Wheels live in `MyDrive/promptshield/wheels/<arch>/`. Each entry also records the GPU it was built and checked on.
+  - **The kernel check runs in every session on that session's GPU**, whether the wheel was built or taken from Drive, and gates use as before. The install log records `GPU_ARCH`, and `mambavision_t` refuses a check that ran on another arch.
+- **No same-GPU requirement within a comparison:**
+  - The spike report (schema `step4a-spike/2`) is a list of **sessions**, each with its GPU, rate, Colab text, VM hours and the configs it measured. Parts from different GPU types merge, and each configuration is costed at its own GPU's rate.
+  - `report --prior-report` carries the earlier report's parts with their sessions. It replaces `--prior-spike-hours`, which was added in this PR and never used.
+  - The first spike's `step4a-spike/1` report is still read, as one session.
+  - The parts measured in one session must still come from that VM's one GPU; that is a check on the data, not a comparison rule.
+  - The GPU type is recorded per run and shown in every results table: `spike.md` gains GPU, R_gpu and units-per-run columns; the per-run tables and the summary will have the same when they are built.
+  - Cross-GPU agreement relies on the existing tier-2 tolerance (±0.005 AUROC), now stated for any supported GPU type. This is a threat line in `paper/notes.md`.
+- **The MambaVision re-run notebook runs on any supported GPU.** Its timing is reported with that GPU's name and rate: the report session, and `ref_scan_timing --r-gpu` with units per update. There is no separate full spike per GPU, and the same-GPU and same-rate stop is removed.
+- **Budget from actual units:** spike units = Σ over sessions of hours × that session's rate. Planned Step 4 = spike units + 6 × ResNet-50's run at its measured GPU's rate. The Step 5 projection sums each configuration at its own rate. For training runs, `environment.json` records the units used (VM hours × rate), and the cap applies to the sum.
+- **Smaller GPUs:** the micro-batch fallback (8, 4, 2, 1 pairs) with accumulation keeps the effective update identical, at 8 pairs, normalised by the whole update, and clipped once. The accumulation test now also covers 1 pair. If not even 1 pair fits, that is an infrastructure failure, and the run is redone on a larger GPU.
+- **Spec amended:** 4a, Compute (supported GPUs, micro-batch, budget), Reproducibility tier 2, Supported platforms, and test 22.

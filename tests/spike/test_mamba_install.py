@@ -25,12 +25,12 @@ def _cfg(tmp_path: Path, **changes) -> Path:
 
 def test_committed_config_pins_the_committed_patch():
     cfg = mamba_install.load_build_config()
-    assert cfg["version"] == "2.3.2.post1" and cfg["wheel"] is None
+    assert cfg["version"] == "2.3.2.post1" and cfg["wheels"] == {a: None for a in ("sm_120", "sm_80", "sm_90", "sm_89")}
     assert cfg["sdist_sha256"] == "104cc47e9101e5401a675fa2b784f2952b9b037f3b1dd83b5ac544394e95d028"
     assert cfg["sdist_url"].endswith("/mamba_ssm-2.3.2.post1.tar.gz")
     assert REPO / cfg["patch"] == PATCH
     assert hashlib.sha256(PATCH.read_bytes()).hexdigest() == cfg["patch_sha256"]
-    assert cfg["gencode"] == ["sm_89", "sm_120"]
+    assert cfg["archs"] == ["sm_120", "sm_80", "sm_90", "sm_89"]
 
 
 def test_patch_header_credits_upstream_and_names_the_source():
@@ -46,6 +46,9 @@ def test_patch_header_credits_upstream_and_names_the_source():
 
 
 def test_patch_changes_only_the_standard_and_the_gpu_targets():
+    """One target per build, named by PROMPTSHIELD_MAMBA_ARCH and limited to the supported GPUs' archs."""
+    from promptshield import gpu
+
     body = PATCH.read_text(encoding="utf-8").split("\n--- a/setup.py", 1)[1]
     removed = [line[1:].strip() for line in body.splitlines() if line.startswith("-") and not line.startswith("---")]
     added = [line[1:].strip() for line in body.splitlines() if line.startswith("+") and not line.startswith("+++")]
@@ -53,15 +56,22 @@ def test_patch_changes_only_the_standard_and_the_gpu_targets():
     assert sum('"-std=c++20"' in line for line in added) == 4
     assert not any("c++17" in line for line in added)
     gencode = [line for line in added if "arch=compute_" in line]
-    assert gencode == ['cc_flag.append("arch=compute_89,code=sm_89")', 'cc_flag.append("arch=compute_120,code=sm_120")']
-    other = [line for line in added if "std=c++20" not in line and "arch=compute_" not in line]
-    assert all(line.startswith("#") or line == 'cc_flag.append("-gencode")' for line in other), other
+    assert gencode == ['cc_flag.append("arch=compute_" + _promptshield_arch + ",code=sm_" + _promptshield_arch)']
+    allowed = tuple(a.removeprefix("sm_") for a in sorted(gpu.ARCHS, key=lambda a: int(a[3:])))
+    assert allowed == ("80", "89", "90", "120")
+    assert f"if _promptshield_arch not in ({', '.join(f'{a!r}' for a in allowed)}):".replace("'", '"') in added
+    assert '_promptshield_arch = os.environ.get("PROMPTSHIELD_MAMBA_ARCH", "")' in added
+    other = [line for line in added if "std=c++20" not in line and "_promptshield_arch" not in line]
+    assert all(line.startswith("#") for line in other), other
 
 
 @pytest.mark.parametrize("change", [
     {"sdist_sha256": "abc"},
-    {"wheel": {"file": "x.whl"}},
-    {"wheel": {"file": "../x.whl", "sha256": "a" * 64, "torch": "2.15.0", "cuda": "13.2", "python": "3.11"}},
+    {"wheels": {"sm_120": {"file": "x.whl"}, "sm_80": None, "sm_90": None, "sm_89": None}},
+    {"wheels": {"sm_120": {"file": "../x.whl", "sha256": "a" * 64, "torch": "2.15.0", "cuda": "13.2",
+                           "python": "3.11", "gpu": "g"}, "sm_80": None, "sm_90": None, "sm_89": None}},
+    {"wheels": {"sm_120": None, "sm_80": None, "sm_89": None}},
+    {"archs": ["sm_120", "sm_89"]},
     {"extra": 1},
 ])
 def test_build_config_refuses(tmp_path, change):
@@ -71,8 +81,9 @@ def test_build_config_refuses(tmp_path, change):
 
 def test_build_config_accepts_a_recorded_wheel(tmp_path):
     wheel = {"file": "mamba_ssm-2.3.2.post1-cp311-cp311-linux_x86_64.whl", "sha256": "a" * 64, "torch": "2.15.0",
-             "cuda": "13.2", "python": "3.11"}
-    assert mamba_install.load_build_config(_cfg(tmp_path, wheel=wheel))["wheel"] == wheel
+             "cuda": "13.2", "python": "3.11", "gpu": "NVIDIA A100-SXM4-40GB"}
+    wheels = {"sm_120": None, "sm_80": wheel, "sm_90": None, "sm_89": None}
+    assert mamba_install.load_build_config(_cfg(tmp_path, wheels=wheels))["wheels"]["sm_80"] == wheel
 
 
 def test_nvcc_version_parse():
@@ -123,16 +134,36 @@ class _Proc:
         self.returncode, self.stdout = returncode, stdout
 
 
-def _fake_install(tmp_path):
+def _fake_install(tmp_path, seen=None):
     wheel = tmp_path / "dist/mamba_ssm-2.3.2.post1-cp311-cp311-linux_x86_64.whl"
     wheel.parent.mkdir()
     wheel.write_bytes(b"built")
 
-    def install(cfg, log, drive, work):
+    def install(cfg, log, drive, work, arch):
+        if seen is not None:
+            seen.append(arch)
         log.line("built and installed (fake)")
         return wheel, "build"
 
     return install
+
+
+A100 = {"gpu": "NVIDIA A100-SXM4-40GB", "colab": "A100", "arch": "sm_80", "capability": "8.0", "memory_bytes": 1}
+
+
+@pytest.fixture(autouse=True)
+def _a100(monkeypatch):
+    monkeypatch.setattr(mamba_install.gpus, "current", lambda: dict(A100))
+
+
+def test_main_refuses_an_unsupported_gpu(tmp_path, monkeypatch, capsys):
+    def t4():
+        raise mamba_install.gpus.UnsupportedGPU("Tesla T4 (sm_75) has no native bf16")
+
+    monkeypatch.setattr(mamba_install.gpus, "current", t4)
+    assert _main(tmp_path) == 2
+    assert not (tmp_path / "install.log").exists() and not (tmp_path / "work").exists()
+    assert "no native bf16" in capsys.readouterr().err
 
 
 def _main(tmp_path):
@@ -154,7 +185,7 @@ def test_failed_kernel_check_saves_no_wheel(tmp_path, monkeypatch):
 
 
 def test_failed_install_records_check_not_run(tmp_path, monkeypatch):
-    def broken(cfg, log, drive, work):
+    def broken(cfg, log, drive, work, arch):
         raise mamba_install.StepFailure("exit 1: build")
 
     monkeypatch.setattr(mamba_install, "install", broken)
@@ -167,12 +198,16 @@ def test_failed_install_records_check_not_run(tmp_path, monkeypatch):
 
 @pytest.mark.ml
 def test_passing_kernel_check_saves_the_wheel_with_its_entry(tmp_path, monkeypatch):
-    monkeypatch.setattr(mamba_install, "install", _fake_install(tmp_path))
+    seen = []
+    monkeypatch.setattr(mamba_install, "install", _fake_install(tmp_path, seen))
     monkeypatch.setattr(mamba_install.subprocess, "run", lambda *a, **k: _Proc(0, "KERNEL_CHECK ok\n"))
     assert _main(tmp_path) == 0
-    saved = tmp_path / "drive/wheels/mamba_ssm-2.3.2.post1-cp311-cp311-linux_x86_64.whl"
+    assert seen == ["sm_80"]  # the wheel is this GPU's arch, keyed by it on Drive
+    saved = tmp_path / "drive/wheels/sm_80/mamba_ssm-2.3.2.post1-cp311-cp311-linux_x86_64.whl"
     assert saved.read_bytes() == b"built"
     entry = json.loads(saved.with_name(saved.name + ".json").read_text())
     assert entry["sha256"] == hashlib.sha256(b"built").hexdigest() and entry["file"] == saved.name
-    assert set(entry) == {"file", "sha256", "torch", "cuda", "python"}
-    assert any(line.startswith('WHEEL_CONFIG_ENTRY "wheel": ') for line in (tmp_path / "install.log").read_text().splitlines())
+    assert set(entry) == {"file", "sha256", "torch", "cuda", "python", "gpu"} and entry["gpu"] == A100["gpu"]
+    log = (tmp_path / "install.log").read_text().splitlines()
+    assert f"GPU_ARCH sm_80 {A100['gpu']}" in log
+    assert any(line.startswith('WHEEL_CONFIG_ENTRY "wheels"."sm_80": ') for line in log)

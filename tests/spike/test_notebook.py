@@ -72,19 +72,31 @@ def test_rerun_notebook_runs_only_mambavision_after_its_gates():
     def at(text):
         return next(i for i, s in enumerate(srcs) if text in s)
 
-    guard, clone, same_gpu = at("R_GPU_NOW = None"), at("git clone"), at("FIRST['gpu']")
+    guard, clone, gpu = at("R_GPU_NOW = None"), at("git clone"), at("'promptshield.gpu'")
     install, run, ref = at("spike.mamba_install"), at("spike.run --config"), at("spike.ref_scan_timing")
     merge = at("spike.report")
-    assert guard < clone < same_gpu < install < run < ref < merge
+    assert guard < clone < gpu < install < run < ref < merge
     assert "SystemExit" in srcs[guard] and "COLAB_TEXT_NOW = None" in srcs[guard]
-    assert srcs[same_gpu].count("SystemExit") == 2
+    assert "raise SystemExit" in srcs[gpu]
+    assert "FIRST['gpu'] !=" not in code and "!= FIRST" not in code  # any supported GPU, any rate (2026-12-05)
+    assert "--r-gpu {R_GPU_NOW}" in srcs[ref]
     assert "cp -n results/step-4/spike/part-$c.json" in code
     for name in ("resnet50", "deit_s16", "resnet50_kan", "resnet50_mlp"):
         assert name in srcs[run]
-    assert "'--prior-spike-hours', str(FIRST['spike_hours'])" in srcs[merge]
-    assert "str(FIRST['n_units'])" in srcs[merge] and "FIRST['colab_text']" in srcs[merge]
+    assert "'--prior-report', 'results/step-4/spike/spike.json'" in srcs[merge]
+    assert "str(FIRST['n_units'])" in srcs[merge] and "'--r-gpu', str(R_GPU_NOW)" in srcs[merge]
+    assert "'--colab-text', COLAB_TEXT_NOW" in srcs[merge]
     assert f"--sha256 {V1_SHA}" in code
     assert 'test ! -e "$DRIVE/results/step-4-spike-rerun"' in code
+
+
+def test_main_notebook_stops_on_an_unsupported_gpu_before_any_run():
+    cells = _cells()
+    srcs = [_src(c) for c in cells]
+    gpu = next(i for i, s in enumerate(srcs) if "'promptshield.gpu'" in s)
+    sync = next(i for i, s in enumerate(srcs) if "uv sync --group ml" in s)
+    install = next(i for i, s in enumerate(srcs) if "spike.mamba_install" in s)
+    assert sync < gpu < install and "raise SystemExit" in srcs[gpu]
 
 
 def test_notebook_has_no_outputs():

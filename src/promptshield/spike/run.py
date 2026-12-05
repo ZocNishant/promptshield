@@ -9,7 +9,9 @@ state; time 20 updates after 5 warm-up updates on synthetic tensors (with peak m
 forward-only inference; time the loader on real v1 train pairs from local disk; then time 50
 end-to-end updates (loader and GPU together) after 5 warm-up updates.
 
-``mambavision_t`` first requires the install log's kernel check to be ``ok`` (stage ``kernel_check``).
+On CUDA the GPU must be a supported one (``promptshield.gpu``: G4, A100, H100 or L4), else exit 2.
+``mambavision_t`` first requires the install log's kernel check to be ``ok``, run on a GPU of this
+arch (stage ``kernel_check``).
 
 A configuration that fails (an import, a wrong map shape, OOM at 1 pair, a non-finite loss) is a
 *result*: the part is written with ``status: "failed"``, the stage, the exact error and the last 20
@@ -28,6 +30,7 @@ import traceback
 from datetime import UTC, datetime
 from pathlib import Path
 
+from promptshield import gpu as gpus
 from promptshield.eval.publish import publish_no_clobber
 from promptshield.spike import update
 from promptshield.spike.configs import (
@@ -60,6 +63,7 @@ def environment(device: str) -> dict:
 
     cuda = device.startswith("cuda") and torch.cuda.is_available()
     return {"gpu": torch.cuda.get_device_name() if cuda else "cpu",
+            "gpu_capability": ".".join(map(str, torch.cuda.get_device_capability())) if cuda else None,
             "gpu_memory_bytes": torch.cuda.get_device_properties(0).total_memory if cuda else None,
             "cuda": torch.version.cuda, "cudnn": torch.backends.cudnn.version() if cuda else None,
             "cudnn_benchmark": torch.backends.cudnn.benchmark, "python": platform.python_version(),
@@ -69,25 +73,28 @@ def environment(device: str) -> dict:
 
 
 def mamba_install(log: Path | None) -> dict | None:
-    """The notebook's install log: the install's exit code (last ``EXIT <n>`` line), the kernel
-    check's result (last ``KERNEL_CHECK <result>`` line) and the log's last 30 lines."""
+    """The notebook's install log: the GPU arch it ran on (``GPU_ARCH <arch> <name>``), the install's
+    exit code (last ``EXIT <n>`` line), the kernel check's result (last ``KERNEL_CHECK <result>``
+    line) and the log's last 30 lines."""
     if log is None:
         return None
     try:
         lines = Path(log).read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError as exc:
-        return {"exit_code": None, "kernel_check": None, "tail": [f"install log unreadable: {exc}"]}
+        return {"exit_code": None, "kernel_check": None, "gpu_arch": None, "tail": [f"install log unreadable: {exc}"]}
     checks = [line.removeprefix("KERNEL_CHECK ").strip() for line in lines if line.startswith("KERNEL_CHECK ")]
     codes = [line.split()[1] for line in lines if line.startswith("EXIT ") and len(line.split()) == 2]
     code = int(codes[-1]) if codes and codes[-1].lstrip("-").isdigit() else None
     details = [line for line in lines if line.startswith("KERNEL_CHECK_DETAIL ")]
+    archs = [line.split()[1] for line in lines if line.startswith("GPU_ARCH ") and len(line.split()) >= 2]
     return {"exit_code": code, "kernel_check": checks[-1] if checks else None, "kernel_check_output": details,
-            "tail": lines[-30:]}
+            "gpu_arch": archs[-1] if archs else None, "tail": lines[-30:]}
 
 
-def require_kernel_check(install: dict | None) -> None:
-    """MambaVision-T runs only on a mamba-ssm whose kernel check passed (DECISIONS 2026-12-05):
-    anything else is a failure carrying the check's result and its failing comparisons."""
+def require_kernel_check(install: dict | None, arch: str | None = None) -> None:
+    """MambaVision-T runs only on a mamba-ssm whose kernel check passed (DECISIONS 2026-12-05), on a
+    GPU of this session's arch (``arch``; None off CUDA): anything else is a failure carrying the
+    check's result and its failing comparisons."""
     from promptshield.models.backbones import BackboneFailure
 
     if install is None:
@@ -97,6 +104,9 @@ def require_kernel_check(install: dict | None) -> None:
                    if line.endswith("FAIL")]
         raise BackboneFailure(f"mamba-ssm kernel check did not pass: {install.get('kernel_check')!r}"
                               + (f"; failing: {'; '.join(failing)}" if failing else ""))
+    if arch is not None and install.get("gpu_arch") != arch:
+        raise BackboneFailure(f"the mamba-ssm kernel check ran on {install.get('gpu_arch')!r}, this GPU is {arch!r}: "
+                              "the check must run on this session's GPU")
 
 
 def _finite(timing: dict, what: str) -> dict:
@@ -114,7 +124,7 @@ def measure(name: str, dataset: Path, device: str, cfg, part: dict) -> None:
     pairs = train_pairs(dataset)
     if name == "mambavision_t":
         part["stage"] = "kernel_check"
-        require_kernel_check(part["mamba_install"])
+        require_kernel_check(part["mamba_install"], gpus.current()["arch"] if device.startswith("cuda") else None)
     part["stage"] = "build"
     model, info = build_model(name, pretrained=True, cfg=cfg)
     part.update(info)
@@ -164,7 +174,9 @@ def main(argv: list[str] | None = None) -> int:
         if target.exists() or target.is_symlink():
             raise SpikeInputError(f"{target} already exists; nothing is overwritten (move it aside by hand)")
         train_pairs(args.dataset)
-    except SpikeInputError as exc:
+        if args.device.startswith("cuda"):
+            gpus.current()
+    except (SpikeInputError, gpus.UnsupportedGPU) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     part: dict = {"config": args.config, "status": "running", "stage": "start", "error": None,

@@ -6,13 +6,16 @@
 Plain words, per configuration that ran:
 - t_upd = max(GPU mean update time, 16 images / loader images per second, end-to-end mean update time);
   the report names the term that won (DECISIONS 2026-12-04, 4a). The max update time is shown, not used;
-- train_h = U * t_upd / 3600, and infer_h = images per run / forward-only images per second / 3600.
+- train_h = U * t_upd / 3600, and infer_h = images per run / forward-only images per second / 3600;
+- each configuration is costed at the rate of the GPU it was measured on (its session's R_gpu):
+  parts from different GPU types are allowed (DECISIONS 2026-12-05, any supported Colab GPU).
 
 Then:
-- Step 4 cap = floor(N / 2); planned = R_gpu * (spike hours + 6 * (train_h + infer_h) of ResNet-50).
+- spike units = the actual units spent: sum over sessions of hours * that session's R_gpu;
+- Step 4 cap = floor(N / 2); planned = spike units + 6 * R_gpu(ResNet-50) * (train_h + infer_h) of ResNet-50.
   It must be <= 2/3 of the cap, otherwise the aux epochs are cut once, before Lock 1. The largest
   epoch count that fits (U = 797 * E) is suggested; the human decides;
-- Step 5 budget = N - floor(N / 2); projection = R_gpu * sum over runs of (train_h + infer_h), with
+- Step 5 budget = N - floor(N / 2); projection = sum over runs of R_gpu(config) * (train_h + infer_h), with
   3 seeds each of ResNet-50, DeiT-S, MambaVision-T and the KAN head (12 runs) plus the MLP partner
   (15 runs). Go/reopen uses 15 runs; both are shown (human, 2026-12-04, Q-B);
 - reopen the input decision if any configuration failed; reopen no-resume if one ResNet-50 run is
@@ -30,7 +33,7 @@ from pathlib import Path
 
 from promptshield.eval.publish import publish_no_clobber
 from promptshield.spike.configs import CONFIGS, SpikeInputError
-from promptshield.spike.report import validate_report
+from promptshield.spike.report import normalize, session_of, validate_report
 
 __all__ = ["compute_budget", "config_hours", "fits_two_thirds", "over_two_hours", "render_md", "validate_report"]
 
@@ -64,20 +67,25 @@ def over_two_hours(train_h: float) -> bool:
     return train_h > 2
 
 
-def _step4_planned(r: float, spike_h: float, run_h: float) -> float:
-    return r * (spike_h + STEP4_RUNS * run_h)
+def _step4_planned(spike_units: float, r: float, run_h: float) -> float:
+    return spike_units + STEP4_RUNS * r * run_h
 
 
 def compute_budget(rep: dict, updates: int | None = None, step5_runs: int = 15) -> dict:
-    validate_report(rep)
+    rep = normalize(rep)
     if step5_runs not in (12, 15):
         raise SpikeInputError("step5_runs must be 12 or 15")
     u = updates if updates is not None else rep["spike_config"]["updates"]
     if not isinstance(u, int) or u < 1:
         raise SpikeInputError(f"updates must be an integer >= 1, got {u!r}")
-    n, r, spike_h = rep["n_units"], rep["r_gpu"], rep["spike_hours"]
-    per = {name: config_hours(p, u, rep["spike_config"]["images_per_run"])
-           for name, p in rep["configs"].items() if p["status"] == "ok"}
+    n, spike_h, spike_units = rep["n_units"], rep["spike_hours"], rep["spike_units"]
+    by_name = session_of(rep)
+    per = {}
+    for name, p in rep["configs"].items():
+        if p["status"] == "ok":
+            row = config_hours(p, u, rep["spike_config"]["images_per_run"])
+            r = by_name[name]["r_gpu"]
+            per[name] = {**row, "gpu": by_name[name]["gpu"], "r_gpu": r, "units_per_run": r * row["run_h"]}
     failed = sorted(name for name, p in rep["configs"].items() if p["status"] != "ok")
     cap4 = math.floor(n / 2)
     budget5 = n - cap4
@@ -87,15 +95,15 @@ def compute_budget(rep: dict, updates: int | None = None, step5_runs: int = 15) 
                        "epoch_cut_needed": None, "suggested_epochs": None, "suggested_updates": None,
                        "suggested_epochs_reason": None}
     if "resnet50" in per:
-        run_h = per["resnet50"]["run_h"]
-        step4["planned"] = _step4_planned(r, spike_h, run_h)
+        run_h, r = per["resnet50"]["run_h"], per["resnet50"]["r_gpu"]
+        step4["planned"] = _step4_planned(spike_units, r, run_h)
         step4["fits"] = fits_two_thirds(step4["planned"], cap4)
         decisions["reopen_no_resume"] = over_two_hours(per["resnet50"]["train_h"])
         decisions["epoch_cut_needed"] = not step4["fits"]
         t, infer_h = per["resnet50"]["t_upd_s"], per["resnet50"]["infer_h"]
         for epochs in range(CANONICAL_EPOCHS, 0, -1):
             cut_u = UPDATES_PER_EPOCH * epochs
-            if fits_two_thirds(_step4_planned(r, spike_h, cut_u * t / 3600 + infer_h), cap4):
+            if fits_two_thirds(_step4_planned(spike_units, r, cut_u * t / 3600 + infer_h), cap4):
                 decisions.update(suggested_epochs=epochs, suggested_updates=cut_u)
                 break
         else:
@@ -106,7 +114,7 @@ def compute_budget(rep: dict, updates: int | None = None, step5_runs: int = 15) 
     def projection(names: tuple[str, ...]) -> float | None:
         if any(name not in per for name in names):
             return None
-        return r * SEEDS * sum(per[name]["run_h"] for name in names)
+        return SEEDS * sum(per[name]["units_per_run"] for name in names)
 
     p12, p15 = projection(STEP5_12), projection(STEP5_15)
     used = p15 if step5_runs == 15 else p12
@@ -115,8 +123,10 @@ def compute_budget(rep: dict, updates: int | None = None, step5_runs: int = 15) 
     missing = [n for n in (STEP5_15 if step5_runs == 15 else STEP5_12) if n not in per]
     decisions["reopen_step5_scope"] = None if used is None else not step5["fits"]
     decisions["reopen_step5_scope_reason"] = (f"Step 5 configs failed: {missing}" if missing else None)
-    return {"inputs": {"gpu": rep["gpu"], "l4": rep["l4"], "n_units": n, "r_gpu": r, "r_gpu_for": rep["r_gpu_for"],
-                       "spike_hours": spike_h, "updates": u, "images_per_run": rep["spike_config"]["images_per_run"],
+    sessions = [{"gpu": s["gpu"], "r_gpu": s["r_gpu"], "hours": s["hours"], "units": s["hours"] * s["r_gpu"],
+                 "configs": s["configs"]} for s in rep["sessions"]]
+    return {"inputs": {"n_units": n, "sessions": sessions, "spike_hours": spike_h, "spike_units": spike_units,
+                       "updates": u, "images_per_run": rep["spike_config"]["images_per_run"],
                        "step5_runs": step5_runs},
             "per_config": per, "step4": step4, "step5": step5, "decisions": decisions}
 
@@ -136,29 +146,36 @@ def _gib(value) -> str:
 
 
 def render_md(rep: dict, out: dict) -> str:
+    rep = normalize(rep)
     i, s4, s5, d = out["inputs"], out["step4"], out["step5"], out["decisions"]
+    by_name = session_of(rep)
     lines = [f"# Step 4a feasibility spike (U = {i['updates']})", "",
-             f"- **GPU:** {i['gpu']} (L4: {i['l4']})",
-             f"- **N** = {i['n_units']} units; **R_gpu** = {i['r_gpu']} units/h for {i['r_gpu_for']}",
-             f"- **Colab page text:** {rep['colab_text']}",
-             (f"- **Spike hours:** {_f(i['spike_hours'])} "
-              f"({rep.get('spike_hours_source', 'VM uptime when the report was merged')})"),
-             f"- **Images per run (inference):** {i['images_per_run']}", "",
-             "## Configurations", "",
-             ("| config | status | micro (pairs) | peak alloc / reserved GiB | GPU mean / max s | loader-bound s "
-             "| e2e mean s | t_upd s (term) | infer img/s | train h | infer h | head params |"),
-             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+             f"- **N** = {i['n_units']} units",
+             (f"- **Spike:** {_f(i['spike_hours'])} h, {_f(i['spike_units'])} units actually spent "
+              "(each session's VM hours x its GPU's rate)"),
+             f"- **Images per run (inference):** {i['images_per_run']}", "", "## Sessions", ""]
+    for k, s in enumerate(rep["sessions"], 1):
+        lines.append(f"- **Session {k}:** {s['gpu']}, R_gpu = {s['r_gpu']} units/h, {_f(s['hours'])} h = "
+                     f"{_f(s['hours'] * s['r_gpu'])} units; configs in this report: "
+                     f"{', '.join(s['configs']) or 'none'}. Colab page text: {s['colab_text']}")
+    lines += ["", "## Configurations", "",
+              "Each configuration is costed at the rate of the GPU it ran on.", "",
+              ("| config | GPU | R_gpu | status | micro (pairs) | peak alloc / reserved GiB | GPU mean / max s "
+               "| loader-bound s | e2e mean s | t_upd s (term) | infer img/s | train h | infer h | units/run "
+               "| head params |"),
+              "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for name in CONFIGS:
-        p = rep["configs"][name]
+        p, s = rep["configs"][name], by_name[name]
         if p["status"] != "ok":
-            lines.append(f"| {name} | **failed** at {p.get('stage')}: `{p.get('error')}` |" + " |" * 10)
+            lines.append(f"| {name} | {s['gpu']} | {s['r_gpu']} | **failed** at {p.get('stage')}: "
+                         f"`{p.get('error')}` |" + " |" * 11)
             continue
         c, g = out["per_config"][name], p["gpu_update"]
-        lines.append(f"| {name} | ok | {p['micro_pairs']} | {_gib(g.get('peak_alloc_bytes'))} / "
+        lines.append(f"| {name} | {s['gpu']} | {s['r_gpu']} | ok | {p['micro_pairs']} | {_gib(g.get('peak_alloc_bytes'))} / "
                      f"{_gib(g.get('peak_reserved_bytes'))} | {_f(c['gpu_mean_s'])} / {_f(c['gpu_max_s'])} | "
                      f"{_f(c['loader_bound_s'])} | {_f(c['e2e_mean_s'])} | {_f(c['t_upd_s'])} ({c['t_upd_term']}) | "
                      f"{_f(p['inference_images_per_s'], 1)} | {_f(c['train_h'])} | {_f(c['infer_h'])} | "
-                     f"{p.get('params_image_head')} |")
+                     f"{_f(c['units_per_run'])} | {p.get('params_image_head')} |")
     mamba = rep["configs"]["mambavision_t"]
     lines += ["", "## Notes", ""]
     if mamba.get("mamba_install") is not None:
@@ -170,7 +187,8 @@ def render_md(rep: dict, out: dict) -> str:
         lines.append(f"- **MambaVision's own window padding (recorded, not ours):** {text}")
     lines += ["", "## Step 4", "",
               f"- cap = floor(N/2) = {s4['cap']}; 2/3 of cap = {_f(s4['two_thirds_cap'])}",
-              f"- planned = R_gpu x (spike h + 6 x (train h + infer h) of resnet50) = {_f(s4['planned'])}",
+              (f"- planned = spike units + 6 x R_gpu x (train h + infer h) of resnet50, on the GPU it ran on "
+               f"= {_f(s4['planned'])}"),
               f"- fits 2/3 of cap: {_f(s4['fits'])}", "", "## Step 5", "",
               f"- budget = N - floor(N/2) = {_f(s5['budget'])}",
               (f"- 12-run projection (3 seeds x resnet50, deit_s16, mambavision_t, resnet50_kan) = "

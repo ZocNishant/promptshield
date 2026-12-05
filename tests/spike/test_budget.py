@@ -143,3 +143,28 @@ def test_spike_md_lists_every_config_and_decision(tmp_path):
     for key in ("reopen_input", "reopen_no_resume", "reopen_step5_scope", "epoch_cut_needed"):
         assert key in md
     assert "BackboneFailure: boom" in md and "12-run" in md and "15-run" in md
+
+
+def test_each_config_is_costed_at_its_own_gpus_rate():
+    """Parts from different GPU types (DECISIONS 2026-12-05): MambaVision on an A100 at 5/h, the rest on a
+    G4 at 12/h; the spike's units are each session's hours at its rate. The md shows each row's GPU."""
+    from promptshield.spike.report import normalize
+
+    g4, a100 = "NVIDIA RTX PRO 6000 Blackwell Server Edition", "NVIDIA A100-SXM4-40GB"
+    rep = normalize(report(r=12.0, spike_hours=0.5, gpu=g4))
+    rep["sessions"][0]["configs"].remove("mambavision_t")
+    rep["sessions"].append({"gpu": a100, "r_gpu": 5.0, "colab_text": "A100 page", "hours": 1.0,
+                            "configs": ["mambavision_t"]})
+    rep["configs"]["mambavision_t"] = part("mambavision_t", gpu=a100, gpu_s=2.0, e2e_s=0.1)
+    rep["spike_hours"], rep["spike_units"] = 1.5, 0.5 * 12.0 + 1.0 * 5.0
+    out = budget.compute_budget(rep)
+    row = {n: budget.config_hours(rep["configs"][n], 9564, 9450) for n in NAMES}
+    assert out["per_config"]["mambavision_t"]["gpu"] == a100 and out["per_config"]["mambavision_t"]["r_gpu"] == 5.0
+    assert out["step4"]["planned"] == pytest.approx(11.0 + 6 * 12.0 * row["resnet50"]["run_h"])
+    expected = 3 * (5.0 * row["mambavision_t"]["run_h"]
+                    + 12.0 * sum(row[n]["run_h"] for n in NAMES if n != "mambavision_t"))
+    assert out["step5"]["projection_15"] == pytest.approx(expected)
+    assert out["inputs"]["spike_units"] == 11.0
+    md = budget.render_md(rep, out)
+    assert f"| mambavision_t | {a100} | 5.0 | ok |" in md and f"| resnet50 | {g4} | 12.0 | ok |" in md
+    assert "Session 2:** NVIDIA A100-SXM4-40GB, R_gpu = 5.0" in md

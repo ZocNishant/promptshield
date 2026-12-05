@@ -85,7 +85,7 @@ def test_run_records_failure_with_exact_error(tmp_path, monkeypatch):
     assert any("boom" in line for line in part["traceback_tail"])
     detail = "KERNEL_CHECK_DETAIL stage3 float32 out: max_abs_diff 1e-06 (rtol 0.0006, atol 0.002) ok"
     assert part["mamba_install"] == {"exit_code": 0, "kernel_check": "ok", "kernel_check_output": [detail],
-                                     "tail": ["building...", "EXIT 0", detail, "KERNEL_CHECK ok"]}
+                                     "gpu_arch": None, "tail": ["building...", "EXIT 0", detail, "KERNEL_CHECK ok"]}
 
 
 @pytest.mark.parametrize(("log_text", "expected"), [
@@ -118,6 +118,27 @@ def test_mambavision_needs_a_passing_kernel_check(tmp_path, monkeypatch, log_tex
     assert part["error"].startswith("BackboneFailure: mamba-ssm kernel check")
     assert expected in part["error"]
     assert "dD" not in part["error"]
+
+
+def test_kernel_check_must_have_run_on_this_gpus_arch():
+    """A passing check from another GPU arch doesn't let MambaVision run here (DECISIONS 2026-12-05)."""
+    from promptshield.models.backbones import BackboneFailure
+    from promptshield.spike import run
+
+    ok = {"kernel_check": "ok", "kernel_check_output": [], "gpu_arch": "sm_120"}
+    run.require_kernel_check(ok, "sm_120")
+    run.require_kernel_check(ok, None)  # off CUDA
+    with pytest.raises(BackboneFailure, match="ran on 'sm_120', this GPU is 'sm_80'"):
+        run.require_kernel_check(ok, "sm_80")
+
+
+def test_install_log_records_the_gpu_arch(tmp_path):
+    from promptshield.spike import run
+
+    log = tmp_path / "l.log"
+    log.write_text("GPU_ARCH sm_89 NVIDIA L4\nEXIT 0\nKERNEL_CHECK ok\n")
+    rec = run.mamba_install(log)
+    assert rec["gpu_arch"] == "sm_89" and rec["kernel_check"] == "ok" and rec["exit_code"] == 0
 
 
 def test_run_records_nonfinite_loss_as_failure(tmp_path, monkeypatch):

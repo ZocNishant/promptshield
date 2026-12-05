@@ -43,7 +43,7 @@ These outputs are used later:
    - On whatever Colab GPU it gets, measure **repeated complete optimizer updates** at 1280×800: the effective batch of 8 pairs (accumulated if needed), forward + backward, AdamW step with its state allocated, bf16 autocast, frozen-statistics BN.
      - Configurations: ResNet-50, ViT-S/16 (interpolated position embeddings, sdpa), MambaVision-T, and the KAN head on one backbone.
      - Report peak memory after optimizer-state allocation, mean and max time per update over 20 updates (after 5 warm-up updates), the micro-batch size used, and whether the mamba-ssm kernels install and run.
-     - **L4 is measured only if an L4 is available** during 4a. Otherwise the spec's L4 fallback stays **"unmeasured"**, and no confirmatory run may use an L4 until a spike run on an L4 has been recorded.
+     - Each configuration records the GPU it ran on and that GPU's rate. Configurations measured in different sessions on different supported GPUs may be merged into one report; there is no separate full spike per GPU type. *(Amended 2026-12-05, human, for GPU availability: this replaces "L4 measured only if available; no confirmatory run on an L4 until a spike run on an L4".)*
    - Compute the Step 4 cap and the Step 5 projection from the measured update times and that GPU's unit rate.
    - **Reopen rules:**
      - any backbone fails at 1280×800 → the input decision is reopened before Step 4 code;
@@ -408,10 +408,13 @@ L = (1/I)·Σᵢ ℓᵢᵐᵍ + λ·(1/I)·Σᵢ ℓᵢᵖᵃᵗ + μ·(1/P)·Σ
 | Machine | Work |
 | --- | --- |
 | Mac (M3) | drafting tooling, the v1-aux and probe renders, every audit, the oracle refits, the harness, `compare` and the summary, all fast tests, and a **training smoke test** (20 pairs, 10 updates, CPU or MPS: the loop runs and the loss is finite). No full training run. |
-| Colab G4 | the spike and the 6 training runs: aux and no-aux × seeds 0, 1, 2 |
+| Colab GPU: G4, A100, H100 or L4 | the spike and the 6 training runs: aux and no-aux × seeds 0, 1, 2 |
 
-- **L4 fallback (24 GB):** if no G4 is available, a run may use an L4 with gradient accumulation as defined under Labels and loss (same effective update, clip once after accumulation).
-  - **Status: unmeasured** until 4a (or a later spike run) records repeated complete accumulated updates on an L4. No confirmatory run may use an L4 before that.
+- **Supported GPUs** *(amended 2026-12-05, human, for GPU availability: runs use whichever supported GPU Colab gives; this replaces "G4, with an L4 fallback only after it is measured")*:
+  - **G4** (RTX PRO 6000 Blackwell, sm_120), **A100** (sm_80), **H100** (sm_90) and **L4** (sm_89), checked by compute capability (`python -m promptshield.gpu`).
+  - **Refused** with the reason, before anything runs: the **T4** (no native bf16), **TPU** runtimes (not CUDA), and any other GPU.
+  - Runs in one comparison (aux vs no-aux, Step 5's backbones) **need not use the same GPU type.** The GPU type is recorded per run and shown in **every results table** (a GPU column: `spike.md`, the per-run tables and the summary). Cross-GPU agreement relies on the tier-2 tolerance (see Reproducibility); this is a threat to validity in `paper/notes.md`.
+- **Micro-batch on a smaller GPU:** every run picks, at its start, the largest micro-batch of 8, 4, 2 or 1 pairs whose complete accumulated update fits on its GPU, with gradient accumulation as defined under Labels and loss. The **effective update is identical on every GPU** (8 pairs, losses normalised by the whole update, clip once after accumulation). That micro-batch is the run's locked micro-batch; if not even 1 pair fits, the run doesn't start and is infrastructure, re-run on a larger GPU.
   - The GPU type, micro-batch size and accumulation count are recorded per run.
 - **Data on Colab:**
   - `v1.zip` and `v1-aux.zip` are copied from Drive, SHA-256-checked, and unpacked to the VM's local disk. Training never reads images through the Drive mount.
@@ -419,11 +422,12 @@ L = (1/I)·Σᵢ ℓᵢᵐᵍ + λ·(1/I)·Σᵢ ℓᵢᵖᵃᵗ + μ·(1/P)·Σ
 - **Seeds:** the seed controls head init, the v1 sampling plan, batch order and augmentation. `torch.use_deterministic_algorithms(True)` is used where supported, and its fallbacks are listed in `environment.json`.
 - **No resume.** A run that stops is re-run from the start. This is reopened if the spike projects a single run over 2 h.
 - **Budget, in Colab compute units:**
-  - **N** = the human's remaining units and **R_gpu** = each GPU type's rate in units per hour. Both are recorded in 4a from the human's Colab page (a screenshot or the exact text, in DECISIONS) before any run.
+  - **N** = the human's remaining units and **R_gpu** = each GPU type's rate in units per hour. N is recorded in 4a, and R_gpu in every session, from the human's Colab page (a screenshot or the exact text, in DECISIONS) before any run.
+  - **Spend is tracked from the units actually spent per run** *(amended 2026-12-05)*: each session's VM hours × the rate of the GPU it got, recorded in `environment.json` (and, for the spike, per session in `spike.json`). The cap applies to the sum of actual units.
   - **Step 4 cap = ⌊N/2⌋ units.** It covers the spike, the 6 runs, inference and re-runs. Step 5 gets the rest.
   - **U** is the update count per run: 9,564 canonically, or the post-cut value after the one allowed budget change.
-  - **Planned Step 4 spend** = R_gpu × (spike hours + 6 × U × the measured time per update + inference hours), using the measured GPU. It must be ≤ **2/3 of the cap**, so a third stays for re-runs. Otherwise epochs are cut once, before Lock 1 (see Training recipe).
-  - **Step 5 projection,** in 4a: R_gpu × (Σ over 15 runs of that configuration's measured time per update × U, plus inference). The 15 runs are ResNet-50, ViT-S/16 (DeiT-S) and MambaVision-T × 3 seeds, plus the KAN head and its MLP-head partner × 3 seeds each on ResNet-50. It must be ≤ N − ⌊N/2⌋, or Step 5's scope is reopened before Step 4 training. The 12-run figure (without the MLP partner) is also shown. *(Amended 2026-12-04 in PR 4a, human Q-B: 12 → 15 runs.)*
+  - **Planned Step 4 spend** = the spike's actual units + R_gpu × 6 × (U × the measured time per update + inference hours), using the GPU each configuration was measured on and its rate. It must be ≤ **2/3 of the cap**, so a third stays for re-runs. Otherwise epochs are cut once, before Lock 1 (see Training recipe).
+  - **Step 5 projection,** in 4a: Σ over 15 runs of that configuration's R_gpu × (measured time per update × U, plus inference), each at the rate of the GPU it was measured on. The 15 runs are ResNet-50, ViT-S/16 (DeiT-S) and MambaVision-T × 3 seeds, plus the KAN head and its MLP-head partner × 3 seeds each on ResNet-50. It must be ≤ N − ⌊N/2⌋, or Step 5's scope is reopened before Step 4 training. The 12-run figure (without the MLP partner) is also shown. *(Amended 2026-12-04 in PR 4a, human Q-B: 12 → 15 runs.)*
   - **After a cut,** both projections are recomputed with the new U and rechecked before Lock 1, and U is recorded in Lock 1.
 
 ### Evaluation and statistics
@@ -706,8 +710,8 @@ checkpoints/step-4/                                        # git-ignored; SHA-25
 - **Identical (tier 1):**
   - the v1-aux phrase files and approvals, the exposure-balancing plan, the `sampling_plan.json` files, augmentation parameters, patch labels, fold assignments, and all audit outputs, given the same commit and inputs, on any machine;
   - every harness statistic, given the same predictions files.
-- **Tier 2 (±0.005 AUROC):** training and inference re-run on the **same GPU type** with the same software versions. GPU kernels and bf16 make bit-identity unrealistic; deterministic-op fallbacks are listed in `environment.json`.
-- **Not guaranteed:** identity across GPU types (G4 vs L4) beyond tier 2; the rendered PNG bytes across Chromium versions (as in v1, recorded per dataset).
+- **Tier 2 (±0.005 AUROC):** training and inference re-run with the same software versions on **any supported GPU type** (G4, A100, H100, L4). GPU kernels and bf16 make bit-identity unrealistic; deterministic-op fallbacks are listed in `environment.json`. *(Amended 2026-12-05, human, for GPU availability: was "on the same GPU type". Agreement across GPU types within tier 2 is assumed, not measured; see `paper/notes.md`.)*
+- **Not guaranteed:** bit-identity across GPU types or micro-batch sizes; the rendered PNG bytes across Chromium versions (as in v1, recorded per dataset).
 - **Recorded:**
   - git commit and dirty flag (training refuses a dirty tree);
   - run arguments and the config hash;
@@ -773,8 +777,8 @@ checkpoints/step-4/                                        # git-ignored; SHA-25
 ## Supported platforms (required)
 
 - **macOS (M3) and Linux (Colab)** only, as before. Windows paths are out of scope.
-- **GPU training:** CUDA on a Colab G4. An L4 only after it has been measured (see Compute). CPU or MPS on the Mac is only for the smoke test.
-- **mamba-ssm** (Step 5) must work on the Colab GPU type. The spike checks this. It isn't required on the Mac.
+- **GPU training:** CUDA on a Colab G4, A100, H100 or L4 (see Compute); T4 and TPU are refused. CPU or MPS on the Mac is only for the smoke test.
+- **mamba-ssm** (Step 5) must work on the session's GPU. Its wheel is built per GPU arch (sm_80, sm_89, sm_90, sm_120) with `third_party/mamba-ssm/c++20.patch` and kept on Drive keyed by arch. The kernel check (forward and backward against the reference scan) runs **in every session on that session's GPU** and gates MambaVision's use. It isn't required on the Mac.
 
 ## Destructive operations (required)
 
@@ -919,7 +923,7 @@ v1-aux and the probes are generated data. The v1 generator's target-vs-decoy gua
 
 20. **Probe renders:** 20 pages each; scale-probe skips are counted.
 21. **Smoke test:** 20 pairs, 10 updates on CPU or MPS; finite loss; predictions (score and logit) written in the contract format.
-22. **Spike:** run on Colab, with `spike.json` complete for all four configurations on the GPU it got, and L4 marked measured or unmeasured.
+22. **Spike:** run on Colab, with `spike.json` complete for all configurations, each with the GPU and rate it was measured on.
 23. **End to end:** `evaluate` and `compare` in Step 4 mode on one real seed's predictions.
 
 **By the human, by eye:**

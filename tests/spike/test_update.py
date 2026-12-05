@@ -53,7 +53,7 @@ def test_accumulation_matches_unsplit(monkeypatch):
     import torch
 
     ref_loss, ref_grads, ref_params = _run(8, monkeypatch)
-    for micro in (4, 2, [3, 5]):
+    for micro in (4, 2, 1, [3, 5]):  # every fallback a smaller GPU may need keeps the 8-pair update
         loss, grads, params = _run(micro, monkeypatch)
         assert loss == pytest.approx(ref_loss, abs=1e-6)
         for a, b in zip(grads["g"], ref_grads["g"], strict=True):

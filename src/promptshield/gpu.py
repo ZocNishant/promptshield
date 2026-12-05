@@ -1,0 +1,65 @@
+"""Which Colab GPUs Step 4 and 5 run on (DECISIONS 2026-12-05, any supported Colab GPU).
+
+    uv run --no-sync python -m promptshield.gpu
+
+Plain words: four GPU types are supported, told apart by their CUDA compute capability:
+
+| Colab | GPU | capability | arch |
+| --- | --- | --- | --- |
+| G4 | NVIDIA RTX PRO 6000 Blackwell | 12.0 | sm_120 |
+| A100 | NVIDIA A100 | 8.0 | sm_80 |
+| H100 | NVIDIA H100 | 9.0 | sm_90 |
+| L4 | NVIDIA L4 | 8.9 | sm_89 |
+
+Anything else is refused with a reason: no CUDA GPU (a TPU or CPU runtime), a GPU without native
+bf16 (compute capability below 8.0, such as the T4), or another CUDA GPU this project hasn't
+supported. The command prints the supported GPU's record as JSON (exit 0) or the reason (exit 2).
+"""
+
+import json
+import sys
+
+SUPPORTED = {(12, 0): "G4", (8, 0): "A100", (9, 0): "H100", (8, 9): "L4"}
+ARCHS = tuple(f"sm_{major}{minor}" for major, minor in SUPPORTED)
+_USE = "use a Colab G4 (RTX PRO 6000), A100, H100 or L4"
+
+
+class UnsupportedGPU(RuntimeError):
+    """Not a GPU this project runs on; the message says why."""
+
+
+def classify(name: str, capability: tuple[int, int]) -> dict:
+    """The record for a supported GPU; UnsupportedGPU with the reason for any other."""
+    major, minor = capability
+    arch = f"sm_{major}{minor}"
+    if capability < (8, 0):
+        raise UnsupportedGPU(f"{name} ({arch}) has no native bf16, which training needs: {_USE} "
+                             "(the T4 is not supported)")
+    if capability not in SUPPORTED:
+        raise UnsupportedGPU(f"{name} ({arch}) is not a supported GPU: {_USE}")
+    return {"gpu": name, "colab": SUPPORTED[capability], "arch": arch, "capability": f"{major}.{minor}"}
+
+
+def current() -> dict:
+    """This machine's GPU (device 0), checked; UnsupportedGPU if there is no supported CUDA GPU."""
+    import torch
+
+    if not torch.cuda.is_available():
+        raise UnsupportedGPU(f"no CUDA GPU (a TPU or CPU runtime is not CUDA): {_USE}")
+    rec = classify(torch.cuda.get_device_name(0), torch.cuda.get_device_capability(0))
+    return {**rec, "memory_bytes": torch.cuda.get_device_properties(0).total_memory}
+
+
+def main(argv: list[str] | None = None) -> int:
+    del argv
+    try:
+        rec = current()
+    except UnsupportedGPU as exc:
+        print(f"error: unsupported runtime: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(rec))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

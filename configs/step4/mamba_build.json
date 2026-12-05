@@ -4,9 +4,14 @@
   "sdist_url": "https://files.pythonhosted.org/packages/af/48/aa7bec0efc7453fa0512276c0069c854bf684219050294266534bfef34bb/mamba_ssm-2.3.2.post1.tar.gz",
   "sdist_sha256": "104cc47e9101e5401a675fa2b784f2952b9b037f3b1dd83b5ac544394e95d028",
   "patch": "third_party/mamba-ssm/c++20.patch",
-  "patch_sha256": "2f16d9c3c9f6711030c9293c38ecc957ac7f47ff6a3874014054e9b37ae73aa5",
-  "patched_setup_py_sha256": "59406860660e406a235e27b6b89fc108a13756e05b0a9c525be8ab9f99c5efe8",
-  "gencode": ["sm_89", "sm_120"],
+  "patch_sha256": "a3e1dbf4484123cd5abbd2a417ae1fed9e3cc517ec1bea79579d75dd938d8b28",
+  "patched_setup_py_sha256": "956444c02abad23603b5d20bac162fb7a2a0a51d581ad7d261625ff18b822dc5",
+  "archs": ["sm_120", "sm_80", "sm_90", "sm_89"],
   "drive_wheel_dir": "wheels",
-  "wheel": null
+  "wheels": {
+    "sm_120": null,
+    "sm_80": null,
+    "sm_90": null,
+    "sm_89": null
+  }
 }

@@ -90,9 +90,11 @@ def test_ref_scan_timing_writes_the_data_point(tmp_path, monkeypatch):
     monkeypatch.setattr(ref_scan_timing, "build_model", _tiny_mamba_build(mod))
     monkeypatch.setattr(ref_scan_timing, "ensure_importable", lambda: "stub")
     out = tmp_path / "ref-scan-timing.json"
-    args = ["--out", str(out), "--device", "cpu", "--spike-config", str(_small_config(tmp_path))]
+    args = ["--out", str(out), "--device", "cpu", "--spike-config", str(_small_config(tmp_path)), "--r-gpu", "5.0"]
     assert ref_scan_timing.main(args) == 0
     rec = json.loads(out.read_text())
+    assert rec["r_gpu"] == 5.0 and rec["environment"]["gpu"] == "cpu"
+    assert rec["units_per_update"] == pytest.approx(rec["gpu_update"]["mean_s"] / 3600 * 5.0)
     assert rec["status"] == "ok" and rec["stage"] == "done" and rec["mamba_ssm_source"] == "stub"
     assert rec["micro_pairs"] == 8 and len(rec["gpu_update"]["times_s"]) == 2
     assert rec["reference_scan_calls_per_update"] == 1 and rec["mixers"] == 1  # one 8-pair micro-batch, one mixer

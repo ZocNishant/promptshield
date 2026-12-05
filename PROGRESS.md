@@ -407,9 +407,14 @@ Format:
     - `promptshield.spike.mamba_install` installs into the venv with locked packages pinned; it builds and installs from the patched sdist, or later installs the recorded wheel from Drive. No causal-conv1d. The main notebook's install cell now uses it.
     - `promptshield.spike.mamba_check`: forward and backward against the reference scan, at upstream's tolerances. It gates the wheel's save to Drive and the `mambavision_t` run (new stage `kernel_check`).
     - `promptshield.spike.ref_scan_timing`: the reference-scan update time, as a data point only. The reference scan moved to `src/promptshield/models/mamba_reference.py`.
-    - `report --prior-spike-hours`; notebook `notebooks/step4a_mamba_rerun_colab.ipynb` (MambaVision only, same GPU and rate, outputs in `results/step-4/spike-rerun/`).
+    - Notebook `notebooks/step4a_mamba_rerun_colab.ipynb` (MambaVision only, outputs in `results/step-4/spike-rerun/`).
+  - **Any supported Colab GPU (human, 2026-12-05; DECISIONS):**
+    - `promptshield.gpu` supports G4, A100, H100 and L4, and refuses T4, TPU and other GPUs. The run, install and timing CLIs and both notebooks check it.
+    - The patch builds one arch per wheel (80, 89, 90 or 120). Wheels are keyed by arch on Drive and in `mamba_build.json`, and the kernel check runs every session on that GPU.
+    - Report schema `step4a-spike/2`: sessions with their own GPU and rate, `--prior-report`, and parts from different GPUs merge. The budget is costed per config at its own rate, with spike units actually spent; `spike.md` has GPU columns.
+    - Spec, paper threats line, and tests updated. Local run: `uv run pytest` → 1260 passed, 2 skipped; `uv run ruff check` clean.
 - **Next:**
-  1. **The human runs `notebooks/step4a_mamba_rerun_colab.ipynb`** with a new bundle of this branch. Then: commit `results/step-4/spike-rerun/`; record the `WHEEL_CONFIG_ENTRY` in `configs/step4/mamba_build.json` if the wheel was saved; add a DECISIONS entry with the re-run's result.
+  1. **The human runs `notebooks/step4a_mamba_rerun_colab.ipynb`** on any supported GPU, with a new bundle of this branch. Then: commit `results/step-4/spike-rerun/`; record the `WHEEL_CONFIG_ENTRY` under that arch in `configs/step4/mamba_build.json` if a wheel was saved; add a DECISIONS entry with the re-run's result.
   2. 4e: `param_groups` also skips parameters marked `_no_weight_decay` (MambaVision `A_log`, `D`; DECISIONS 2026-12-04). Not needed for the spike.
   3. Codex review; the human runs `uv run pytest`, reads the diff and merges.
 - **Blockers:**

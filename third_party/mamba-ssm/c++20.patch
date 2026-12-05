@@ -15,21 +15,29 @@ and issue #1088). torch >= 2.14's ATen headers need C++20; upstream's hard-coded
 torch's own default.
 
 Change 2, ours (not in PR #1000): the nine hard-coded -gencode targets (sm_75 ... sm_121) are
-replaced by sm_89 (L4) and sm_120 (the Colab G4, RTX PRO 6000 Blackwell), to shorten the build.
+replaced by one target per build, named by the environment variable PROMPTSHIELD_MAMBA_ARCH and
+limited to the four Colab GPUs this project supports: 80 (A100), 89 (L4), 90 (H100), 120 (the Colab
+G4, RTX PRO 6000 Blackwell); any other value stops the build. One wheel per GPU architecture, built
+on that GPU (DECISIONS 2026-12-05, any supported Colab GPU), and a quarter of the compile work of
+four targets.
 TORCH_CUDA_ARCH_LIST can't do this: setup.py passes its own -gencode flags, so torch adds none.
 
 --- a/setup.py
 +++ b/setup.py
-@@ -178,27 +178,12 @@
+@@ -178,27 +178,15 @@
          if bare_metal_version.major != torch_cuda_version.major:
              os.environ["TORCH_CUDA_ARCH_LIST"] = ""
  
-+        # promptshield: only the GPUs this project runs on (Colab G4 = RTX PRO 6000 Blackwell, sm_120;
-+        # L4 = Ada, sm_89), instead of nine upstream targets. Not part of upstream PR #1000.
++        # promptshield: one GPU target per build, named by PROMPTSHIELD_MAMBA_ARCH and limited to the
++        # Colab GPUs this project supports: A100 = sm_80, L4 = sm_89, H100 = sm_90,
++        # G4 (RTX PRO 6000 Blackwell) = sm_120.
++        # Replaces the nine upstream targets. Not part of upstream PR #1000.
++        _promptshield_arch = os.environ.get("PROMPTSHIELD_MAMBA_ARCH", "")
++        if _promptshield_arch not in ("80", "89", "90", "120"):
++            raise RuntimeError("PROMPTSHIELD_MAMBA_ARCH must be 80, 89, 90 or 120, got " + repr(_promptshield_arch))
          cc_flag.append("-gencode")
 -        cc_flag.append("arch=compute_75,code=sm_75")
-+        cc_flag.append("arch=compute_89,code=sm_89")
-         cc_flag.append("-gencode")
+-        cc_flag.append("-gencode")
 -        cc_flag.append("arch=compute_80,code=sm_80")
 -        cc_flag.append("-gencode")
 -        cc_flag.append("arch=compute_87,code=sm_87")
@@ -48,11 +56,11 @@ TORCH_CUDA_ARCH_LIST can't do this: setup.py passes its own -gencode flags, so t
 -            cc_flag.append("arch=compute_110,code=sm_110")
 -            cc_flag.append("-gencode")
 -            cc_flag.append("arch=compute_121,code=sm_121")
-+        cc_flag.append("arch=compute_120,code=sm_120")
++        cc_flag.append("arch=compute_" + _promptshield_arch + ",code=sm_" + _promptshield_arch)
  
  
      # HACK: The compiler flag -D_GLIBCXX_USE_CXX11_ABI is set to be the same as
-@@ -210,10 +195,10 @@
+@@ -210,10 +198,10 @@
      if HIP_BUILD:
  
          extra_compile_args = {
@@ -65,7 +73,7 @@ TORCH_CUDA_ARCH_LIST can't do this: setup.py passes its own -gencode flags, so t
                  f"--offload-arch={os.getenv('HIP_ARCHITECTURES', 'native')}",
                  "-U__CUDA_NO_HALF_OPERATORS__",
                  "-U__CUDA_NO_HALF_CONVERSIONS__",
-@@ -223,11 +208,11 @@
+@@ -223,11 +211,11 @@
          }
      else:
          extra_compile_args = {

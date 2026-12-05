@@ -42,3 +42,4 @@ Backed by `results/step-3/summary.json` (built by `scripts/step3_summary.py` fro
 ## Step 4 threats to validity (spec, 2026-12-04)
 
 - **Claude-only families:** `credential_request` and `data_exfiltration` attacks are 100% Claude-drafted, in every v1 split (train 28, val 6, test_id 6) and in v1-aux (36 each), because GPT's drafts for them were discarded (DECISIONS 2026-11-26). Drafting-source effects can only be checked on `direct_command` and `fake_button`.
+- **Mixed GPU types (DECISIONS 2026-12-05, any supported Colab GPU):** runs inside one comparison (aux vs no-aux seeds; Step 5's backbones) may have trained on different GPUs (G4, A100, H100, L4) and with different micro-batch sizes, at the same effective update. Agreement across GPU types is assumed to be within the tier-2 tolerance (±0.005 AUROC), not measured. Each run's GPU is shown in every results table, so a GPU-confounded difference can be seen.
