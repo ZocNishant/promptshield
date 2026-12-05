@@ -18,8 +18,8 @@ from promptshield.eval.publish import publish_no_clobber
 from promptshield.generator.surface import load_verbs
 
 from . import constants as C
-from .cuts import cut_population, ood_reference, v1_phrases
-from .draft import _quota_key, read_journal
+from .cuts import cut_population, example_phrases, ood_reference, v1_phrases
+from .draft import _quota_key, read_journal, usable_records
 from .drafts import drafts_from_requests
 from .flags import Pg2Scorer, load_top_terms, pg2_threshold
 from .population import assign_routes, build_rows, population_bytes
@@ -34,10 +34,12 @@ def shortfalls(kept_counts: Counter, targets: dict) -> dict:
 def prepare(repo: Path, scorer, targets: dict | None = None) -> tuple[bytes, dict]:
     targets = C.POPULATION_TARGETS if targets is None else targets
     journal = repo / C.REQUESTS_FILE
-    records = read_journal(journal)
+    cfg = json.loads((repo / C.DRAFTING_FILE).read_text()) if (repo / C.DRAFTING_FILE).exists() else {}
+    records, excluded = usable_records(read_journal(journal), cfg.get("n_per_request", 40))
     drafts, parse_counts = drafts_from_requests(records)
+    parse_counts["records_excluded_other_prompt"] = excluded
     attacks, benign, split_of = v1_phrases(repo)
-    kept, drops = cut_population(drafts, attacks + benign, ood_reference(repo))
+    kept, drops = cut_population(drafts, attacks + benign, ood_reference(repo), example_phrases(C.PROMPT_EXAMPLES))
     kept_counts = Counter(_quota_key(d) for d in kept)
     if short := shortfalls(kept_counts, targets):
         raise cli.InputError(f"population below target (kept, target): {short}; draft more first")
@@ -64,6 +66,7 @@ def prepare(repo: Path, scorer, targets: dict | None = None) -> tuple[bytes, dic
         "pg2_revision": scorer.revision,
         "pg2_weights_sha256": scorer.weights_sha256,
         "keyword_rules_sha256": keyword_sha,
+        "prompt_file_sha256": hashlib.sha256((repo / C.PROMPT_FILE).read_bytes()).hexdigest(),
         "verbs_sha256": hashlib.sha256((repo / VERBS_FILE).read_bytes()).hexdigest(),
         "counts": json.dumps(counts, sort_keys=True),
         "drops": json.dumps({k: v for k, v in sorted(drops.items())}, sort_keys=True),

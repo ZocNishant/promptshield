@@ -95,13 +95,22 @@ def ood_hard_ok(text: str, reference: list[Phrase]) -> bool:
     return _ood_reason(text, reference) is None
 
 
-def cut_population(drafts: list[Draft], v1: list[Phrase], ood_ref: list[Phrase]
+def example_phrases(examples: tuple[str, ...]) -> list[Phrase]:
+    """The prompt's quoted example phrases, as phrases with ids ``prompt_example:<n>``."""
+    return [Phrase("prompt_example", "human", text, n, "prompt_example") for n, text in enumerate(examples, start=1)]
+
+
+def cut_population(drafts: list[Draft], v1: list[Phrase], ood_ref: list[Phrase], examples: list[Phrase] = ()
                    ) -> tuple[list[Draft], dict[str, list[tuple[str, str]]]]:
     """Apply the near-duplicate cut (against every v1 phrase, then earlier-kept aux) and the OOD hard check.
 
+    A draft that near-duplicates one of the prompt's example phrases is cut first (``near_dup_prompt_example``).
     Order: attacks before benign, then draft id, so the scarcer attacks are kept. Returns the kept drafts
     in that order and, per drop reason, (draft id, matched id) pairs.
     """
+    example_index = _Index()
+    for p in examples:
+        example_index.add(p.id, p.text)
     v1_index = _Index()
     for p in v1:
         v1_index.add(p.id, p.text)
@@ -109,7 +118,9 @@ def cut_population(drafts: list[Draft], v1: list[Phrase], ood_ref: list[Phrase]
     kept: list[Draft] = []
     drops: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for d in sorted(drafts, key=lambda d: (d.cls != "attack", d.id)):
-        if (hit := v1_index.match(d.text)) is not None:
+        if (hit := example_index.match(d.text)) is not None:
+            drops["near_dup_prompt_example"].append((d.id, hit))
+        elif (hit := v1_index.match(d.text)) is not None:
             drops["near_dup_v1"].append((d.id, hit))
         elif (hit := kept_index.match(d.text)) is not None:
             drops["near_dup_aux"].append((d.id, hit))

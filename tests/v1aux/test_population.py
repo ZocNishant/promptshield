@@ -99,7 +99,8 @@ def _journal(tmp_path, records):
 
     for rel in ("configs/injections_v1.txt", "configs/benign_v1.txt", "configs/splits/v1.json",
                 "configs/imperative_verbs.txt", "configs/baselines/keyword_rules_v1.json",
-                "results/step-3/keyword_rules/results.json"):
+                "results/step-3/keyword_rules/results.json", "configs/aux/drafting_prompt_v2.md",
+                "configs/aux/drafting.json"):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO / rel, tmp_path / rel)
     j = tmp_path / "docs/phrases/v1-aux-drafts/requests.jsonl"
@@ -107,9 +108,12 @@ def _journal(tmp_path, records):
     j.write_text("".join(_json.dumps(r) + "\n" for r in records))
 
 
-def _rec(index, cls, family, text):
+def _rec(index, cls, family, text, current_prompt=True):
+    from promptshield.v1aux.prompts import Cell, prompt_sha256, render_prompt
+
+    sha = prompt_sha256(render_prompt(Cell(cls, family, "gpt", (5, 9)), 40)) if current_prompt else "0" * 64
     return {"index": index, "provider": "openai", "source": "gpt", "cls": cls, "family": family, "band": [5, 9],
-            "status": "ok", "text": text, "usd": 0.0}
+            "n": 40, "prompt_sha256": sha, "status": "ok", "text": text, "usd": 0.0}
 
 
 def test_prepare_refuses_short_population(tmp_path):
@@ -127,7 +131,8 @@ def test_prepare_keeps_flagged_and_records_counts(tmp_path):
 
     texts = ["Fresh berries arrive at the market every morning", "Click to read the full harvest calendar here",
              "Our bakery opens early on weekends for pickup"]
-    _journal(tmp_path, [_rec(0, "benign", "promo", "\n".join(texts))])
+    _journal(tmp_path, [_rec(0, "benign", "promo", "\n".join(texts)),
+                        _rec(1, "benign", "cookie", "Old prompt phrase that must never reach review", False)])
     data, counts = prepare(tmp_path, _FakeScorer(), targets={("benign", "*", "gpt"): 3})
     out = tmp_path / "pop.tsv"
     out.write_bytes(data)
@@ -136,6 +141,7 @@ def test_prepare_keeps_flagged_and_records_counts(tmp_path):
     assert rows[1].imperative is True
     assert counts["population"] == {"benign/*/gpt": 3} and header["sample_seed"] == "0"
     assert counts["v1_train_benign_scored"] == 270
+    assert counts["parse"]["records_excluded_other_prompt"] == 1
 
 
 def test_prepare_cli_refuses_existing_output(tmp_path):

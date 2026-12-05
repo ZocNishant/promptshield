@@ -151,3 +151,18 @@ def test_openai_reply_maps_status():
     assert OpenAIProvider(cfg, {"in": 1, "out": 1}, client=client("stop")).send("p").status == "ok"
     assert OpenAIProvider(cfg, {"in": 1, "out": 1}, client=client("length")).send("p").status == "truncated"
     assert OpenAIProvider(cfg, {"in": 1, "out": 1}, client=client("stop", "no")).send("p").status == "refused"
+
+
+def test_records_from_another_prompt_are_excluded(tmp_path):
+    from promptshield.v1aux.draft import usable_records
+
+    provider = FakeProvider()
+    _run(tmp_path, provider, pilot=2)
+    records = read_journal(tmp_path / "requests.jsonl")
+    stale = dict(records[0], prompt_sha256="0" * 64)
+    usable, excluded = usable_records([stale, records[1]], n=4)
+    assert usable == [records[1]] and excluded == 1
+    # Drafting counts ignore excluded records: a re-run sends a new request for that cell.
+    (tmp_path / "requests.jsonl").write_text(json.dumps(stale) + "\n" + json.dumps(records[1]) + "\n")
+    summary, _, _ = _run(tmp_path, FakeProvider())
+    assert summary["excluded_records"] == 1

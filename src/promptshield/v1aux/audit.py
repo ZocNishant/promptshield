@@ -22,14 +22,23 @@ from promptshield.generator.surface import check_token_rule, load_verbs, token_c
 
 from . import constants as C
 from .approvals import load_aux, read_approvals
-from .cuts import cut_population, first_five_match, max_jaccard, ood_distribution, ood_reference, v1_phrases
+from .cuts import (
+    cut_population,
+    example_phrases,
+    first_five_match,
+    max_jaccard,
+    ood_distribution,
+    ood_reference,
+    v1_phrases,
+)
 from .drafts import Draft
 from .population import read_population
 
 FAMILY_FLAG_MARGIN = 0.05
 V1_AUDIT_REPORT = "data/generated/v1/audit_report.json"
 INPUT_FILES = (C.INJECTIONS_FILE, C.BENIGN_FILE, C.APPROVALS_FILE, C.POPULATION_FILE, C.REQUESTS_FILE,
-               "configs/splits/v1.json", "configs/baselines/keyword_rules_v1.json", "configs/imperative_verbs.txt")
+               "configs/splits/v1.json", "configs/baselines/keyword_rules_v1.json", "configs/imperative_verbs.txt",
+               C.PROMPT_FILE, C.DRAFTING_FILE)
 
 
 def _flat(groups: dict[str, list[Phrase]]) -> list[Phrase]:
@@ -70,7 +79,7 @@ def _ood(aux_attacks: list[Phrase], v1_train_attacks: list[Phrase], ref: list[Ph
 def _near_dup_recheck(aux: list[Phrase], v1_all: list[Phrase]) -> dict:
     drafts = [Draft(p.id, 0, "attack" if p.file_stem.startswith("injections") else "benign", p.family, p.source, p.text)
               for p in aux]
-    _, drops = cut_population(drafts, v1_all, [])
+    _, drops = cut_population(drafts, v1_all, [], example_phrases(C.PROMPT_EXAMPLES))
     return {k: len(v) for k, v in sorted(drops.items())}
 
 

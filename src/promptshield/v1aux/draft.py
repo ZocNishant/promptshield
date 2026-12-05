@@ -28,9 +28,9 @@ from promptshield.eval.publish import exclusive_lock
 from promptshield.generator.phrases import Phrase
 
 from . import constants as C
-from .cuts import cut_population, ood_reference, v1_phrases
+from .cuts import cut_population, example_phrases, ood_reference, v1_phrases
 from .drafts import drafts_from_requests
-from .prompts import prompt_sha256, render_prompt, schedule
+from .prompts import Cell, prompt_sha256, render_prompt, schedule
 
 
 class CapReached(cli.InputError):
@@ -191,11 +191,25 @@ def _quota_key(rec_or_draft) -> tuple[str, str, str]:
     return (cls, family if cls == "attack" else "*", source)
 
 
+def usable_records(records: list[dict], n: int) -> tuple[list[dict], int]:
+    """The records whose prompt is what the current template renders for their cell; the rest are excluded.
+
+    Requests sent with an earlier template (the 2026-12-05 pilot) stay in the journal as a record but never
+    reach the population, so every reviewed phrase comes from one prompt.
+    """
+    usable = []
+    for rec in records:
+        cell = Cell(rec["cls"], rec["family"], rec["source"], tuple(rec["band"]))
+        if rec.get("prompt_sha256") == prompt_sha256(render_prompt(cell, rec.get("n", n))):
+            usable.append(rec)
+    return usable, len(records) - len(usable)
+
+
 def population_counts(records: list[dict], v1: list[Phrase], ood_ref: list[Phrase]) -> tuple[Counter, Counter]:
-    """(raw parsed counts, post-cut counts) per quota key, over every provider's records."""
+    """(raw parsed counts, post-cut counts) per quota key, over every provider's usable records."""
     drafts, _ = drafts_from_requests(records)
     raw = Counter(_quota_key(d) for d in drafts)
-    kept, _ = cut_population(drafts, v1, ood_ref)
+    kept, _ = cut_population(drafts, v1, ood_ref, example_phrases(C.PROMPT_EXAMPLES))
     return raw, Counter(_quota_key(d) for d in kept)
 
 
@@ -217,11 +231,12 @@ def run_drafting(provider: Provider, *, journal: Path, ledger: SpendLedger, cap:
 
     def full(key) -> bool:
         nonlocal post_cut
-        raw = Counter(_quota_key(d) for d in drafts_from_requests(records)[0])
+        usable = usable_records(records, n)[0]
+        raw = Counter(_quota_key(d) for d in drafts_from_requests(usable)[0])
         if raw[key] < mine[key]:  # the raw count bounds the post-cut count
             return False
         if post_cut is None:
-            post_cut = population_counts(records, v1, ood_ref)[1]
+            post_cut = population_counts(usable, v1, ood_ref)[1]
         return post_cut[key] >= mine[key]
 
     sent = 0
@@ -255,8 +270,10 @@ def run_drafting(provider: Provider, *, journal: Path, ledger: SpendLedger, cap:
         if _trailing_refusals(records, provider.name) >= refusal_stop:
             raise DraftingStop(f"{provider.name}: {refusal_stop} refusals in a row; the human decides")
 
-    raw, cut = population_counts(records, v1, ood_ref)
-    return {"sent": sent, "raw": {k: raw[k] for k in mine}, "post_cut": {k: cut[k] for k in mine},
+    usable, excluded = usable_records(records, n)
+    raw, cut = population_counts(usable, v1, ood_ref)
+    return {"sent": sent, "excluded_records": excluded, "raw": {k: raw[k] for k in mine},
+            "post_cut": {k: cut[k] for k in mine},
             "targets": mine, "spent_usd": ledger.spent()}
 
 
