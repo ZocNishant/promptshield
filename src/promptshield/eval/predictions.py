@@ -111,10 +111,11 @@ def _parse_header(line: str, where: str) -> dict:
     return header
 
 
-def _lines(path: Path) -> list[str]:
-    """The file's lines, after refusing a BOM. CRLF endings and trailing blank lines are accepted."""
+def _lines(path: Path, raw: bytes | None = None) -> list[str]:
+    """The file's lines, after refusing a BOM. CRLF endings and trailing blank lines are accepted.
+    ``raw``: the file's bytes, already read (so a caller can hash and parse the very same bytes)."""
     try:
-        raw = Path(path).read_bytes()
+        raw = Path(path).read_bytes() if raw is None else raw
     except FileNotFoundError:
         raise PredictionsError(f"{path}: predictions file is missing") from None
     except OSError as exc:
@@ -131,7 +132,7 @@ def _lines(path: Path) -> list[str]:
     return lines
 
 
-def read_predictions(path: Path, dataset: EvalDataset, split: str) -> Predictions:
+def read_predictions(path: Path, dataset: EvalDataset, split: str, raw: bytes | None = None) -> Predictions:
     """Plain words: read one split's predictions file and refuse it unless it is exactly right.
 
     It must have a header that names this split, this dataset's fingerprint and this split file's
@@ -141,7 +142,7 @@ def read_predictions(path: Path, dataset: EvalDataset, split: str) -> Prediction
     if split not in EVAL_SPLITS:
         raise PredictionsError(f"split {split!r} is not evaluated (allowed: {', '.join(EVAL_SPLITS)})")
     path = Path(path)
-    lines = _lines(path)
+    lines = _lines(path, raw)
     if not lines:
         raise PredictionsError(f"{path}: empty file: no predictions")
     header = _parse_header(lines[0], f"{path}:1")

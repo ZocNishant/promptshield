@@ -17,7 +17,7 @@ from promptshield.eval.metrics import auroc
 from promptshield.eval.predictions import PredictionsError, predictions_name
 
 sys.path.insert(0, str(Path(__file__).parent))
-from step4_helpers import make_images, write_arm, write_folder
+from step4_helpers import logit_rule, make_images, write_arm, write_folder
 
 N = 60
 pytestmark = pytest.mark.filterwarnings("ignore:'penalty' was deprecated:FutureWarning")  # reference fits
@@ -166,7 +166,7 @@ def data(fx):
     return load_eval_dataset(fx.root, split_file=fx.split_file, repo=fx.repo)
 
 
-def ok(path):
+def ok(path, **identity):
     return None
 
 
@@ -180,32 +180,32 @@ def files(data, tmp_path):
 def test_refuses_without_binding(data, files):
     model_files, oracle_file = files
     with pytest.raises(TypeError):
-        incremental_value(model_files, oracle_file, data, "test_ood", N)  # no permissive default
+        incremental_value(model_files, oracle_file, data, "test_ood", N, arm="arm")  # no permissive default
     read = []
 
-    def refuse(path):
+    def refuse(path, **identity):
         read.append(path)
         raise PredictionsError(f"{path}: not bound to Lock 2")
 
     with pytest.raises(PredictionsError, match="Lock 2"):
-        incremental_value(model_files, oracle_file, data, "test_ood", N, binding=refuse)
+        incremental_value(model_files, oracle_file, data, "test_ood", N, arm="arm", binding=refuse)
     assert len(read) == 1
 
 
 def test_unbound_file_refused(data, files):
     model_files, oracle_file = files
 
-    def lock2(path):
+    def lock2(path, **identity):
         if path == oracle_file:
             raise PredictionsError(f"{path}: header lock2_sha256 differs from Lock 2")
 
     with pytest.raises(PredictionsError, match="lock2"):
-        incremental_value(model_files, oracle_file, data, "test_ood", N, binding=lock2)
+        incremental_value(model_files, oracle_file, data, "test_ood", N, arm="arm", binding=lock2)
 
 
 def test_file_level_matches_reference(data, files):
     model_files, oracle_file = files
-    out = incremental_value(model_files, oracle_file, data, "test_ood", N, binding=ok)
+    out = incremental_value(model_files, oracle_file, data, "test_ood", N, arm="arm", binding=ok)
     images = data.split("test_ood")
     y = np.array([i.has_injection for i in images])
     folds = np.array([fold_of("test_ood", i.attack_cluster_id) for i in images])
@@ -224,7 +224,7 @@ def test_saturated_scores_use_logit(data, files, tmp_path):
     from promptshield.eval.predictions import read_predictions
     p = read_predictions(model_files[0], data, "test_ood")
     assert p.logits  # the analysis input is the declared logit, never the score
-    out = incremental_value({0: model_files[0]}, oracle_file, data, "test_ood", N, binding=ok)
+    out = incremental_value({0: model_files[0]}, oracle_file, data, "test_ood", N, arm="arm", binding=ok)
     images = data.split("test_ood")
     m = np.array([p.logits[None][i.index] for i in images])
     o = np.array([read_predictions(oracle_file, data, "test_ood").scores[None][i.index] for i in images])
@@ -241,7 +241,7 @@ def test_model_file_without_logits_refused(data, tmp_path, files):
     rows = [{"index": i.index, "score": 0.5} for i in data.split("val")]
     write_predictions(legacy / predictions_name("val"), make_header("l", "val", data, {"frozen": {}}), rows, data)
     with pytest.raises(PredictionsError, match="logit"):
-        incremental_value({0: legacy / predictions_name("val")}, oracle_file, data, "val", N, binding=ok)
+        incremental_value({0: legacy / predictions_name("val")}, oracle_file, data, "val", N, arm="arm", binding=ok)
 
 
 def test_unavailable_rules(data, files, monkeypatch):
@@ -257,18 +257,80 @@ def test_unavailable_rules(data, files, monkeypatch):
 
     monkeypatch.setattr(iv, "cross_fit_gain", flaky(10_000))
     n = 300
-    few = incremental_value({0: model_files[0]}, oracle_file, data, "test_ood", n, binding=ok)
+    few = incremental_value({0: model_files[0]}, oracle_file, data, "test_ood", n, arm="arm", binding=ok)
     assert few["status"] == "ok" and few["excluded_draws"] == 0
     calls["n"] = 0
     monkeypatch.setattr(iv, "cross_fit_gain", flaky(150))  # 2 of 300 draws: ≤ 1%, excluded and counted
-    some = incremental_value({0: model_files[0]}, oracle_file, data, "test_ood", n, binding=ok)
+    some = incremental_value({0: model_files[0]}, oracle_file, data, "test_ood", n, arm="arm", binding=ok)
     assert some["status"] == "ok" and some["excluded_draws"] == 2
     calls["n"] = 0
     monkeypatch.setattr(iv, "cross_fit_gain", flaky(20))  # 5%: unavailable
-    many = incremental_value({0: model_files[0]}, oracle_file, data, "test_ood", n, binding=ok)
+    many = incremental_value({0: model_files[0]}, oracle_file, data, "test_ood", n, arm="arm", binding=ok)
     assert many["status"] == "unavailable" and many["gain"]["ci"] is None
     calls["n"] = 0
     monkeypatch.setattr(iv, "cross_fit_gain", lambda *a: (None, "degenerate"))
-    degenerate = incremental_value({0: model_files[0]}, oracle_file, data, "test_ood", n, binding=ok)
+    degenerate = incremental_value({0: model_files[0]}, oracle_file, data, "test_ood", n, arm="arm", binding=ok)
     assert degenerate["status"] == "unavailable" and degenerate["gain"]["value"] is None
     assert degenerate["gain"]["ci"] is None and "degenerate" in degenerate["reason"]
+
+
+# ---- Codex review of PR #35, P2: bind role, identity and the exact bytes analysed --------------------
+
+def lock(approved):
+    """A stub lock: approves exactly the (role, arm, seed, split, sha256) tuples given (tests only)."""
+    def check(path, *, role, arm, seed, split, sha256):
+        if (role, arm, seed, split, sha256) not in approved:
+            raise PredictionsError(f"{path}: {role} {arm} seed {seed} {split} not bound to Lock 2")
+    return check
+
+
+def digest(path):
+    import hashlib
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def approvals(model_files, oracle_file):
+    out = {("model", "arm", s, "test_ood", digest(p)) for s, p in model_files.items()}
+    return out | {("oracle", "arm", None, "test_ood", digest(oracle_file))}
+
+
+def test_binding_receives_identity_and_digest(data, files):
+    model_files, oracle_file = files
+    out = incremental_value(model_files, oracle_file, data, "test_ood", N, arm="arm",
+                            binding=lock(approvals(model_files, oracle_file)))
+    assert out["status"] in {"ok", "unavailable"}
+
+
+def test_wrong_but_approved_oracle_refused(data, files, tmp_path):
+    """Another oracle, approved for a different arm, is refused for this one."""
+    model_files, oracle_file = files
+    other = write_folder(data, tmp_path / "oracle2", model_id="oracle2", slots=None,
+                         rule=lambda image, seed: -logit_rule(image, seed))
+    other_file = other / predictions_name("test_ood")
+    approved = approvals(model_files, oracle_file) | {("oracle", "other-arm", None, "test_ood", digest(other_file))}
+    with pytest.raises(PredictionsError, match="oracle"):
+        incremental_value(model_files, other_file, data, "test_ood", N, arm="arm", binding=lock(approved))
+
+
+def test_duplicate_seed_file_refused(data, files):
+    model_files, oracle_file = files
+    dup = {0: model_files[0], 1: model_files[0]}
+    with pytest.raises(PredictionsError, match="same"):
+        incremental_value(dup, oracle_file, data, "test_ood", N, arm="arm", binding=ok)
+
+
+def test_bytes_analysed_are_bytes_bound(data, files, monkeypatch):
+    """The file is read once: the bytes the binding approved are the bytes parsed."""
+    import promptshield.eval.incremental as inc
+    model_files, oracle_file = files
+    reads = []
+    real = Path.read_bytes
+
+    def counting(self):
+        reads.append(self)
+        return real(self)
+
+    monkeypatch.setattr(Path, "read_bytes", counting)
+    inc.incremental_value(model_files, oracle_file, data, "test_ood", N, arm="arm", binding=ok)
+    for p in [*model_files.values(), oracle_file]:
+        assert reads.count(Path(p)) == 1

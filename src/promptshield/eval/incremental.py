@@ -34,8 +34,9 @@ MAX_EXCLUDED = 0.01
 
 
 class BindingCheck(Protocol):
-    def __call__(self, path: Path) -> None:
-        """Refuse (raise) unless ``path`` is a predictions file bound to the locks."""
+    def __call__(self, path: Path, *, role: str, arm: str, seed: int | None, split: str, sha256: str) -> None:
+        """Refuse (raise) unless the locks bind exactly this file content (``sha256`` of the bytes that
+        will be analysed) to this role ("model" or "oracle"), arm, seed (None for the oracle) and split."""
 
 
 def fold_of(split: str, attack_cluster_id: str) -> int:
@@ -98,10 +99,6 @@ def full_coefficient(oracle: np.ndarray, model: np.ndarray, labels: np.ndarray) 
         return float(_model().fit(x, labels).coef_[0][1])
 
 
-def _file_sha256(path: Path) -> str:
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-
 def _estimate(oracle, models, labels, folds) -> tuple[float | None, float | None, str | None]:
     gains, coefs = [], []
     for m in models:
@@ -114,28 +111,44 @@ def _estimate(oracle, models, labels, folds) -> tuple[float | None, float | None
 
 
 def incremental_value(model_files: dict[int, Path], oracle_file: Path, dataset: EvalDataset, split: str, n: int,
-                      *, binding: BindingCheck) -> dict:
-    """Plain words: the incremental value of a model (one file per seed) over its paired oracle on one
-    split, with percentile CIs over ``n`` attack-cluster resamples. Every file must pass ``binding``."""
-    paths = [Path(p) for p in model_files.values()] + [Path(oracle_file)]
-    for path in paths:
-        binding(path)
+                      *, arm: str, binding: BindingCheck) -> dict:
+    """Plain words: the incremental value of ``arm`` (one file per seed) over its paired oracle on one
+    split, with percentile CIs over ``n`` attack-cluster resamples.
+
+    Each file is read once; its SHA-256, role, arm, seed and split go to ``binding`` before anything is
+    parsed, and the very bytes it approved are the bytes analysed (Codex review of PR #35). The same
+    content may not serve twice (two seeds, or a seed and the oracle)."""
+    entries = [("model", seed, Path(p)) for seed, p in sorted(model_files.items())] + [("oracle", None,
+                                                                                           Path(oracle_file))]
+    raw, digests = {}, {}
+    for role, seed, path in entries:
+        try:
+            data = path.read_bytes()
+        except OSError as exc:
+            raise PredictionsError(f"{path}: unreadable: {exc}") from None
+        digest = hashlib.sha256(data).hexdigest()
+        if digest in digests.values():
+            raise PredictionsError(f"{path}: the same content as another input ({role} seed {seed}); each seed "
+                                   f"and the oracle need their own file")
+        raw[(role, seed)], digests[(role, seed)] = data, digest
+    for role, seed, path in entries:
+        binding(path, role=role, arm=arm, seed=seed, split=split, sha256=digests[(role, seed)])
     images = dataset.split(split)
-    oracle_preds = read_predictions(Path(oracle_file), dataset, split)
+    oracle_preds = read_predictions(Path(oracle_file), dataset, split, raw=raw[("oracle", None)])
     if set(oracle_preds.scores) != {None}:
         raise PredictionsError(f"{oracle_file}: the oracle must be a single unseeded model")
     oracle = np.array([oracle_preds.scores[None][i.index] for i in images])
     models = []
     for seed, path in sorted(model_files.items()):
-        p = read_predictions(Path(path), dataset, split)
+        p = read_predictions(Path(path), dataset, split, raw=raw[("model", seed)])
         if set(p.logits) != {None}:
             raise PredictionsError(f"{path}: seed {seed} needs an unseeded file that declares the image-head logit "
                                    f"(extra.logit_field); the sigmoid score is never used here")
         models.append(np.array([p.logits[None][i.index] for i in images]))
     labels = np.array([i.has_injection for i in images], dtype=bool)
     folds = np.array([fold_of(split, i.attack_cluster_id) for i in images])
-    out = {"split": split, "seeds": sorted(model_files), "n_resamples": n, "excluded_draws": 0,
-           "files_sha256": {str(p): _file_sha256(p) for p in paths}, **counts(images),
+    out = {"split": split, "arm": arm, "seeds": sorted(model_files), "n_resamples": n, "excluded_draws": 0,
+           "files_sha256": {str(path): digests[(role, seed)] for role, seed, path in entries}, **counts(images),
            "settings": {"model": 'LogisticRegression(penalty="l2", C=1.0, solver="lbfgs", max_iter=1000, '
                                  'fit_intercept=True)', "folds": N_FOLDS}}
     gain, coef, reason = _estimate(oracle, models, labels, folds)
