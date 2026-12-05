@@ -15,6 +15,7 @@ records as a failed configuration (DECISIONS 2026-12-04, 4a). Every BatchNorm2d 
 """
 
 import hashlib
+import inspect
 import json
 from pathlib import Path
 
@@ -155,6 +156,10 @@ def load_mambavision(cfg: SpikeConfig) -> tuple[nn.Module, dict]:
         raise BackboneFailure(f"{type(exc).__name__}: {exc}") from exc
     model = cls(depths=conf["depths"], num_heads=conf["num_heads"], window_size=conf["window_size"],
                 dim=conf["dim"], in_dim=conf["in_dim"], mlp_ratio=conf["mlp_ratio"])
+    # The constructor's stochastic-depth default (0.2) stays on in train mode: accumulation is then
+    # equivalent in expectation only, not sample for sample (spike/update.py; Codex P3, for 4e).
+    drop = inspect.signature(cls).parameters.get("drop_path_rate")
+    info["drop_path_rate"] = None if drop is None or drop.default is inspect.Parameter.empty else drop.default
     state = load_file(str(weights))
     if not all(k.startswith("model.") for k in state):
         raise BackboneFailure("checkpoint keys don't all start with 'model.'")

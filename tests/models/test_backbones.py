@@ -188,3 +188,21 @@ def test_mambavision_backbone_native_grid_on_cpu(monkeypatch):
     assert [p["pad_bottom"] for p in info["internal_window_padding"]] == [6, 3]
     assert info["frozen_bn"] == 11
     assert isinstance(model.mv.head, torch.nn.Identity)
+
+
+@pytest.mark.ml
+def test_mambavision_a_log_and_d_get_zero_weight_decay(monkeypatch):
+    """MambaVision flags A_log and D with ``_no_weight_decay``; both land in a zero-decay group (Codex P2).
+    Also records the constructor's stochastic-depth default (0.2) for 4e (Codex P3)."""
+    from promptshield.models.backbones import build_backbone
+    from promptshield.models.heads import ImageHead, PatchHead, TwoHeadModel, param_groups
+
+    _stub(monkeypatch)
+    backbone, c, info = build_backbone("mambavision_t", pretrained=True, cfg=_cfg())
+    model = TwoHeadModel(backbone, ImageHead(c), PatchHead(c))
+    flagged = {n for n, p in model.named_parameters() if getattr(p, "_no_weight_decay", False)}
+    assert flagged and {n.rsplit(".", 1)[-1] for n in flagged} == {"A_log", "D"}
+    decay = {id(p): g["weight_decay"] for g in param_groups(model) for p in g["params"]}
+    by_name = dict(model.named_parameters())
+    assert all(decay[id(by_name[n])] == 0.0 for n in flagged)
+    assert info["drop_path_rate"] == 0.2

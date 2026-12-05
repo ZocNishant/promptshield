@@ -123,3 +123,24 @@ def test_param_groups_deit_excludes_pos_embed_cls_token_and_layernorm():
     assert {"backbone.vit.pos_embed", "backbone.vit.cls_token", "backbone.vit.norm.weight",
             "backbone.vit.blocks.0.norm1.weight"} <= no_decay
     _check_groups(model, no_decay)
+
+
+def test_param_groups_honour_parameter_no_weight_decay_flag():
+    """A parameter flagged ``_no_weight_decay`` (as MambaVision flags A_log and D) gets no decay."""
+    import torch
+    from torch import nn
+
+    from promptshield.models.heads import ImageHead, PatchHead, TwoHeadModel
+
+    class Net(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.conv = nn.Conv2d(3, 8, 1, bias=False)
+            self.A_log = nn.Parameter(torch.zeros(8))
+            self.A_log._no_weight_decay = True
+
+        def forward(self, x):
+            return self.conv(x) + self.A_log[None, :, None, None]
+
+    model = TwoHeadModel(Net(), ImageHead(8), PatchHead(8))
+    _check_groups(model, {"backbone.A_log", "image_head.fc.bias", "patch_head.conv.bias"})

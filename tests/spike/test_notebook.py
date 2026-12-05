@@ -1,4 +1,6 @@
-"""Task 8: the Colab spike notebook's structure (pure JSON checks; nothing is run)."""
+"""Task 8: the Colab notebooks' structure (pure JSON checks; nothing is run). Codex P1 (2026-12-05): every
+output goes to a new session folder, committed results are read only as explicit prior inputs, every
+command is a recorded step, and the export is gated on the steps."""
 
 import json
 import re
@@ -20,83 +22,70 @@ def _src(cell) -> str:
     return "".join(cell["source"])
 
 
-def test_notebook_runs_every_config():
-    code = [_src(c) for c in _cells() if c["cell_type"] == "code"]
-    runs = [m for s in code for m in re.findall(r"promptshield\.spike\.run --config (\S+)", s)]
-    assert sorted(runs) == sorted(CONFIGS)
-    mamba = next(s for s in code if "--config mambavision_t" in s)
-    assert "--mamba-install-log" in mamba
+def _code(nb: Path) -> str:
+    return "\n".join(_src(c) for c in _cells(nb) if c["cell_type"] == "code")
 
 
-def test_notebook_nr_guard_before_any_run():
-    cells = _cells()
-    guard = next(i for i, c in enumerate(cells) if "N_UNITS = None" in _src(c))
-    clone = next(i for i, c in enumerate(cells) if "git clone" in _src(c))
-    first_run = next(i for i, c in enumerate(cells) if "promptshield.spike.run" in _src(c))
-    assert guard < clone < first_run
-    src = _src(cells[guard])
-    assert "SystemExit" in src and "R_GPU = None" in src and "COLAB_TEXT = None" in src
+def _at(nb: Path, text: str) -> int:
+    return next(i for i, c in enumerate(_cells(nb)) if text in _src(c))
 
 
-def test_notebook_merges_and_budgets_with_n_r():
-    code = "\n".join(_src(c) for c in _cells() if c["cell_type"] == "code")
-    assert "promptshield.spike.report" in code and "promptshield.spike.budget" in code
-    assert "str(N_UNITS)" in code and "str(R_GPU)" in code and "COLAB_TEXT" in code
+def test_notebook_runs_every_config_as_a_step_into_the_session():
+    code = _code(NB)
+    runs = re.findall(r"step\('run-(\w+)', 'python', '-m', 'promptshield\.spike\.run', '--config', '(\w+)'", code)
+    assert sorted(a for a, b in runs if a == b) == sorted(CONFIGS) and len(runs) == len(CONFIGS)
+    assert code.count("'--session', SESSION") >= len(CONFIGS)
 
 
-def test_notebook_uses_pinned_zip_sha_and_local_disk():
-    code = "\n".join(_src(c) for c in _cells())
-    assert f"--sha256 {V1_SHA}" in code and "colab_unpack.py" in code
-    assert "--dataset data/generated/v1" in code
-
-
-def test_notebook_installs_mamba_into_the_venv_from_the_module():
-    """The install runs as a module in the project venv (`uv run --no-sync`), never `uv pip install` in a
-    shell, which resolved Colab's system Python in the 2026-12-05 spike; no causal-conv1d."""
+def test_outputs_only_in_the_session_folder_and_prior_inputs_explicit():
     for nb in (NB, RERUN):
-        cells = [_src(c) for c in _cells(nb) if c["cell_type"] == "code"]
-        src = next(s for s in cells if "promptshield.spike.mamba_install" in s)
-        assert "uv run --no-sync python -m promptshield.spike.mamba_install --log " in src and '--drive "$DRIVE"' in src
-        code = "\n".join(cells)
+        code = _code(nb)
+        assert "--out results/step-4" not in code and "cp -n" not in code and "cp -r" not in code
+        assert "'--out', SESSION" in code  # the budget writes beside the report, in the session
+        assert "results/step-4/spike/" not in code  # the committed first run is never an output or an input
+        assert "'--root', 'results/step-4/sessions'" in code
+
+
+def test_session_starts_after_the_guard_and_before_any_step():
+    for nb, guard in ((NB, "N_UNITS = None"), (RERUN, "R_GPU_NOW = None")):
+        g, clone, start = _at(nb, guard), _at(nb, "git clone"), _at(nb, "spike.session', 'start'")
+        install, first_run = _at(nb, "spike.mamba_install"), _at(nb, "promptshield.spike.run'")
+        report, export = _at(nb, "promptshield.spike.report'"), _at(nb, "'export'")
+        assert g < clone < start < install < first_run < report < export
+        assert "SystemExit" in _src(_cells(nb)[g]) and "raise SystemExit" in _src(_cells(nb)[start])
+
+
+def test_every_command_is_a_recorded_step():
+    for nb in (NB, RERUN):
+        code = _code(nb)
+        for module in ("spike.mamba_install", "spike.run", "spike.report", "spike.budget"):
+            assert re.search(rf"step\('[\w-]+', 'python', '-m', 'promptshield\.{module}'", code), module
         assert "uv pip install" not in code and "causal" not in code and "patch -p1" not in code
 
 
-def test_rerun_notebook_runs_only_mambavision_after_its_gates():
-    cells = _cells(RERUN)
-    srcs = [_src(c) for c in cells]
-    code = "\n".join(s for s, c in zip(srcs, cells, strict=True) if c["cell_type"] == "code")
-    assert re.findall(r"promptshield\.spike\.run --config (\S+)", code) == ["mambavision_t"]
-    out = "results/step-4/spike-rerun"
-    assert f"--out {out} " in code and f"--mamba-install-log {out}/mamba_install.log" in code
-
-    def at(text):
-        return next(i for i, s in enumerate(srcs) if text in s)
-
-    guard, clone, gpu = at("R_GPU_NOW = None"), at("git clone"), at("'promptshield.gpu'")
-    install, run, ref = at("spike.mamba_install"), at("spike.run --config"), at("spike.ref_scan_timing")
-    merge = at("spike.report")
-    assert guard < clone < gpu < install < run < ref < merge
-    assert "SystemExit" in srcs[guard] and "COLAB_TEXT_NOW = None" in srcs[guard]
-    assert "raise SystemExit" in srcs[gpu]
-    assert "FIRST['gpu'] !=" not in code and "!= FIRST" not in code  # any supported GPU, any rate (2026-12-05)
-    assert "--r-gpu {R_GPU_NOW}" in srcs[ref]
-    assert "cp -n results/step-4/spike/part-$c.json" in code
-    for name in ("resnet50", "deit_s16", "resnet50_kan", "resnet50_mlp"):
-        assert name in srcs[run]
-    assert "'--prior-report', 'results/step-4/spike/spike.json'" in srcs[merge]
-    assert "str(FIRST['n_units'])" in srcs[merge] and "'--r-gpu', str(R_GPU_NOW)" in srcs[merge]
-    assert "'--colab-text', COLAB_TEXT_NOW" in srcs[merge]
-    assert f"--sha256 {V1_SHA}" in code
-    assert 'test ! -e "$DRIVE/results/step-4-spike-rerun"' in code
+def test_export_is_gated_on_the_steps_and_files():
+    for nb, runs in ((NB, CONFIGS), (RERUN, ["mambavision_t"])):
+        src = _src(_cells(nb)[_at(nb, "'export'")])
+        assert "'--require', 'install:0,1'" in src and "'--require', 'report:0'" in src
+        assert "'--require', 'budget:0'" in src and "raise SystemExit" in src
+        for c in runs:
+            assert f"'--require', 'run-{c}:0'" in src and f"'--file', 'part-{c}.json'" in src
+        assert "step-4-sessions" in src
 
 
-def test_main_notebook_stops_on_an_unsupported_gpu_before_any_run():
-    cells = _cells()
-    srcs = [_src(c) for c in cells]
-    gpu = next(i for i, s in enumerate(srcs) if "'promptshield.gpu'" in s)
-    sync = next(i for i, s in enumerate(srcs) if "uv sync --group ml" in s)
-    install = next(i for i, s in enumerate(srcs) if "spike.mamba_install" in s)
-    assert sync < gpu < install and "raise SystemExit" in srcs[gpu]
+def test_rerun_reads_the_committed_report_only_as_prior():
+    code = _code(RERUN)
+    assert re.findall(r"'--config', '(\w+)'", code) == ["mambavision_t"]
+    assert "PRIOR = 'results/step-4/spike-rerun/spike.json'" in code and "'--prior-report', PRIOR" in code
+    assert "'--r-gpu', str(R_GPU_NOW)" in code and "'--colab-text', COLAB_TEXT_NOW" in code
+    assert "step('ref-scan', 'python', '-m', 'promptshield.spike.ref_scan_timing'" in code
+    assert "'--require', 'ref-scan:0'" in code
+
+
+def test_notebook_uses_pinned_zip_sha_and_local_disk():
+    for nb in (NB, RERUN):
+        code = _code(nb)
+        assert f"--sha256 {V1_SHA}" in code and "colab_unpack.py" in code and "'data/generated/v1'" in code
 
 
 def test_notebook_has_no_outputs():

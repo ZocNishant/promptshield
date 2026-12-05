@@ -1,7 +1,7 @@
 """The spec's budget formulas and go/reopen decisions, from ``spike.json`` (spec "Compute", 4a).
 
     python -m promptshield.spike.budget --report results/step-4/spike/spike.json --out results/step-4/spike \\
-        [--updates U] [--step5-runs 15]
+        [--updates U]
 
 Plain words, per configuration that ran:
 - t_upd = max(GPU mean update time, 16 images / loader images per second, end-to-end mean update time);
@@ -17,7 +17,8 @@ Then:
   epoch count that fits (U = 797 * E) is suggested; the human decides;
 - Step 5 budget = N - floor(N / 2); projection = sum over runs of R_gpu(config) * (train_h + infer_h), with
   3 seeds each of ResNet-50, DeiT-S, MambaVision-T and the KAN head (12 runs) plus the MLP partner
-  (15 runs). Go/reopen uses 15 runs; both are shown (human, 2026-12-04, Q-B);
+  (15 runs). Go/reopen is **always** decided on the 15-run projection (spec; human, 2026-12-04,
+  Q-B); the 12-run figure is shown beside it, for reference only, and decides nothing;
 - reopen the input decision if any configuration failed; reopen no-resume if one ResNet-50 run is
   over 2 h; reopen Step 5's scope if its projection doesn't fit.
 
@@ -71,10 +72,8 @@ def _step4_planned(spike_units: float, r: float, run_h: float) -> float:
     return spike_units + STEP4_RUNS * r * run_h
 
 
-def compute_budget(rep: dict, updates: int | None = None, step5_runs: int = 15) -> dict:
+def compute_budget(rep: dict, updates: int | None = None) -> dict:
     rep = normalize(rep)
-    if step5_runs not in (12, 15):
-        raise SpikeInputError("step5_runs must be 12 or 15")
     u = updates if updates is not None else rep["spike_config"]["updates"]
     if not isinstance(u, int) or u < 1:
         raise SpikeInputError(f"updates must be an integer >= 1, got {u!r}")
@@ -117,17 +116,17 @@ def compute_budget(rep: dict, updates: int | None = None, step5_runs: int = 15) 
         return SEEDS * sum(per[name]["units_per_run"] for name in names)
 
     p12, p15 = projection(STEP5_12), projection(STEP5_15)
-    used = p15 if step5_runs == 15 else p12
-    step5 = {"budget": budget5, "projection_12": p12, "projection_15": p15, "runs_used": step5_runs,
-             "projection": used, "fits": None if used is None else used <= budget5}
-    missing = [n for n in (STEP5_15 if step5_runs == 15 else STEP5_12) if n not in per]
-    decisions["reopen_step5_scope"] = None if used is None else not step5["fits"]
+    step5 = {"budget": budget5, "projection_12": p12, "projection_15": p15, "runs_used": 15,
+             "projection": p15, "fits": None if p15 is None else p15 <= budget5,
+             "fits_12_reference_only": None if p12 is None else p12 <= budget5}
+    missing = [n for n in STEP5_15 if n not in per]
+    decisions["reopen_step5_scope"] = None if p15 is None else not step5["fits"]
     decisions["reopen_step5_scope_reason"] = (f"Step 5 configs failed: {missing}" if missing else None)
     sessions = [{"gpu": s["gpu"], "r_gpu": s["r_gpu"], "hours": s["hours"], "units": s["hours"] * s["r_gpu"],
                  "configs": s["configs"]} for s in rep["sessions"]]
     return {"inputs": {"n_units": n, "sessions": sessions, "spike_hours": spike_h, "spike_units": spike_units,
                        "updates": u, "images_per_run": rep["spike_config"]["images_per_run"],
-                       "step5_runs": step5_runs},
+                       "step5_runs": 15},
             "per_config": per, "step4": step4, "step5": step5, "decisions": decisions}
 
 
@@ -194,7 +193,9 @@ def render_md(rep: dict, out: dict) -> str:
               (f"- 12-run projection (3 seeds x resnet50, deit_s16, mambavision_t, resnet50_kan) = "
               f"{_f(s5['projection_12'])}"),
               f"- 15-run projection (adds 3 x resnet50_mlp) = {_f(s5['projection_15'])}",
-              f"- decided on {s5['runs_used']} runs: fits = {_f(s5['fits'])}", "", "## Decisions", ""]
+              (f"- decided on the 15-run projection: fits = {_f(s5['fits'])} "
+               f"(the 12-run figure decides nothing; it would fit: {_f(s5.get('fits_12_reference_only'))})"),
+              "", "## Decisions", ""]
     for key in ("reopen_input", "reopen_no_resume", "reopen_step5_scope", "epoch_cut_needed"):
         lines.append(f"- **{key}:** {_f(d[key])}")
     if d["failed_configs"]:
@@ -212,7 +213,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--report", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--updates")
-    ap.add_argument("--step5-runs", type=int, choices=(12, 15), default=15)
     args = ap.parse_args(argv)
     try:
         updates = None
@@ -229,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
             rep = json.loads(args.report.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise SpikeInputError(f"{args.report}: unreadable: {exc}") from None
-        out = compute_budget(rep, updates=updates, step5_runs=args.step5_runs)
+        out = compute_budget(rep, updates=updates)
         data = (json.dumps(out, indent=1, sort_keys=True, allow_nan=False) + "\n").encode()
         md = render_md(rep, out).encode()
         args.out.mkdir(parents=True, exist_ok=True)

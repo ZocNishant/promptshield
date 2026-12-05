@@ -1,28 +1,33 @@
-"""Merge the five ``part-<config>.json`` files into ``spike.json`` (spec 4a).
+"""Merge a session's parts (and a prior report's) into ``spike.json`` (spec 4a).
 
-    python -m promptshield.spike.report --parts results/step-4/spike --n-units 301.5 --r-gpu 1.96 \\
-        --colab-text "<exact text from the Colab page>" --out results/step-4/spike/spike.json \\
-        [--prior-report results/step-4/spike/spike.json]
+    python -m promptshield.spike.report --session results/step-4/sessions/<id> --n-units 283.25 \\
+        --r-gpu 2.73 --colab-text "<exact text from the Colab page>" \\
+        [--prior-report results/step-4/spike-rerun/spike.json]
 
 Plain words: N (the human's remaining compute units) and R_gpu (this session's GPU's units per hour)
 are typed from the Colab page; both must be positive, finite numbers, and the page's exact text is
-kept. A **session** is one Colab VM: its GPU, its rate, its hours (the VM's uptime when the report is
-merged, plan Decision 10, so installs, unpacking and every measurement count) and the configs it
-measured. The parts measured in this session must come from one GPU, a supported one or not.
+kept. A **session** is one Colab VM (``promptshield.spike.session``): its id, its GPU, its rate, its
+hours (the VM's uptime when the report is merged, plan Decision 10, so installs, unpacking and every
+measurement count) and the configs it measured. The report is written as ``spike.json`` in the
+session folder; it refuses (exit 2) a session from another VM.
 
-A re-run on a new VM (DECISIONS 2026-12-05) gives ``--prior-report``: a part identical to that
-report's part for the same config is carried with its own session (GPU and rate); every other part
-was measured in this session. All earlier sessions' hours stay counted, so the spike's actual units
-are the sum over sessions of hours x that session's rate. **Parts from different GPU types merge**
-(DECISIONS 2026-12-05, any supported Colab GPU): each config keeps its own GPU and rate.
+**Fresh parts** are the ``part-<config>.json`` files in the session folder. Each must carry this
+session's id and boot id, ran on the session's GPU, and all share one workload (git commit, dataset
+manifest, spike config) whose commit is the one the session started at (Codex P2, 2026-12-05).
 
-All five parts must be present, labelled with their own config, from one spike config. Exit 2
-(nothing written) on any refusal. ``normalize`` also reads the first spike's ``step4a-spike/1``
-report (one session, one GPU).
+**Carried parts** come only from ``--prior-report``, an explicit earlier ``spike.json``: every config
+without a fresh part takes the prior report's part and keeps that part's session (GPU and rate). This
+is the one exception for parts without a session id (the 2026-12-05 G4 and L4 runs predate session
+ids); the prior report's SHA-256 is recorded. All earlier sessions' hours stay counted, so the
+spike's actual units are the sum over sessions of hours x that session's rate. **Parts from different
+GPU types merge** (DECISIONS 2026-12-05, any supported Colab GPU): each config keeps its own GPU and
+rate. All five configs must be present, from one spike config. Exit 2 (nothing written) on any
+refusal. ``normalize`` also reads the first spike's ``step4a-spike/1`` report (one session, one GPU).
 """
 
 import argparse
 import copy
+import hashlib
 import json
 import math
 import sys
@@ -134,90 +139,121 @@ def validate_report(rep: object) -> None:
     by_name = session_of(rep)
     for name, p in configs.items():
         validate_part(p, name)
+        sid = by_name[name].get("session_id")
+        if sid is not None and (p.get("session") or {}).get("session_id") != sid:
+            raise SpikeInputError(f"part {name!r} doesn't carry its session's id {sid!r}")
         if p["environment"]["gpu"] != by_name[name]["gpu"]:
             raise SpikeInputError(f"part {name!r} ran on {p['environment']['gpu']!r}, its session's GPU is "
                                   f"{by_name[name]['gpu']!r}")
 
 
-def build_report(parts_dir: Path, n_units: float, r_gpu: float, colab_text: str, uptime_s: float,
-                 prior: dict | None = None) -> dict:
+def _fresh_parts(folder: Path, sess: dict) -> dict:
+    """The session folder's parts, each checked to belong to this session and one workload."""
     parts = {}
     for name in CONFIGS:
-        path = parts_dir / f"part-{name}.json"
+        path = folder / f"part-{name}.json"
+        if not path.exists():
+            continue
         try:
             parts[name] = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            raise SpikeInputError(f"{path}: missing or unreadable: {exc}") from None
+            raise SpikeInputError(f"{path}: unreadable: {exc}") from None
         validate_part(parts[name], name)
-    configs = {json.dumps(p.get("spike_config"), sort_keys=True) for p in parts.values()}
-    if len(configs) != 1:
-        raise SpikeInputError("parts were measured with different spike configs")
-    spike_config = json.loads(configs.pop())
+        got = parts[name].get("session") or {}
+        if got.get("session_id") != sess["session_id"] or got.get("boot_id") != sess.get("boot_id"):
+            raise SpikeInputError(f"{path.name} is not from session {sess['session_id']} (it carries {got!r}); "
+                                  "earlier parts come only through --prior-report")
+        if parts[name]["environment"]["gpu"] != sess["device"].get("gpu"):
+            raise SpikeInputError(f"{path.name} ran on {parts[name]['environment']['gpu']!r}, the session's GPU is "
+                                  f"{sess['device'].get('gpu')!r}")
+    work = {json.dumps({k: v for k, v in (p.get("workload") or {}).items() if k != "session_git"}, sort_keys=True)
+            for p in parts.values()}
+    if len(work) > 1:
+        raise SpikeInputError("the session's parts were measured with different workloads (code, data or config)")
+    for name, p in parts.items():
+        commit = ((p.get("workload") or {}).get("git") or {}).get("commit")
+        if commit is None or commit != (sess.get("git") or {}).get("commit"):
+            raise SpikeInputError(f"part {name!r} ran at commit {commit!r}, the session started at "
+                                  f"{(sess.get('git') or {}).get('commit')!r}")
+    return parts
+
+
+def build_report(folder: Path, sess: dict, n_units: float, r_gpu: float, colab_text: str, uptime_s: float,
+                 prior: dict | None = None, prior_sha256: str | None = None) -> dict:
     if not colab_text.strip():
         raise SpikeInputError("--colab-text is empty: paste the exact text from the Colab page")
+    fresh = _fresh_parts(folder, sess)
+    if not fresh:
+        raise SpikeInputError(f"no part of this session in {folder}: nothing was measured")
     sessions: list[dict] = []
-    carried: set[str] = set()
+    parts = dict(fresh)
     if prior is not None:
         prior = normalize(prior)
         if prior["n_units"] != n_units:
             raise SpikeInputError(f"--n-units {n_units} differs from the prior report's N {prior['n_units']}")
-        if prior["spike_config"] != spike_config:
-            raise SpikeInputError("the parts were measured with a different spike config from the prior report's")
-        carried = {name for name in CONFIGS if parts[name] == prior["configs"][name]}
+        carried = [name for name in CONFIGS if name not in fresh]
+        parts.update({name: copy.deepcopy(prior["configs"][name]) for name in carried})
         sessions = copy.deepcopy(prior["sessions"])
         for s in sessions:
             s["configs"] = [name for name in s["configs"] if name in carried]
-    new = [name for name in CONFIGS if name not in carried]
-    if not new:
-        raise SpikeInputError("every part is the prior report's: nothing was measured in this session")
-    gpus = {parts[name]["environment"]["gpu"] for name in new}
-    if len(gpus) != 1:
-        raise SpikeInputError(f"the parts measured in this session come from different GPUs: {sorted(gpus)}"
-                              + ("" if prior is not None else "; parts of earlier sessions need --prior-report"))
-    sessions.append({"gpu": gpus.pop(), "r_gpu": r_gpu, "colab_text": colab_text, "hours": uptime_s / 3600,
-                     "configs": new})
+    missing = [name for name in CONFIGS if name not in parts]
+    if missing:
+        raise SpikeInputError(f"missing parts {missing}: measure them in this session or give --prior-report")
+    configs = {json.dumps(p.get("spike_config"), sort_keys=True) for p in parts.values()}
+    if len(configs) != 1:
+        raise SpikeInputError("parts were measured with different spike configs")
+    sessions.append({"session_id": sess["session_id"], "boot_id": sess.get("boot_id"),
+                     "started_at": sess.get("started_at"), "gpu": sess["device"]["gpu"], "r_gpu": r_gpu,
+                     "colab_text": colab_text, "hours": uptime_s / 3600, "configs": sorted(fresh, key=list(CONFIGS).index)})
     rep = {"schema": SCHEMA, "n_units": n_units, "sessions": sessions,
            "spike_hours": sum(s["hours"] for s in sessions),
            "spike_units": sum(s["hours"] * s["r_gpu"] for s in sessions),
            "spike_hours_source": "each session's VM uptime when its report was merged",
-           "spike_config": spike_config, "configs": parts}
+           "prior_report_sha256": prior_sha256 if prior is not None else None,
+           "spike_config": json.loads(configs.pop()), "configs": parts}
     validate_report(rep)
     return rep
 
 
 def main(argv: list[str] | None = None) -> int:
+    from promptshield.spike import session as sessions
+
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--parts", type=Path, required=True)
+    ap.add_argument("--session", type=Path, required=True)
     ap.add_argument("--n-units", required=True)
     ap.add_argument("--r-gpu", required=True, help="this session's GPU's rate in units per hour")
     ap.add_argument("--colab-text", required=True)
-    ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--uptime-file", type=Path, default=Path("/proc/uptime"))
     ap.add_argument("--prior-report", type=Path,
-                    help="an earlier spike.json (a re-run on a new VM): its parts keep their sessions")
+                    help="an earlier spike.json: configs not measured in this session are carried from it")
     args = ap.parse_args(argv)
+    out = args.session / "spike.json"
     try:
         n_units = _number(args.n_units, "--n-units (N)")
         r_gpu = _number(args.r_gpu, "--r-gpu (R_gpu)")
-        prior = None
+        sess = sessions.load(args.session)
+        sessions.verify_here(sess)
+        prior = prior_sha = None
         if args.prior_report is not None:
             try:
-                prior = json.loads(args.prior_report.read_text(encoding="utf-8"))
+                raw = args.prior_report.read_bytes()
+                prior = json.loads(raw)
             except (OSError, ValueError) as exc:
                 raise SpikeInputError(f"{args.prior_report}: unreadable: {exc}") from None
-        if args.out.exists() or args.out.is_symlink():
-            raise SpikeInputError(f"{args.out} already exists; nothing is overwritten")
+            prior_sha = hashlib.sha256(raw).hexdigest()
+        if out.exists() or out.is_symlink():
+            raise SpikeInputError(f"{out} already exists; nothing is overwritten")
         try:
             uptime_s = float(args.uptime_file.read_text(encoding="utf-8").split()[0])
         except (OSError, ValueError, IndexError) as exc:
             raise SpikeInputError(f"{args.uptime_file}: cannot read the VM uptime: {exc}") from None
-        rep = build_report(args.parts, n_units, r_gpu, args.colab_text, uptime_s, prior)
-        publish_no_clobber(args.out, (json.dumps(rep, indent=1, sort_keys=True, allow_nan=False) + "\n").encode())
+        rep = build_report(args.session, sess, n_units, r_gpu, args.colab_text, uptime_s, prior, prior_sha)
+        publish_no_clobber(out, (json.dumps(rep, indent=1, sort_keys=True, allow_nan=False) + "\n").encode())
     except (SpikeInputError, FileExistsError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     gpus = ", ".join(f"{s['gpu']} at {s['r_gpu']}/h" for s in rep["sessions"])
-    print(f"wrote {args.out}: sessions {gpus}; spike {rep['spike_hours']:.2f} h, {rep['spike_units']:.2f} units")
+    print(f"wrote {out}: sessions {gpus}; spike {rep['spike_hours']:.2f} h, {rep['spike_units']:.2f} units")
     return 0
 
 

@@ -39,3 +39,46 @@ def test_no_cuda_is_refused_as_not_cuda(monkeypatch, capsys):
     with pytest.raises(gpu.UnsupportedGPU, match="TPU or CPU runtime is not CUDA"):
         gpu.current()
     assert gpu.main([]) == 2 and "unsupported runtime" in capsys.readouterr().err
+
+
+def _two_devices(monkeypatch, current=0):
+    """A fake VM with a supported L4 at index 0 and a T4 at index 1."""
+    import types
+
+    import torch
+
+    names = {0: "NVIDIA L4", 1: "Tesla T4"}
+    caps = {0: (8, 9), 1: (7, 5)}
+    chosen = []
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 2)
+    monkeypatch.setattr(torch.cuda, "current_device", lambda: current)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda i=None: names[i])
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda i=None: caps[i])
+    monkeypatch.setattr(torch.cuda, "get_device_properties",
+                        lambda i: types.SimpleNamespace(total_memory=24 << 30, uuid=f"GPU-{i}"))
+    monkeypatch.setattr(torch.cuda, "set_device", chosen.append)
+    return chosen
+
+
+@pytest.mark.ml
+def test_resolve_checks_the_device_actually_used(monkeypatch):
+    """Codex P2: with a supported device 0 and an unsupported device 1, cuda:1 is refused and cuda:0 is
+    resolved, made current, and reported by index and UUID."""
+    chosen = _two_devices(monkeypatch)
+    rec = gpu.resolve("cuda:0")
+    assert rec["device"] == "cuda:0" and rec["index"] == 0 and rec["arch"] == "sm_89" and rec["uuid"] == "GPU-0"
+    assert chosen == [0]
+    with pytest.raises(gpu.UnsupportedGPU, match=r"Tesla T4 \(sm_75\)"):
+        gpu.resolve("cuda:1")
+    assert chosen == [0]  # an unsupported device is never made current
+    with pytest.raises(gpu.UnsupportedGPU, match="no CUDA device 5"):
+        gpu.resolve("cuda:5")
+
+
+@pytest.mark.ml
+def test_plain_cuda_resolves_the_current_device(monkeypatch):
+    _two_devices(monkeypatch, current=1)
+    with pytest.raises(gpu.UnsupportedGPU, match="Tesla T4"):
+        gpu.resolve("cuda")
+    assert gpu.describe("cpu") == {"device": "cpu", "gpu": "cpu"}

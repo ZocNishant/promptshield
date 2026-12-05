@@ -76,8 +76,10 @@ NORM_TYPES = (FrozenStatsBatchNorm2d, nn.modules.batchnorm._NormBase, nn.LayerNo
 def no_decay_names(model: nn.Module) -> set[str]:
     """Parameter names that get no weight decay: every bias, every parameter of a norm layer (frozen
     BN, BatchNorm, LayerNorm including timm's LayerNorm2d, GroupNorm), and the names a submodule lists
-    in its timm-style ``no_weight_decay()`` (DeiT: ``pos_embed``, ``cls_token``)."""
-    names = {n for n, _ in model.named_parameters() if n.split(".")[-1] == "bias"}
+    in its timm-style ``no_weight_decay()`` (DeiT: ``pos_embed``, ``cls_token``), and every parameter
+    flagged ``_no_weight_decay`` (MambaVision's ``A_log`` and ``D``; DECISIONS 2026-12-04, Codex P2)."""
+    names = {n for n, p in model.named_parameters()
+             if n.split(".")[-1] == "bias" or getattr(p, "_no_weight_decay", False)}
     for prefix, module in model.named_modules():
         dot = f"{prefix}." if prefix else ""
         if isinstance(module, NORM_TYPES):

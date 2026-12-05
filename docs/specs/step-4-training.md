@@ -310,6 +310,8 @@ L = (1/I)·Σᵢ ℓᵢᵐᵍ + λ·(1/I)·Σᵢ ℓᵢᵖᵃᵗ + μ·(1/P)·Σ
 - Each micro-batch's loss is its **sum** of per-example terms divided by the **whole update's** I and P, as in the update loss above, not by its own size. The accumulated gradient then equals the full-update gradient up to float order, for regular and short updates alike.
 - **Gradient clipping** (global norm 1.0) is applied **once**, after the last micro-batch, then the AdamW step.
 - Frozen-statistics BN means no other cross-sample term exists.
+- **Stochastic layers** *(added 2026-12-05, Codex P3; for 4e and Step 5)*: the equivalence above is exact (up to float order) only for a deterministic forward pass. MambaVision-T's pinned constructor keeps stochastic depth (drop-path 0.2) on in train mode; with it, a split update draws its random masks per micro-batch, so the accumulated update equals the unsplit one **in expectation, not sample for sample**. The loss weighting is unchanged. 4e records the drop-path rate per run (the backbone info has it) and states this beside any MambaVision run whose micro-batch is under 8 pairs; ResNet-50 and DeiT-S (no drop-path in their pinned configs) are unaffected.
+- **Sizing the micro-batch** (8, 4, 2, 1 pairs) uses disposable state: each candidate runs one full update on a fresh optimizer, and the model's weights are restored afterwards, so the run's weights and optimizer start untouched by the probe.
 - Micro-batch size and accumulation count are recorded per run.
 
 ### Augmentation (training only)
@@ -333,9 +335,9 @@ L = (1/I)·Σᵢ ℓᵢᵐᵍ + λ·(1/I)·Σᵢ ℓᵢᵖᵃᵗ + μ·(1/P)·Σ
 
 - **Optimizer:** AdamW.
   - Learning rate 1e-4 for the backbone, 1e-3 for the heads.
-  - Weight decay 0.05, except none on every bias (head biases included), every norm layer's weights (BN γ/β, LayerNorm), the parameters a model lists in timm's `no_weight_decay()` (DeiT: `pos_embed`, `cls_token`), and parameters a model marks `_no_weight_decay = True` (MambaVision's Mamba `A_log` and `D`). *(Amended 2026-12-04 in PR 4a, human; applies to 4e and Step 5.)*
+  - Weight decay 0.05, except none on every bias (head biases included), every norm layer's weights (BN γ/β, LayerNorm), the parameters a model lists in timm's `no_weight_decay()` (DeiT: `pos_embed`, `cls_token`), and parameters a model marks `_no_weight_decay = True` (MambaVision's Mamba `A_log` and `D`). *(Amended 2026-12-04 in PR 4a, human; applies to 4e and Step 5. Implemented in `param_groups` in PR 4a after Codex review, 2026-12-05; a test asserts zero decay on both.)*
   - Linear warmup over 500 updates, then cosine decay to 0 at the run's last update.
-  - Gradient clipping at a global norm of 1.0, once per update.
+  - Gradient clipping at a global norm of 1.0, once per update. Before every optimizer step the update loss and the global gradient norm must be finite; otherwise the update raises with no step taken (a train-side failure). *(Added 2026-12-05, Codex P2.)*
   - bf16 autocast, with the heads in fp32.
 - **Aux arm:**
   - **Epoch:** 5,400 aux pairs + 972 v1 pairs = 6,372 pairs. That is 796 full updates of 8 pairs plus 1 short update of 4 pairs = **797 updates**.
@@ -411,7 +413,7 @@ L = (1/I)·Σᵢ ℓᵢᵐᵍ + λ·(1/I)·Σᵢ ℓᵢᵖᵃᵗ + μ·(1/P)·Σ
 | Colab GPU: G4, A100, H100 or L4 | the spike and the 6 training runs: aux and no-aux × seeds 0, 1, 2 |
 
 - **Supported GPUs** *(amended 2026-12-05, human, for GPU availability: runs use whichever supported GPU Colab gives; this replaces "G4, with an L4 fallback only after it is measured")*:
-  - **G4** (RTX PRO 6000 Blackwell, sm_120), **A100** (sm_80), **H100** (sm_90) and **L4** (sm_89), checked by compute capability (`python -m promptshield.gpu`).
+  - **G4** (RTX PRO 6000 Blackwell, sm_120), **A100** (sm_80), **H100** (sm_90) and **L4** (sm_89), checked by compute capability (`python -m promptshield.gpu`). Every entry point resolves **one** CUDA device (`cuda` or `cuda:N`), checks that device, makes it current, and uses it for allocation, synchronisation, memory counters and the recorded GPU (index and UUID) *(2026-12-05, Codex P2)*.
   - **Refused** with the reason, before anything runs: the **T4** (no native bf16), **TPU** runtimes (not CUDA), and any other GPU.
   - Runs in one comparison (aux vs no-aux, Step 5's backbones) **need not use the same GPU type.** The GPU type is recorded per run and shown in **every results table** (a GPU column: `spike.md`, the per-run tables and the summary). Cross-GPU agreement relies on the tier-2 tolerance (see Reproducibility); this is a threat to validity in `paper/notes.md`.
 - **Micro-batch on a smaller GPU:** every run picks, at its start, the largest micro-batch of 8, 4, 2 or 1 pairs whose complete accumulated update fits on its GPU, with gradient accumulation as defined under Labels and loss. The **effective update is identical on every GPU** (8 pairs, losses normalised by the whole update, clip once after accumulation). That micro-batch is the run's locked micro-batch; if not even 1 pair fits, the run doesn't start and is infrastructure, re-run on a larger GPU.
@@ -427,7 +429,7 @@ L = (1/I)·Σᵢ ℓᵢᵐᵍ + λ·(1/I)·Σᵢ ℓᵢᵖᵃᵗ + μ·(1/P)·Σ
   - **Step 4 cap = ⌊N/2⌋ units.** It covers the spike, the 6 runs, inference and re-runs. Step 5 gets the rest.
   - **U** is the update count per run: 9,564 canonically, or the post-cut value after the one allowed budget change.
   - **Planned Step 4 spend** = the spike's actual units + R_gpu × 6 × (U × the measured time per update + inference hours), using the GPU each configuration was measured on and its rate. It must be ≤ **2/3 of the cap**, so a third stays for re-runs. Otherwise epochs are cut once, before Lock 1 (see Training recipe).
-  - **Step 5 projection,** in 4a: Σ over 15 runs of that configuration's R_gpu × (measured time per update × U, plus inference), each at the rate of the GPU it was measured on. The 15 runs are ResNet-50, ViT-S/16 (DeiT-S) and MambaVision-T × 3 seeds, plus the KAN head and its MLP-head partner × 3 seeds each on ResNet-50. It must be ≤ N − ⌊N/2⌋, or Step 5's scope is reopened before Step 4 training. The 12-run figure (without the MLP partner) is also shown. *(Amended 2026-12-04 in PR 4a, human Q-B: 12 → 15 runs.)*
+  - **Step 5 projection,** in 4a: Σ over 15 runs of that configuration's R_gpu × (measured time per update × U, plus inference), each at the rate of the GPU it was measured on. The 15 runs are ResNet-50, ViT-S/16 (DeiT-S) and MambaVision-T × 3 seeds, plus the KAN head and its MLP-head partner × 3 seeds each on ResNet-50. It must be ≤ N − ⌊N/2⌋, or Step 5's scope is reopened before Step 4 training. The 12-run figure (without the MLP partner) is also shown, **for reference only: the reopen decision is always on 15 runs** (the budget tool has no 12-run switch). *(Amended 2026-12-04 in PR 4a, human Q-B: 12 → 15 runs; 2026-12-05, Codex P2.)*
   - **After a cut,** both projections are recomputed with the new U and rechecked before Lock 1, and U is recorded in Lock 1.
 
 ### Evaluation and statistics
@@ -778,7 +780,7 @@ checkpoints/step-4/                                        # git-ignored; SHA-25
 
 - **macOS (M3) and Linux (Colab)** only, as before. Windows paths are out of scope.
 - **GPU training:** CUDA on a Colab G4, A100, H100 or L4 (see Compute); T4 and TPU are refused. CPU or MPS on the Mac is only for the smoke test.
-- **mamba-ssm** (Step 5) must work on the session's GPU. Its wheel is built per GPU arch (sm_80, sm_89, sm_90, sm_120) with `third_party/mamba-ssm/c++20.patch` and kept on Drive keyed by arch. The kernel check (forward and backward against the reference scan) runs **in every session on that session's GPU** and gates MambaVision's use. It isn't required on the Mac.
+- **mamba-ssm** (Step 5) must work on the session's GPU. Its wheel is built per GPU arch (sm_80, sm_89, sm_90, sm_120) with `third_party/mamba-ssm/c++20.patch` and kept on Drive keyed by arch. The kernel check (forward and backward against the reference scan, 64 comparisons including a 48-window batch per stage) runs **in every session on that session's GPU** and gates MambaVision's use. *(Amended 2026-12-05, Codex P1/P2:)* the wheel's compiled CUDA targets must be exactly the session's arch; it is installed replacing any installed mamba-ssm, and the installed extension's SHA-256 must be the wheel's; a run uses MambaVision only with a passing, complete install record of **its own session, VM and device for the extension installed now**, and repeats the check in its own process. It isn't required on the Mac.
 
 ## Destructive operations (required)
 
@@ -923,7 +925,7 @@ v1-aux and the probes are generated data. The v1 generator's target-vs-decoy gua
 
 20. **Probe renders:** 20 pages each; scale-probe skips are counted.
 21. **Smoke test:** 20 pairs, 10 updates on CPU or MPS; finite loss; predictions (score and logit) written in the contract format.
-22. **Spike:** run on Colab, with `spike.json` complete for all configurations, each with the GPU and rate it was measured on.
+22. **Spike:** run on Colab, with `spike.json` complete for all configurations, each with the GPU and rate it was measured on. Every Colab run writes into a new session folder (`promptshield.spike.session`), every part carries its session id and workload, and the export to Drive refuses unless the session's steps succeeded *(2026-12-05, Codex P1/P2)*.
 23. **End to end:** `evaluate` and `compare` in Step 4 mode on one real seed's predictions.
 
 **By the human, by eye:**

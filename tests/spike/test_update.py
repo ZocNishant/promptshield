@@ -126,14 +126,81 @@ def test_choose_micro_pairs_falls_back_on_oom(monkeypatch):
     monkeypatch.setattr(update, "accumulated_update", fake)
     model = _tiny()
     batch = update.synthetic_update_batch(pairs=8, seed=0, device="cpu", hw=HW)
-    assert update.choose_micro_pairs(model, _opt(model), batch, (8, 4, 2, 1), "cpu") == 2
+    assert update.choose_micro_pairs(model, _opt, batch, (8, 4, 2, 1), "cpu") == 2
 
     def always(*a, **k):
         raise torch.cuda.OutOfMemoryError("CUDA out of memory (fake)")
 
     monkeypatch.setattr(update, "accumulated_update", always)
     with pytest.raises(BackboneFailure, match="OOM at 1 pair"):
-        update.choose_micro_pairs(model, _opt(model), batch, (8, 4, 2, 1), "cpu")
+        update.choose_micro_pairs(model, _opt, batch, (8, 4, 2, 1), "cpu")
+
+
+def test_sizing_probe_leaves_the_run_state_untouched(monkeypatch):
+    """Codex P2: the probe's AdamW steps (and a partial step before an OOM) never reach the run's weights
+    or optimizer; each candidate gets a fresh optimizer."""
+    import torch
+
+    from promptshield.spike import update
+
+    model = _tiny()
+    before = {k: v.clone() for k, v in model.state_dict().items()}
+    run_opt = _opt(model)
+    made = []
+    real = update.accumulated_update
+
+    def partial_then_oom(model, opt, batch, micro, device, amp_dtype=None):
+        real(model, opt, batch, micro, device, amp_dtype=None)  # the step happens, then OOM
+        if micro > 2:
+            raise torch.cuda.OutOfMemoryError("CUDA out of memory (fake)")
+        return 0.0
+
+    def make(m):
+        made.append(_opt(m))
+        return made[-1]
+
+    monkeypatch.setattr(update, "accumulated_update", partial_then_oom)
+    batch = update.synthetic_update_batch(pairs=8, seed=0, device="cpu", hw=HW)
+    assert update.choose_micro_pairs(model, make, batch, (8, 4, 2, 1), "cpu") == 2
+    assert len(made) == 3 and len({id(o) for o in made}) == 3
+    assert all(torch.equal(v, before[k]) for k, v in model.state_dict().items())
+    assert run_opt.state == {} and all(p.grad is None for p in model.parameters())
+
+
+def test_nonfinite_gradient_with_finite_loss_stops_before_the_step():
+    """Codex P2: a finite loss can still give a non-finite gradient; no AdamW step is taken."""
+    import torch
+
+    from promptshield.spike import update
+
+    model = _tiny()
+
+    def poison(grad):
+        return torch.full_like(grad, float("nan"))
+
+    model.image_head.fc.weight.register_hook(poison)
+    before = {k: v.clone() for k, v in model.state_dict().items()}
+    opt = _opt(model)
+    batch = update.synthetic_update_batch(pairs=8, seed=0, device="cpu", hw=HW)
+    with pytest.raises(FloatingPointError, match="non-finite global gradient norm"):
+        update.accumulated_update(model, opt, batch, 4, device="cpu", amp_dtype=None)
+    assert all(torch.equal(v, before[k]) for k, v in model.state_dict().items())
+    assert opt.state == {} and all(p.grad is None for p in model.parameters())
+
+
+def test_nonfinite_loss_stops_before_backward_and_step():
+    import torch
+
+    from promptshield.spike import update
+
+    model = _tiny()
+    opt = _opt(model)
+    batch = update.synthetic_update_batch(pairs=8, seed=0, device="cpu", hw=HW)
+    batch.x[0, 0, 0, 0] = float("inf")
+    before = {k: v.clone() for k, v in model.state_dict().items()}
+    with pytest.raises(FloatingPointError, match="non-finite update loss"):
+        update.accumulated_update(model, opt, batch, 8, device="cpu", amp_dtype=None)
+    assert all(torch.equal(v, before[k]) for k, v in model.state_dict().items()) and opt.state == {}
 
 
 def test_time_updates_excludes_warmup(monkeypatch):

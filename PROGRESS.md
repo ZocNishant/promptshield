@@ -418,7 +418,15 @@ Format:
     - MambaVision-T: 0.771 s per update on the L4, 2.05 h and 5.7 units per run.
     - All reopen flags are false. Step 4 planned 42.0 of 94 units; Step 5's 15-run projection is 90.6 of 142.25.
     - The reference scan takes 9.3 s per update (about 12× slower), so it is not viable and the kernel is required.
+  - **Codex review fixes (head 4aa5a9b; DECISIONS "Codex review of PR #33"):**
+    - All P1, P2 and P3 findings are fixed, with no Colab re-run. DECISIONS confirms from the committed logs and parts that the committed measurements were unaffected.
+    - New `promptshield.spike.session`: a fresh session folder, recorded steps, and a gated export. Both notebooks are rewritten around it.
+    - Install record bound to session, VM, device and extension hash; wheel-target check with `cuobjdump`; `--reinstall-package`; the in-run kernel check.
+    - `gpu.resolve(cuda:N)`. `_no_weight_decay` is honoured, so the 4e item is done.
+    - Finite loss and gradient-norm check before every step; disposable sizing probe.
+    - Part provenance and the merger's session checks; the Step 5 decision always on 15 runs.
+    - Drop-path scope note; kernel check with 48-window batches, dtype checks and `worst_ratio`.
 - **Next:**
-  1. 4e: `param_groups` also skips parameters marked `_no_weight_decay` (MambaVision `A_log`, `D`; DECISIONS 2026-12-04). Not needed for the spike.
-  2. Codex review; the human runs `uv run pytest`, reads the diff and merges.
+  1. Codex re-check of the fixes; the human runs `uv run pytest`, reads the diff and merges.
+  2. 4e: record the drop-path rate per run and state the in-expectation equivalence beside any MambaVision run under 8 pairs per micro-batch.
 - **Blockers:** none for 4a. Open for Step 5's plan: a MambaVision run on an L4 trains for 2.05 h, just over the 2 h no-resume line, which applies to Step 4 runs only.

@@ -43,20 +43,26 @@ def test_step4_fits_boundary():
 def test_step5_12_vs_15_runs():
     rep = report()
     rep["configs"]["resnet50_mlp"] = part("resnet50_mlp", gpu_s=1.0)
-    out15 = budget.compute_budget(rep)
-    out12 = budget.compute_budget(rep, step5_runs=12)
+    out = budget.compute_budget(rep)
     row = {n: budget.config_hours(rep["configs"][n], 9564, 9450) for n in NAMES}
     twelve = 2.0 * 3 * sum(row[n]["run_h"] for n in ("resnet50", "deit_s16", "mambavision_t", "resnet50_kan"))
     fifteen = twelve + 2.0 * 3 * row["resnet50_mlp"]["run_h"]
-    for out in (out12, out15):
-        assert out["step5"]["projection_12"] == pytest.approx(twelve)
-        assert out["step5"]["projection_15"] == pytest.approx(fifteen)
-    assert out15["step5"]["runs_used"] == 15 and out15["step5"]["projection"] == pytest.approx(fifteen)
-    assert out12["step5"]["runs_used"] == 12 and out12["step5"]["projection"] == pytest.approx(twelve)
+    assert out["step5"]["projection_12"] == pytest.approx(twelve)
+    assert out["step5"]["projection_15"] == pytest.approx(fifteen)
+    assert out["step5"]["runs_used"] == 15 and out["step5"]["projection"] == pytest.approx(fifteen)
+
+
+def test_step5_decision_is_anchored_to_15_runs_when_only_12_fit():
+    """Codex P2: the spec decides on 15 runs; a fitting 12-run figure must not hide a 15-run overrun."""
     tight = report(n=2 * 50.0)
     tight["configs"]["resnet50_mlp"] = part("resnet50_mlp", gpu_s=10.0)
-    assert budget.compute_budget(tight, step5_runs=12)["step5"]["fits"] is True
-    assert budget.compute_budget(tight)["decisions"]["reopen_step5_scope"] is True
+    out = budget.compute_budget(tight)
+    assert out["step5"]["fits_12_reference_only"] is True
+    assert out["step5"]["fits"] is False and out["decisions"]["reopen_step5_scope"] is True
+    with pytest.raises(TypeError):
+        budget.compute_budget(tight, step5_runs=12)
+    md = budget.render_md(tight, out)
+    assert "decided on the 15-run projection: fits = false" in md and "decides nothing" in md
 
 
 def test_reopen_input_on_failed_config():

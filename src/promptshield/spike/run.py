@@ -1,25 +1,32 @@
 """Measure one spike configuration and write ``part-<config>.json`` (spec 4a).
 
     python -m promptshield.spike.run --config resnet50 --dataset data/generated/v1 \\
-        --out results/step-4/spike --device cuda [--mamba-install-log /content/mamba_install.log]
+        --session results/step-4/sessions/<id> --device cuda
 
 Plain words, in order: build the model from the pinned weights; find the largest micro-batch whose
-complete accumulated AdamW update fits (8, 4, 2, 1 pairs), which also allocates the optimizer
-state; time 20 updates after 5 warm-up updates on synthetic tensors (with peak memory); time
-forward-only inference; time the loader on real v1 train pairs from local disk; then time 50
-end-to-end updates (loader and GPU together) after 5 warm-up updates.
+complete accumulated AdamW update fits (8, 4, 2, 1 pairs), on a disposable optimizer with the
+weights restored after (``update.choose_micro_pairs``); time 20 updates after 5 warm-up updates on
+synthetic tensors (with peak memory); time forward-only inference; time the loader on real v1 train
+pairs from local disk; then time 50 end-to-end updates (loader and GPU together) after 5 warm-up
+updates. Every update checks its loss and global gradient norm are finite before stepping.
 
-On CUDA the GPU must be a supported one (``promptshield.gpu``: G4, A100, H100 or L4), else exit 2.
-``mambavision_t`` first requires the install log's kernel check to be ``ok``, run on a GPU of this
-arch (stage ``kernel_check``).
+The part belongs to a session (``promptshield.spike.session``) and is written into its folder: it
+carries the session id and boot id, the workload (git commit, dataset manifest SHA-256, spike config
+SHA-256), and the resolved device (``promptshield.gpu.describe``; on CUDA a supported GPU, else exit
+2), which is used for every allocation, synchronisation and memory counter. ``mambavision_t`` first
+requires the session's install record to show a successful install and a complete passing kernel
+check, on this session, VM and device, for the extension installed now, and runs the check again in
+this process (stage ``kernel_check``).
 
-A configuration that fails (an import, a wrong map shape, OOM at 1 pair, a non-finite loss) is a
-*result*: the part is written with ``status: "failed"``, the stage, the exact error and the last 20
-traceback lines, and the exit code is 0. Exit 2 (nothing written): an unknown config, a missing
-dataset, or a part that already exists. Run each configuration in its own process.
+A configuration that fails (an import, a wrong map shape, OOM at 1 pair, a non-finite loss or
+gradient norm, a kernel check) is a *result*: the part is written with ``status: "failed"``, the
+stage, the exact error and the last 20 traceback lines, and the exit code is 0. Exit 2 (nothing
+written): an unknown config, a missing dataset, a part that already exists, a session from another
+VM or device, an unsupported GPU. Run each configuration in its own process.
 """
 
 import argparse
+import hashlib
 import importlib.metadata
 import json
 import math
@@ -58,13 +65,13 @@ def _version(name: str) -> str | None:
         return None
 
 
-def environment(device: str) -> dict:
+def environment(dev: dict) -> dict:
+    """The software and the resolved device (``promptshield.gpu.describe``) this part ran on."""
     import torch
 
-    cuda = device.startswith("cuda") and torch.cuda.is_available()
-    return {"gpu": torch.cuda.get_device_name() if cuda else "cpu",
-            "gpu_capability": ".".join(map(str, torch.cuda.get_device_capability())) if cuda else None,
-            "gpu_memory_bytes": torch.cuda.get_device_properties(0).total_memory if cuda else None,
+    cuda = dev["device"].startswith("cuda")
+    return {"gpu": dev["gpu"], "device": dev["device"], "gpu_arch": dev.get("arch"), "gpu_uuid": dev.get("uuid"),
+            "gpu_capability": dev.get("capability"), "gpu_memory_bytes": dev.get("memory_bytes"),
             "cuda": torch.version.cuda, "cudnn": torch.backends.cudnn.version() if cuda else None,
             "cudnn_benchmark": torch.backends.cudnn.benchmark, "python": platform.python_version(),
             "cpu_count": os.cpu_count(),
@@ -72,41 +79,90 @@ def environment(device: str) -> dict:
                                                  "causal_conv1d", "einops")}}
 
 
-def mamba_install(log: Path | None) -> dict | None:
-    """The notebook's install log: the GPU arch it ran on (``GPU_ARCH <arch> <name>``), the install's
-    exit code (last ``EXIT <n>`` line), the kernel check's result (last ``KERNEL_CHECK <result>``
-    line) and the log's last 30 lines."""
-    if log is None:
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def workload(dataset: Path, cfg, sess: dict) -> dict:
+    """What was measured: the code (git commit, dirty flag), the dataset's manifest and the spike config."""
+    from promptshield.spike import session as sessions
+
+    spike_config = {k: v if not isinstance(v, tuple) else list(v) for k, v in vars(cfg).items()}
+    return {"git": sessions.git_state(), "session_git": sess.get("git"),
+            "dataset_manifest_sha256": _sha256_bytes((dataset / "manifest.jsonl").read_bytes()),
+            "spike_config_sha256": _sha256_bytes(json.dumps(spike_config, sort_keys=True).encode())}
+
+
+def read_install(folder: Path) -> dict | None:
+    """The session's install record (``mamba_install.json``) with the log's last 30 lines; None if absent."""
+    from promptshield.spike.mamba_install import LOG_FILE, RECORD_FILE
+
+    path = folder / RECORD_FILE
+    if not path.exists():
         return None
     try:
-        lines = Path(log).read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError as exc:
-        return {"exit_code": None, "kernel_check": None, "gpu_arch": None, "tail": [f"install log unreadable: {exc}"]}
-    checks = [line.removeprefix("KERNEL_CHECK ").strip() for line in lines if line.startswith("KERNEL_CHECK ")]
-    codes = [line.split()[1] for line in lines if line.startswith("EXIT ") and len(line.split()) == 2]
-    code = int(codes[-1]) if codes and codes[-1].lstrip("-").isdigit() else None
-    details = [line for line in lines if line.startswith("KERNEL_CHECK_DETAIL ")]
-    archs = [line.split()[1] for line in lines if line.startswith("GPU_ARCH ") and len(line.split()) >= 2]
-    return {"exit_code": code, "kernel_check": checks[-1] if checks else None, "kernel_check_output": details,
-            "gpu_arch": archs[-1] if archs else None, "tail": lines[-30:]}
+        rec = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return {"unreadable": f"{type(exc).__name__}: {exc}"}
+    try:
+        rec["log_tail"] = (folder / LOG_FILE).read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
+    except OSError:
+        rec["log_tail"] = []
+    return rec
 
 
-def require_kernel_check(install: dict | None, arch: str | None = None) -> None:
-    """MambaVision-T runs only on a mamba-ssm whose kernel check passed (DECISIONS 2026-12-05), on a
-    GPU of this session's arch (``arch``; None off CUDA): anything else is a failure carrying the
-    check's result and its failing comparisons."""
+def _check_kernel_here(device: str) -> tuple[bool, list[str]]:
+    """The kernel check, in this process, on the imported mamba-ssm and this device."""
+    from mamba_ssm.ops.selective_scan_interface import selective_scan_fn
+
+    from promptshield.models.mamba_reference import selective_scan_ref
+    from promptshield.spike.mamba_check import compare
+
+    return compare(selective_scan_fn, selective_scan_ref, device)
+
+
+def require_kernel_check(install: dict | None, sess: dict, dev: dict) -> list[str]:
+    """MambaVision-T runs only on a mamba-ssm whose install and kernel check passed in **this**
+    session, VM and device, on the extension installed now (Codex P1): the install record must say
+    exit 0 and a complete passing check, carry this session's id, boot id and device, and name the
+    SHA-256 of the extension installed now; then the check runs again in this process on this
+    device. Anything else is a BackboneFailure with the reason; returns the in-process check lines."""
     from promptshield.models.backbones import BackboneFailure
+    from promptshield.spike import session as sessions
+    from promptshield.spike.mamba_check import N_COMPARISONS
+    from promptshield.spike.mamba_install import StepFailure, installed_extension
 
     if install is None:
-        raise BackboneFailure("mamba-ssm kernel check: no install log (--mamba-install-log) was given")
-    if install.get("kernel_check") != "ok":
-        failing = [line.removeprefix("KERNEL_CHECK_DETAIL ") for line in install.get("kernel_check_output") or []
-                   if line.endswith("FAIL")]
-        raise BackboneFailure(f"mamba-ssm kernel check did not pass: {install.get('kernel_check')!r}"
-                              + (f"; failing: {'; '.join(failing)}" if failing else ""))
-    if arch is not None and install.get("gpu_arch") != arch:
-        raise BackboneFailure(f"the mamba-ssm kernel check ran on {install.get('gpu_arch')!r}, this GPU is {arch!r}: "
-                              "the check must run on this session's GPU")
+        raise BackboneFailure("mamba-ssm kernel check: no install record (mamba_install.json) in this session")
+    if "unreadable" in install:
+        raise BackboneFailure(f"mamba-ssm kernel check: install record unreadable: {install['unreadable']}")
+    if install.get("install_exit") != 0:
+        raise BackboneFailure(f"mamba-ssm install did not succeed (exit {install.get('install_exit')!r}); "
+                              f"kernel check: {install.get('kernel_check')!r}")
+    if install.get("kernel_check") != "ok" or install.get("comparisons") != N_COMPARISONS or install.get("failing"):
+        failing = "; ".join(install.get("failing") or [])
+        raise BackboneFailure(f"mamba-ssm kernel check did not pass: {install.get('kernel_check')!r}, "
+                              f"{install.get('comparisons')} of {N_COMPARISONS} comparisons"
+                              + (f"; failing: {failing}" if failing else ""))
+    if install.get("session_id") != sess["session_id"] or install.get("boot_id") != sess.get("boot_id"):
+        raise BackboneFailure(f"the mamba-ssm kernel check belongs to session {install.get('session_id')!r}, "
+                              f"not this one ({sess['session_id']!r})")
+    if sessions.device_key(install.get("device") or {}) != sessions.device_key(dev):
+        raise BackboneFailure(f"the mamba-ssm kernel check ran on {sessions.device_key(install.get('device') or {})}, "
+                              f"this run is on {sessions.device_key(dev)}")
+    try:
+        _, now = installed_extension()
+    except StepFailure as exc:
+        raise BackboneFailure(f"mamba-ssm kernel check: {exc}") from None
+    if now != (install.get("extension") or {}).get("sha256"):
+        raise BackboneFailure(f"the installed mamba-ssm extension (SHA-256 {now}) is not the one checked "
+                              f"({(install.get('extension') or {}).get('sha256')})")
+    ok, lines = _check_kernel_here(dev["device"])
+    if not ok or len(lines) != N_COMPARISONS:
+        failing = [line.removeprefix("KERNEL_CHECK_DETAIL ") for line in lines if not line.endswith(" ok")]
+        raise BackboneFailure(f"mamba-ssm kernel check in the run did not pass ({len(lines)} of {N_COMPARISONS} "
+                              f"comparisons); failing: {'; '.join(failing)}")
+    return lines
 
 
 def _finite(timing: dict, what: str) -> dict:
@@ -115,25 +171,27 @@ def _finite(timing: dict, what: str) -> dict:
     return timing
 
 
-def measure(name: str, dataset: Path, device: str, cfg, part: dict) -> None:
+def measure(name: str, dataset: Path, dev: dict, cfg, part: dict, sess: dict) -> None:
     """Fill ``part`` stage by stage; an exception leaves the stages done so far in place."""
     import torch
 
     from promptshield.models.heads import param_groups
 
+    device = dev["device"]
     pairs = train_pairs(dataset)
     if name == "mambavision_t":
         part["stage"] = "kernel_check"
-        require_kernel_check(part["mamba_install"], gpus.current()["arch"] if device.startswith("cuda") else None)
+        part["kernel_check_in_run"] = require_kernel_check(part["mamba_install"], sess, dev)
     part["stage"] = "build"
     model, info = build_model(name, pretrained=True, cfg=cfg)
     part.update(info)
     model = model.to(device)
-    opt = torch.optim.AdamW(param_groups(model))
     batch = update.synthetic_update_batch(pairs=PAIRS_PER_UPDATE, seed=SEED, device=device)
 
     part["stage"] = "micro_batch"
-    micro = update.choose_micro_pairs(model, opt, batch, cfg.micro_candidates, device)
+    micro = update.choose_micro_pairs(model, lambda m: torch.optim.AdamW(param_groups(m)), batch,
+                                      cfg.micro_candidates, device)
+    opt = torch.optim.AdamW(param_groups(model))
     part.update(micro_pairs=micro, accumulation_steps=len(update.split_pairs(PAIRS_PER_UPDATE, micro)))
 
     part["stage"] = "gpu_update"
@@ -158,40 +216,42 @@ def measure(name: str, dataset: Path, device: str, cfg, part: dict) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from promptshield.spike import session as sessions
+
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--config", required=True)
     ap.add_argument("--dataset", type=Path, required=True)
-    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--session", type=Path, required=True, help="the session folder; the part is written there")
     ap.add_argument("--device", default="cuda")
-    ap.add_argument("--mamba-install-log", type=Path)
     ap.add_argument("--spike-config", type=Path, default=CONFIG_FILE)
     args = ap.parse_args(argv)
-    target = args.out / f"part-{args.config}.json"
+    target = args.session / f"part-{args.config}.json"
     try:
         if args.config not in CONFIGS:
             raise SpikeInputError(f"unknown config {args.config!r}; expected one of {sorted(CONFIGS)}")
         cfg = load_spike_config(args.spike_config)
+        sess = sessions.load(args.session)
         if target.exists() or target.is_symlink():
-            raise SpikeInputError(f"{target} already exists; nothing is overwritten (move it aside by hand)")
+            raise SpikeInputError(f"{target} already exists; nothing is overwritten")
         train_pairs(args.dataset)
-        if args.device.startswith("cuda"):
-            gpus.current()
+        dev = gpus.describe(args.device)
+        sessions.verify_here(sess, dev)
     except (SpikeInputError, gpus.UnsupportedGPU) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     part: dict = {"config": args.config, "status": "running", "stage": "start", "error": None,
-                  "traceback_tail": [], "started_at": _now(), "environment": environment(args.device),
-                  "mamba_install": mamba_install(args.mamba_install_log) if args.config == "mambavision_t" else None,
+                  "traceback_tail": [], "started_at": _now(), "environment": environment(dev),
+                  "session": sessions.provenance(sess), "workload": workload(args.dataset, cfg, sess),
+                  "mamba_install": read_install(args.session) if args.config == "mambavision_t" else None,
                   "spike_config": {k: v if not isinstance(v, tuple) else list(v) for k, v in vars(cfg).items()}}
     try:
-        measure(args.config, args.dataset, args.device, cfg, part)
+        measure(args.config, args.dataset, dev, cfg, part, sess)
         part["status"] = "ok"
     except Exception as exc:  # noqa: BLE001 - a failed configuration is a result, written with its exact error
         part["status"] = "failed"
         part["error"] = f"{type(exc).__name__}: {exc}"
         part["traceback_tail"] = traceback.format_exc().splitlines()[-20:]
     part["finished_at"] = _now()
-    args.out.mkdir(parents=True, exist_ok=True)
     try:
         publish_no_clobber(target, (json.dumps(part, indent=1, sort_keys=True) + "\n").encode())
     except FileExistsError:

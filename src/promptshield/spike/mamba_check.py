@@ -22,21 +22,32 @@ passes ``z=None``, and upstream's default test runs fp32 only, so the bf16 rows 
 
 Cases: MambaVision-T's two scan shapes at 1280×800 (stage 3: 320 channels, 196 tokens per window;
 stage 4: 640 channels, 49 tokens), state size 8, with D, delta_bias and softplus as MambaVision calls
-it, in fp32 and bf16 (MambaVision runs under bf16 autocast). Inputs are drawn as in upstream's test,
-seed 0.
+it, in fp32 and bf16 (MambaVision runs under bf16 autocast). Each shape is run twice: a **small
+kernel test** of 2 windows, and a **representative window batch** of 48 windows, what one native
+image pair gives per stage (2 images × 24 windows; Codex P3). Inputs are drawn as in upstream's test,
+seed 0. That is 4 cases × 2 dtypes × 8 tensors = 64 comparisons.
 
-Output: one ``KERNEL_CHECK_DETAIL`` line per comparison, then ``KERNEL_CHECK ok`` or
-``KERNEL_CHECK failed: <reason>``. Exit 0 only when every comparison passes.
+Before comparing, each output and gradient must have the dtype it should (the output that of ``u``,
+each gradient that of its input), in both the kernel and the reference; a wrong dtype fails.
+
+Output: ``KERNEL_CHECK_DEVICE <device> <name> <arch>``, then one ``KERNEL_CHECK_DETAIL`` line per
+comparison with ``max_abs_diff`` and ``worst_ratio`` = max |a − b| / (atol + rtol·|b|) (b = the
+reference; the comparison passes when it is ≤ 1), then ``KERNEL_CHECK ok`` or ``KERNEL_CHECK failed:
+<reason>``. Exit 0 only when every comparison passes. On CUDA the device is resolved and checked with
+``promptshield.gpu.resolve`` (``--device cuda:N``) and used for every tensor.
 """
 
 import argparse
 import sys
 from collections.abc import Callable
 
-CASES = (("stage3", 2, 320, 196), ("stage4", 2, 640, 49))  # name, batch, channels, tokens
+CASES = (("stage3", 2, 320, 196), ("stage4", 2, 640, 49),  # name, windows (batch), channels, tokens
+         ("stage3_pair", 48, 320, 196), ("stage4_pair", 48, 640, 49))
 DSTATE = 8
 _OUT = {"float32": (6e-4, 2e-3), "bfloat16": (3e-2, 5e-2)}
 _W = (1e-3, 1e-3)
+TENSORS = ("out", "du", "ddelta", "dA", "dB", "dC", "dD", "ddelta_bias")
+N_COMPARISONS = len(CASES) * 2 * len(TENSORS)
 
 
 def tolerances(itype: str) -> dict[str, tuple[float, float]]:
@@ -73,6 +84,17 @@ def _run(fn: Callable, x: dict) -> tuple:
     return out.detach(), grads
 
 
+def expected_dtypes(x: dict) -> dict:
+    """The output has u's dtype; each gradient has its input's dtype."""
+    return {"out": x["u"].dtype, **{f"d{k}": x[k].dtype for k in ("u", "delta", "A", "B", "C", "D", "delta_bias")}}
+
+
+def worst_ratio(a, b, rtol: float, atol: float) -> float:
+    """max |a - b| / (atol + rtol * |b|): torch.allclose passes exactly when this is <= 1 (finite)."""
+    a, b = a.float(), b.float()
+    return ((a - b).abs() / (atol + rtol * b.abs())).max().item()
+
+
 def compare(fn: Callable, ref: Callable, device: str) -> tuple[bool, list[str]]:
     """Run every case through ``fn`` and ``ref``; return (all passed, the detail lines)."""
     import torch
@@ -83,18 +105,27 @@ def compare(fn: Callable, ref: Callable, device: str) -> tuple[bool, list[str]]:
         tol = tolerances(itype_name)
         for name, batch, dim, seqlen in CASES:
             x = _inputs(batch, dim, seqlen, itype, device)
+            want = expected_dtypes(x)
             out, grads = _run(fn, x)
             out_ref, grads_ref = _run(ref, x)
             pairs = {"out": (out, out_ref), **{k: (grads[k], grads_ref[k]) for k in grads}}
             for key, (a, b) in pairs.items():
                 rtol, atol = tol[key]
-                b = b.to(a.dtype)
-                diff = (a.float() - b.float()).abs().max().item()
-                passed = (a.shape == b.shape and bool(torch.isfinite(a).all())
+                if a is None or b is None or a.dtype != want[key] or b.dtype != want[key]:
+                    ok = False
+                    got = (None if a is None else a.dtype, None if b is None else b.dtype)
+                    lines.append(f"KERNEL_CHECK_DETAIL {name} {itype_name} {key}: dtype kernel/reference {got[0]}/"
+                                 f"{got[1]}, expected {want[key]} FAIL")
+                    continue
+                shape_ok = a.shape == b.shape
+                diff = (a.float() - b.float()).abs().max().item() if shape_ok else float("inf")
+                ratio = worst_ratio(a, b, rtol, atol) if shape_ok else float("inf")
+                passed = (shape_ok and bool(torch.isfinite(a).all())
                           and torch.allclose(a, b, rtol=rtol, atol=atol))
                 ok &= passed
                 lines.append(f"KERNEL_CHECK_DETAIL {name} {itype_name} {key}: max_abs_diff {diff:.3g} "
-                             f"(rtol {rtol:g}, atol {atol:g}) {'ok' if passed else 'FAIL'}")
+                             f"worst_ratio {ratio:.3g} (rtol {rtol:g}, atol {atol:g}) dtype "
+                             f"{str(want[key]).removeprefix('torch.')} {'ok' if passed else 'FAIL'}")
     return ok, lines
 
 
@@ -103,15 +134,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--device", default="cuda")
     args = ap.parse_args(argv)
     try:
-        import torch
-
+        from promptshield import gpu as gpus
         from promptshield.models.mamba_reference import selective_scan_ref
 
-        if args.device.startswith("cuda") and not torch.cuda.is_available():
-            raise RuntimeError("CUDA is not available")
+        dev = gpus.describe(args.device)
+        print(f"KERNEL_CHECK_DEVICE {dev['device']} {dev['gpu']} {dev.get('arch', '-')}", flush=True)
         from mamba_ssm.ops.selective_scan_interface import selective_scan_fn
 
-        ok, lines = compare(selective_scan_fn, selective_scan_ref, args.device)
+        ok, lines = compare(selective_scan_fn, selective_scan_ref, dev["device"])
+        if len(lines) != N_COMPARISONS:
+            raise RuntimeError(f"incomplete check: {len(lines)} of {N_COMPARISONS} comparisons")
     except Exception as exc:  # noqa: BLE001 - any failure is the check's result
         print(f"KERNEL_CHECK failed: {type(exc).__name__}: {exc}", flush=True)
         return 1

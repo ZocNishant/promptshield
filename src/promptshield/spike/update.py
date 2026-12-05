@@ -3,7 +3,21 @@
 Plain words: an update is 8 pairs = 16 images (twins in rows 2k, 2k+1). It may be split into
 micro-batches of whole pairs; each micro-batch's loss is its *sum* of per-example terms divided by
 the whole update's I images and P pairs, so the accumulated gradient equals the unsplit one.
-Gradients are clipped once (global norm 1.0) after the last micro-batch, then AdamW steps.
+Before the step, the update loss and the global gradient norm must be finite (else
+``FloatingPointError``, gradients dropped, no step); then gradients are clipped once (global norm
+1.0) after the last micro-batch, and AdamW steps.
+
+**Scope of the accumulation equivalence (Codex P3, 2026-12-05; for 4e and Step 5):** the split update
+equals the unsplit one exactly, up to float order, for a deterministic forward pass, as the tests check.
+With stochastic layers in train mode it holds **in expectation, not sample for sample**: MambaVision-T's
+pinned constructor uses stochastic depth (drop-path rate 0.2), and splitting an update draws its random
+masks per micro-batch, in a different order. The loss weighting is still right; identical masks would
+need fixed masks or drop-path off. ResNet-50 and DeiT-S (no drop-path in their pinned configs) are
+unaffected.
+
+The micro-batch is sized by ``choose_micro_pairs`` on **disposable state**: each candidate runs on a
+fresh optimizer, and the model's weights are restored afterwards, so the run's own weights and
+optimizer never see the probe.
 
 The loss is a cost proxy with the real shapes (image BCE + patch BCE + 0.5 * pair margin ranking,
 lambda = 1, mu = 0.5); 4e builds the real loss with the ignore mask and the balanced patch term.
@@ -66,7 +80,8 @@ def split_pairs(n_pairs: int, micro: int | Sequence[int]) -> list[int]:
 
 def accumulated_update(model: nn.Module, opt: torch.optim.Optimizer, batch: Batch, micro: int | Sequence[int],
                        device: str, amp_dtype: torch.dtype | None = torch.bfloat16) -> float:
-    """One complete update; returns the update loss L (float)."""
+    """One complete update; returns the update loss L (float). FloatingPointError, with no step taken,
+    if the loss or the global gradient norm is not finite."""
     model.train()
     n_images = batch.x.shape[0]
     n_pairs = n_images // 2
@@ -80,36 +95,54 @@ def accumulated_update(model: nn.Module, opt: torch.optim.Optimizer, batch: Batc
             img, patch = model(batch.x[sl])
         img_sum, patch_sum, rank_sum = proxy_loss_sum(img, patch, batch.y_img[sl], batch.y_patch[sl])
         loss = img_sum / n_images + LAMBDA_PATCH * patch_sum / n_images + MU_RANK * rank_sum / n_pairs
+        if not torch.isfinite(loss.detach()):
+            opt.zero_grad(set_to_none=True)
+            raise FloatingPointError(f"non-finite update loss {float(loss.detach())}; no optimizer step")
         loss.backward()
         total += float(loss.detach())
-    _clip([p for p in model.parameters() if p.grad is not None], CLIP_NORM)
+    norm = _clip([p for p in model.parameters() if p.grad is not None], CLIP_NORM)
+    if not torch.isfinite(torch.as_tensor(norm)):
+        opt.zero_grad(set_to_none=True)
+        raise FloatingPointError(f"non-finite global gradient norm {float(norm)} (loss {total}); no optimizer step")
     opt.step()
     opt.zero_grad(set_to_none=True)
     return total
 
 
-def _free(opt: torch.optim.Optimizer, device: str) -> None:
-    opt.zero_grad(set_to_none=True)
+def _free(device: str) -> None:
     gc.collect()
     if torch.device(device).type == "cuda":
         torch.cuda.empty_cache()
 
 
-def choose_micro_pairs(model: nn.Module, opt: torch.optim.Optimizer, batch: Batch, candidates: Sequence[int],
-                       device: str, amp_dtype: torch.dtype | None = torch.bfloat16) -> int:
-    """The largest candidate whose complete update fits; this update also allocates AdamW's state."""
-    for micro in candidates:
-        try:
-            accumulated_update(model, opt, batch, micro, device, amp_dtype=amp_dtype)
-            return micro
-        except torch.cuda.OutOfMemoryError:
-            _free(opt, device)
+def choose_micro_pairs(model: nn.Module, make_opt: Callable[[nn.Module], torch.optim.Optimizer], batch: Batch,
+                       candidates: Sequence[int], device: str, amp_dtype: torch.dtype | None = torch.bfloat16) -> int:
+    """The largest candidate whose complete update (optimizer state included) fits. Each candidate
+    runs on a fresh optimizer from ``make_opt``, discarded after; the model's weights are restored
+    from a CPU snapshot after every candidate, so the probe leaves no trace in the run's state."""
+    snapshot = {k: v.detach().to("cpu", copy=True) for k, v in model.state_dict().items()}
+    try:
+        for micro in candidates:
+            opt = make_opt(model)
+            try:
+                accumulated_update(model, opt, batch, micro, device, amp_dtype=amp_dtype)
+                return micro
+            except torch.cuda.OutOfMemoryError:
+                pass
+            finally:
+                opt.zero_grad(set_to_none=True)
+                model.zero_grad(set_to_none=True)
+                del opt
+                model.load_state_dict(snapshot)
+                _free(device)
+    finally:
+        del snapshot
     raise BackboneFailure(f"OOM at 1 pair: no micro-batch in {list(candidates)} fits at 1280x800")
 
 
 def _sync(device: str) -> None:
     if torch.device(device).type == "cuda":
-        torch.cuda.synchronize()
+        torch.cuda.synchronize(device)
 
 
 def time_updates(model: nn.Module, opt: torch.optim.Optimizer, make_batch: Callable[[int], Batch], micro: int,
@@ -121,7 +154,7 @@ def time_updates(model: nn.Module, opt: torch.optim.Optimizer, make_batch: Calla
         accumulated_update(model, opt, make_batch(i), micro, device, amp_dtype=amp_dtype)
     _sync(device)
     if cuda:
-        torch.cuda.reset_peak_memory_stats()
+        torch.cuda.reset_peak_memory_stats(device)
     times, losses = [], []
     for i in range(timed):
         t0 = time.perf_counter()
@@ -130,8 +163,8 @@ def time_updates(model: nn.Module, opt: torch.optim.Optimizer, make_batch: Calla
         times.append(time.perf_counter() - t0)
     return {"warmup": warmup, "timed": timed, "mean_s": sum(times) / len(times), "max_s": max(times),
             "times_s": times, "losses": losses,
-            "peak_alloc_bytes": torch.cuda.max_memory_allocated() if cuda else None,
-            "peak_reserved_bytes": torch.cuda.max_memory_reserved() if cuda else None}
+            "peak_alloc_bytes": torch.cuda.max_memory_allocated(device) if cuda else None,
+            "peak_reserved_bytes": torch.cuda.max_memory_reserved(device) if cuda else None}
 
 
 def time_inference(model: nn.Module, batch: Batch, warmup: int, timed: int, device: str,

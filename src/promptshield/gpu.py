@@ -1,6 +1,6 @@
 """Which Colab GPUs Step 4 and 5 run on (DECISIONS 2026-12-05, any supported Colab GPU).
 
-    uv run --no-sync python -m promptshield.gpu
+    uv run --no-sync python -m promptshield.gpu [cuda:N]
 
 Plain words: four GPU types are supported, told apart by their CUDA compute capability:
 
@@ -40,20 +40,45 @@ def classify(name: str, capability: tuple[int, int]) -> dict:
     return {"gpu": name, "colab": SUPPORTED[capability], "arch": arch, "capability": f"{major}.{minor}"}
 
 
-def current() -> dict:
-    """This machine's GPU (device 0), checked; UnsupportedGPU if there is no supported CUDA GPU."""
+def resolve(device: str = "cuda") -> dict:
+    """Resolve ``device`` ("cuda" or "cuda:N") to one CUDA device, check *that* device, and make it
+    torch's current device, so every later default-device call (allocation, synchronize, memory
+    counters, names) refers to it. Returns its record with ``index`` and ``device`` ("cuda:N").
+    UnsupportedGPU if it isn't CUDA, doesn't exist or isn't a supported GPU."""
     import torch
 
+    dev = torch.device(device)
+    if dev.type != "cuda":
+        raise UnsupportedGPU(f"{device!r} is not a CUDA device: {_USE}")
     if not torch.cuda.is_available():
         raise UnsupportedGPU(f"no CUDA GPU (a TPU or CPU runtime is not CUDA): {_USE}")
-    rec = classify(torch.cuda.get_device_name(0), torch.cuda.get_device_capability(0))
-    return {**rec, "memory_bytes": torch.cuda.get_device_properties(0).total_memory}
+    index = dev.index if dev.index is not None else torch.cuda.current_device()
+    if not 0 <= index < torch.cuda.device_count():
+        raise UnsupportedGPU(f"there is no CUDA device {index} (this VM has {torch.cuda.device_count()})")
+    rec = classify(torch.cuda.get_device_name(index), tuple(torch.cuda.get_device_capability(index)))
+    props = torch.cuda.get_device_properties(index)
+    torch.cuda.set_device(index)
+    uuid = getattr(props, "uuid", None)
+    return {**rec, "index": index, "device": f"cuda:{index}", "uuid": str(uuid) if uuid is not None else None,
+            "memory_bytes": props.total_memory}
+
+
+def current() -> dict:
+    """torch's current CUDA device, checked (``resolve("cuda")``)."""
+    return resolve("cuda")
+
+
+def describe(device: str) -> dict:
+    """The record for ``device``: ``resolve`` for CUDA, ``{"device": "cpu"}`` (or mps) otherwise."""
+    if device.startswith("cuda"):
+        return resolve(device)
+    return {"device": device, "gpu": device}
 
 
 def main(argv: list[str] | None = None) -> int:
-    del argv
+    args = argv if argv is not None else sys.argv[1:]
     try:
-        rec = current()
+        rec = resolve(args[0] if args else "cuda")
     except UnsupportedGPU as exc:
         print(f"error: unsupported runtime: {exc}", file=sys.stderr)
         return 2

@@ -923,3 +923,67 @@ Format:
   - **An A100 session of about 10 min.** Its rate is not recorded. The page balance fell from 283.25 (first G4 session) to 280.19 (L4 session), 3.06 units. The first G4 session's uptime explains 1.84 of that. The remaining **~1.2 units** fit a 10-minute A100 session, if it ran between the two.
   - **The G4 build session.** Its length is not recorded. With setup, a 55 s build and the check, it was probably about 10 min, so **~2 units** at 12.35/h.
   - With these, Step 4's spend so far is about **5.7 units actually spent** (2.50 in the report, plus ~1.2, plus ~2). Planned Step 4 is about 45 of 94 allowed. The human can correct the two estimates from the Colab page.
+
+## 2026-12-05 — Step 4a: Codex review of PR #33 (head 4aa5a9b), all findings fixed; committed measurements unaffected
+- **The human's instruction:** fix every P1 and P2 and both P3s in this PR, with no Colab re-run. First confirm, from the committed logs and parts, that none of the findings affected the committed measurements.
+- **Confirmation, with evidence:**
+  - **The outputs were fresh, so no export could carry an old artifact.**
+    - `results/step-4/spike/` did not exist in the repo before commit 445455b, and `results/step-4/spike-rerun/` not before 4aa5a9b. Any bundle the human ran therefore had empty output paths.
+    - No passing `mambavision_t` part existed anywhere before the L4 run; the first run's part was a failure.
+    - The install log was opened with mode `x` by one process.
+  - **Fresh VMs, with nothing installed in the venv beforehand.**
+    - The L4 log starts with the venv's own interpreter, `/content/promptshield/.venv/bin/python` (3.11.18).
+    - Its pre-install `uv pip freeze` (log lines 4–81, 77 packages) contains no mamba-ssm, so no same-version extension was already installed.
+  - **Install exit 0 and a complete kernel check, in the same VM, in one log.** That log shows, in order:
+    - `GPU_ARCH sm_89 NVIDIA L4`;
+    - "building for sm_89 only", with every nvcc target `arch=compute_89,code=sm_89` (9 lines, no other target);
+    - the wheel's SHA-256 `4a7fe45d…`;
+    - `EXIT 0` (line 7700);
+    - all 32 `KERNEL_CHECK_DETAIL` lines `ok`, then `KERNEL_CHECK ok` (line 7735).
+  - **The run used that install.**
+    - The `mambavision_t` part's `mamba_install.tail` equals the log's last 30 lines.
+    - The part ran on an NVIDIA L4 with capability 8.9 and mamba_ssm 2.3.2.post1.
+    - The only extension in that venv came from this log's install. The notebook passed `--device cuda` on a one-GPU VM.
+  - **Carried parts unchanged:** the four G4 parts in `spike-rerun/` are byte-identical to `results/step-4/spike/` (equal SHA-256).
+  - **Updates.**
+    - All five parts used 8 pairs per micro-batch with no accumulation, so the drop-path scope (P3) doesn't apply to them.
+    - All 70 recorded losses (20 GPU-timed and 50 end-to-end updates) are finite in every part.
+    - A non-finite gradient followed by an AdamW step would have made the weights non-finite, and every later loss with them. So every step except a part's very last one is shown sound, and the last is after its timing.
+    - The sizing probe and the decay group change weight values, not compute time or memory. A_log and D are a few thousand elements.
+  - **Step 5:** `budget.json` decided on 15 runs (`step5_runs` 15), giving 90.55 of 142.25 units. The 12-run figure (70.9) decided nothing.
+  - **Not covered by committed evidence:**
+    - The committed L4 kernel check used 2-window batches only. The 48-window batch and dtype checks run from the next session on; the full model's updates ran on real 48-window batches but prove only finiteness.
+    - The sm_120 wheel's compiled targets are not in the repo, because its session's log wasn't copied. It is used by no committed measurement, and the next G4 install checks its targets before use.
+- **Fixes:**
+  - **P1, notebooks:** both notebooks were rewritten around a new module, `promptshield.spike.session`.
+    - `start` creates a new, empty `results/step-4/sessions/<id>/` and writes `session.json` (id, boot id, resolved device, git commit).
+    - Every command is a recorded `step` with its exit code. A configuration that failed is a written result (exit 0, or 1 for the install); a command that refused exits 2 and writes nothing.
+    - `export` copies to Drive only if this is the same VM, every required step has an allowed exit code, every required file exists, and every part is this session's.
+    - Committed results are read only through `report --prior-report`. Nothing is copied into the output folder.
+  - **P1, kernel approval:**
+    - `mamba_install` writes `mamba_install.json`: session id, boot id, resolved device (index, UUID), wheel, installed extension SHA-256, install exit code, check verdict and comparison count. "ok" requires all 64 comparisons, and this exposed a bug that is now fixed: "ok" after too few comparisons is no longer a pass.
+    - The wheel is installed with `--reinstall-package mamba-ssm`, and the installed extension's SHA-256 must equal the one in the wheel.
+    - `mambavision_t` requires that record to show exit 0 and a complete passing check, for its own session, VM and device and the extension installed now. It then repeats the check in its own process.
+  - **P2, device:** `promptshield.gpu.resolve` resolves `cuda` or `cuda:N`, checks that device, and makes it current.
+    - It is used by run, install, check, timing and session, with explicit-device synchronisation and memory counters. Parts record the index and UUID.
+    - Tested with an L4 at index 0 and a T4 at index 1.
+  - **P2, wheel arch:** before installing, `cuobjdump --list-elf --list-ptx` on the wheel's extension must show exactly the session's arch. A test pins an sm_80 wheel under sm_89 with a matching digest and checks it is refused.
+  - **P2, no-decay:** `no_decay_names` now includes parameters flagged `_no_weight_decay`. Tests assert zero decay on MambaVision's `A_log` and `D` (pinned model) and on a flagged toy parameter. This also clears the 4e item in PROGRESS.
+  - **P2, gradients:**
+    - `accumulated_update` raises `FloatingPointError`, with no step and gradients dropped, on a non-finite loss or global gradient norm.
+    - `choose_micro_pairs` takes an optimizer factory: each candidate gets a fresh optimizer, and the weights are restored from a CPU snapshot afterwards.
+    - Tests cover a NaN-gradient hook with a finite loss, and a partial step before an OOM.
+  - **P2, provenance:** parts carry `session` (id, boot id) and `workload` (git commit and dirty flag, dataset manifest SHA-256, spike-config SHA-256).
+    - The merger requires every part in the session folder to carry this session's id and GPU and one workload, at the session's starting commit.
+    - Parts without a session id enter only from `--prior-report`, as the explicit legacy exception. That report's SHA-256 is recorded, and its sessions keep their hours and rates.
+  - **P2, Step 5:** `reopen_step5_scope` is always decided on 15 runs; the `--step5-runs` switch is removed. The 12-run figure is shown as reference only, and a test covers the case where only 12 fit.
+  - **P3, drop-path:**
+    - The `update.py` docstring and the spec state that accumulation is equivalent in expectation only, not sample for sample, while MambaVision's stochastic depth (0.2) is on.
+    - The backbone info records `drop_path_rate`.
+    - **For 4e:** record it per run, and state it beside any MambaVision run with fewer than 8 pairs per micro-batch.
+  - **P3, kernel check:**
+    - It adds a representative 48-window batch per stage (2 images × 24 windows), giving 64 comparisons.
+    - It requires each output and gradient to have its input's dtype, in both kernel and reference, before any cast.
+    - Each line logs `worst_ratio` = max |a − b| / (atol + rtol·|b|); a comparison passes when that is ≤ 1.
+- **Spec amended:** Training recipe (finite check, no-decay implemented), gradient accumulation (stochastic layers, sizing probe), Compute (device resolution), the 15-run decision, mamba-ssm on Colab, and test 22.
+- **For the next Colab session:** the notebooks now write to `results/step-4/sessions/<id>/` and export to `MyDrive/promptshield/results/step-4-sessions/<id>/`. The committed `results/step-4/spike/` and `spike-rerun/` stay as they are.

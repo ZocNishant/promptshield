@@ -1,15 +1,16 @@
 """Install mamba-ssm for MambaVision-T into the project venv on Colab (spec 4a; DECISIONS 2026-12-05).
 
-    uv run --no-sync python -m promptshield.spike.mamba_install --log /content/mamba_install.log \\
-        --drive /content/drive/MyDrive/promptshield [--work /content/mamba-build]
+    uv run --no-sync python -m promptshield.spike.mamba_install --session results/step-4/sessions/<id> \\
+        --drive /content/drive/MyDrive/promptshield [--work /content/mamba-build-<id>]
 
 Run it with the venv's interpreter (``uv run --no-sync``): everything is installed into the
 interpreter running this module, never the system Python. Pins: ``configs/step4/mamba_build.json``.
 
-First, this VM's GPU must be a supported one (``promptshield.gpu``: G4 sm_120, A100 sm_80, H100
-sm_90, L4 sm_89); its arch picks the wheel. Wheels are keyed by GPU arch (DECISIONS 2026-12-05, any supported
-Colab GPU): each is built for its own arch only, on that GPU. Two modes, chosen by the config's
-``wheels[<arch>]`` entry:
+It belongs to one session (``promptshield.spike.session``): it refuses a session started on another
+VM, and uses the session's resolved CUDA device (``promptshield.gpu.resolve``: G4 sm_120, A100 sm_80,
+H100 sm_90, L4 sm_89), whose arch picks the wheel. Wheels are keyed by GPU arch (DECISIONS
+2026-12-05, any supported Colab GPU): each is built for its own arch only. Two modes, chosen by the
+config's ``wheels[<arch>]`` entry:
 
 - **build** (``null``): download the pinned sdist and check its SHA-256; unpack it; check the repo's
   patch file's SHA-256 and apply it with ``patch -p1``; check the patched ``setup.py``'s SHA-256;
@@ -20,20 +21,25 @@ Colab GPU): each is built for its own arch only, on that GPU. Two modes, chosen 
   ``<drive>/<drive_wheel_dir>/<arch>/``, check its SHA-256 and that this torch, CUDA and Python are
   the ones it was built for.
 
-Both then install the wheel with every package already in the venv pinned to its installed version
-(a constraints file from ``uv pip freeze``), so torch and the locked environment can't change; any
-change is a failure. causal-conv1d is not installed: MambaVision doesn't use it, and mamba-ssm
-imports it optionally. Then the kernel check (``promptshield.spike.mamba_check``) runs in a fresh
-process, on this session's GPU, in both modes: every session checks the kernels it uses. **Only in
-build mode, and only if the check passes,** the wheel is copied to ``<drive>/<drive_wheel_dir>/<arch>/``
-(refused if a file of that name is there) and re-hashed there; its ``wheels`` entry for the config is
-printed and written beside it as ``<wheel>.json``.
+In both modes, **before installing**, the wheel's compiled CUDA targets are read with ``cuobjdump``
+from its ``selective_scan_cuda`` extension and must be exactly this arch (Codex P2: a digest alone
+doesn't prove the target, and cubins of a nearby capability can run). The wheel is installed with
+``--reinstall-package mamba-ssm`` (an already-installed same-version extension is replaced) and with
+every other package in the venv pinned to its installed version (constraints from ``uv pip freeze``),
+so torch and the locked environment can't change. The installed extension's SHA-256 must then equal
+the one in the wheel. causal-conv1d is not installed (MambaVision doesn't use it).
 
-Log lines read by ``promptshield.spike.run``: ``GPU_ARCH <arch> <name>`` (the GPU the check ran on),
-``EXIT <n>`` (0 = installed into the venv) and ``KERNEL_CHECK ...`` (only ``ok`` lets
-``mambavision_t`` run, and only on a GPU of that arch). Exit code: 0 when installed and the check
-passed, 1 when not, 2 for refused input (a bad config, an existing log, an unsupported GPU), with
-nothing done.
+Then the kernel check (``promptshield.spike.mamba_check``) runs in a fresh process on the session's
+device, and must be complete (all 64 comparisons) and pass. **Only in build mode, and only if the
+check passes,** the wheel is copied to ``<drive>/<drive_wheel_dir>/<arch>/`` (refused if a file of
+that name is there), re-hashed there, and its config entry printed and written beside it.
+
+Outputs, in the session folder: ``mamba_install.log`` (everything) and ``mamba_install.json``, the
+record ``promptshield.spike.run`` requires for ``mambavision_t``: the session id and boot id, the
+device, the wheel and its targets, the installed extension's SHA-256, the install's exit code and the
+check's result and comparison count. Exit code: 0 when installed and the check passed, 1 when not
+(a recorded result), 2 for refused input (a bad config, an existing log or record, another VM, an
+unsupported GPU), with nothing done.
 """
 
 import argparse
@@ -46,12 +52,15 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import urllib.request
+import zipfile
 from pathlib import Path
 from typing import IO
 
 from promptshield import gpu as gpus
+from promptshield.spike import session as sessions
 from promptshield.spike.configs import SpikeInputError
 
 REPO = Path(__file__).resolve().parents[3]
@@ -64,6 +73,62 @@ _HEX64 = re.compile(r"[0-9a-f]{64}")
 
 class StepFailure(RuntimeError):
     """A build or install step failed; the message goes to the log."""
+
+
+LOG_FILE = "mamba_install.log"
+RECORD_FILE = "mamba_install.json"
+_EXT = re.compile(r"^selective_scan_cuda[^/]*\.so$")
+
+
+def extension_in_wheel(wheel: Path) -> tuple[str, bytes]:
+    """The wheel's ``selective_scan_cuda*.so`` (top level): its name and bytes."""
+    with zipfile.ZipFile(wheel) as z:
+        names = [n for n in z.namelist() if _EXT.match(n)]
+        if len(names) != 1:
+            raise StepFailure(f"{wheel.name}: expected one selective_scan_cuda extension, found {names}")
+        return names[0], z.read(names[0])
+
+
+def installed_extension() -> tuple[Path, str]:
+    """The installed mamba-ssm's ``selective_scan_cuda*.so`` in this interpreter, and its SHA-256."""
+    import importlib
+    import importlib.metadata
+
+    importlib.invalidate_caches()
+    try:
+        dist = importlib.metadata.distribution("mamba_ssm")
+    except importlib.metadata.PackageNotFoundError:
+        raise StepFailure("mamba-ssm is not installed in this interpreter") from None
+    found = [Path(dist.locate_file(f)) for f in (dist.files or []) if _EXT.match(str(f))]
+    if len(found) != 1:
+        raise StepFailure(f"expected one installed selective_scan_cuda extension, found {found}")
+    return found[0], sha256(found[0])
+
+
+def compiled_archs(cuobjdump_output: str) -> set[str]:
+    """``sm_XX`` targets named in ``cuobjdump --list-elf --list-ptx`` output."""
+    return {f"sm_{m}" for m in re.findall(r"\bsm_(\d+)", cuobjdump_output)}
+
+
+def _cuobjdump(path: Path) -> str:
+    tool = Path(os.environ.get("CUDA_HOME", "/usr/local/cuda")) / "bin/cuobjdump"
+    proc = subprocess.run([str(tool), "--list-elf", "--list-ptx", str(path)], capture_output=True, text=True,
+                          check=False)
+    if proc.returncode != 0:
+        raise StepFailure(f"cuobjdump failed on {path.name}: {proc.stderr.strip()[-300:]}")
+    return proc.stdout
+
+
+def wheel_targets(wheel: Path, arch: str) -> list[str]:
+    """The CUDA targets compiled into the wheel's extension; StepFailure unless exactly ``arch``."""
+    name, data = extension_in_wheel(wheel)
+    with tempfile.TemporaryDirectory() as tmp:
+        so = Path(tmp) / Path(name).name
+        so.write_bytes(data)
+        found = compiled_archs(_cuobjdump(so))
+    if found != {arch}:
+        raise StepFailure(f"{wheel.name} is compiled for {sorted(found) or 'no CUDA target'}, this GPU is {arch}")
+    return sorted(found)
 
 
 def _python() -> str:
@@ -230,7 +295,8 @@ def _from_drive(cfg: dict, drive: Path, arch: str) -> Path:
 
 
 def install(cfg: dict, log: _Log, drive: Path, work: Path, arch: str) -> tuple[Path, str]:
-    """Build or fetch this arch's wheel and install it into this venv; returns (wheel, mode)."""
+    """Build or fetch this arch's wheel, check its compiled targets, and install it into this venv
+    (replacing any installed mamba-ssm); returns (wheel, mode)."""
     uv = shutil.which("uv")
     if uv is None:
         raise StepFailure("uv not found on PATH")
@@ -242,65 +308,120 @@ def install(cfg: dict, log: _Log, drive: Path, work: Path, arch: str) -> tuple[P
     mode = "drive" if cfg["wheels"][arch] is not None else "build"
     wheel = _from_drive(cfg, drive, arch) if mode == "drive" else _build(cfg, log, work, uv, cons, arch)
     log.line(f"wheel ({mode}): {wheel.name} SHA-256 {sha256(wheel)}")
-    log.run([uv, "pip", "install", "--python", sys.executable, "--constraint", str(cons), str(wheel)])
+    log.line(f"WHEEL_TARGETS {' '.join(wheel_targets(wheel, arch))}")
+    log.run([uv, "pip", "install", "--python", sys.executable, "--constraint", str(cons),
+             "--reinstall-package", cfg["package"], str(wheel)])
     after = _freeze(log, uv)
     if changed := changed_packages(before, after):
         raise StepFailure(f"installing mamba-ssm changed locked packages: {changed}")
     log.line(f"added packages: {sorted(set(after) - set(before))}")
+    path, got = installed_extension()
+    want = hashlib.sha256(extension_in_wheel(wheel)[1]).hexdigest()
+    if got != want:
+        raise StepFailure(f"the installed {path.name} (SHA-256 {got}) is not the wheel's ({want})")
+    log.line(f"EXTENSION {path.name} SHA-256 {got}")
     return wheel, mode
+
+
+def check_lines(output: str) -> dict:
+    """The kernel check's result from its output: ok only if complete (every comparison) and passing."""
+    from promptshield.spike.mamba_check import N_COMPARISONS
+
+    lines = output.splitlines()
+    details = [line for line in lines if line.startswith("KERNEL_CHECK_DETAIL ")]
+    results = [line.removeprefix("KERNEL_CHECK ") for line in lines if line.startswith("KERNEL_CHECK ")]
+    failing = [line.removeprefix("KERNEL_CHECK_DETAIL ") for line in details if not line.endswith(" ok")]
+    ok = (results[-1:] == ["ok"] and len(details) == N_COMPARISONS and not failing)
+    if ok:
+        verdict = "ok"
+    elif results and results[-1] != "ok":
+        verdict = results[-1]
+    elif len(details) != N_COMPARISONS:
+        verdict = f"failed: incomplete, {len(details)} of {N_COMPARISONS} comparisons"
+    else:
+        verdict = f"failed: {len(failing)} comparisons failed" if failing else "failed: no result"
+    return {"kernel_check": verdict,
+            "comparisons": len(details), "expected_comparisons": N_COMPARISONS, "failing": failing,
+            "lines": details}
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--log", type=Path, required=True)
+    ap.add_argument("--session", type=Path, required=True)
     ap.add_argument("--drive", type=Path, required=True, help="the MyDrive/promptshield folder")
-    ap.add_argument("--work", type=Path, default=Path("/content/mamba-build"))
+    ap.add_argument("--work", type=Path, help="default /content/mamba-build-<session id>")
     ap.add_argument("--build-config", type=Path, default=BUILD_CONFIG)
     args = ap.parse_args(argv)
+    log_path, rec_path = args.session / LOG_FILE, args.session / RECORD_FILE
     try:
         cfg = load_build_config(args.build_config)
-        if args.log.exists():
-            raise SpikeInputError(f"{args.log} already exists; nothing is overwritten")
-        if args.work.exists():
-            raise SpikeInputError(f"{args.work} already exists; use a fresh work folder")
-        here = gpus.current()
+        sess = sessions.load(args.session)
+        work = args.work or Path(f"/content/mamba-build-{sess['session_id']}")
+        for path in (log_path, rec_path):
+            if path.exists() or path.is_symlink():
+                raise SpikeInputError(f"{path} already exists; nothing is overwritten")
+        if work.exists():
+            raise SpikeInputError(f"{work} already exists; use a fresh work folder")
+        dev = gpus.resolve(sess["device"].get("device", "cuda"))
+        sessions.verify_here(sess, dev)
     except (SpikeInputError, gpus.UnsupportedGPU) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    args.work.mkdir(parents=True)
-    with open(args.log, "x", encoding="utf-8") as f:
+    work.mkdir(parents=True)
+    record: dict = {**sessions.provenance(sess), "device": dev, "mode": None, "wheel": None, "wheel_targets": None,
+                    "extension": None, "install_exit": None, "kernel_check": "failed: not run", "comparisons": 0,
+                    "failing": [], "lines": [], "wheel_saved": None}
+    with open(log_path, "x", encoding="utf-8") as f:
         log = _Log(f)
-        log.line(f"mamba-ssm {cfg['version']} for MambaVision-T; pins {args.build_config.name}")
-        log.line(f"GPU_ARCH {here['arch']} {here['gpu']}")
+        log.line(f"mamba-ssm {cfg['version']} for MambaVision-T; pins {args.build_config.name}; "
+                 f"session {sess['session_id']}")
+        log.line(f"GPU_ARCH {dev['arch']} {dev['gpu']} ({dev['device']})")
         try:
-            wheel, mode = install(cfg, log, args.drive, args.work, here["arch"])
+            wheel, mode = install(cfg, log, args.drive, work, dev["arch"])
+            ext_path, ext_sha = installed_extension()
+            record.update(mode=mode, wheel={"file": wheel.name, "sha256": sha256(wheel)},
+                          wheel_targets=[dev["arch"]], extension={"file": ext_path.name, "sha256": ext_sha},
+                          install_exit=0)
             log.line("EXIT 0")
         except Exception as exc:  # noqa: BLE001 - a failed install is a result, recorded in the log
             log.line(f"install failed: {type(exc).__name__}: {exc}")
             log.line("EXIT 1")
             log.line("KERNEL_CHECK failed: not run, because the install failed")
+            record.update(install_exit=1, kernel_check="failed: not run, because the install failed")
+            _write_record(rec_path, record)
             return 1
-        check = subprocess.run([sys.executable, "-m", "promptshield.spike.mamba_check"], stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, text=True, check=False)
+        check = subprocess.run([sys.executable, "-m", "promptshield.spike.mamba_check", "--device", dev["device"]],
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
         for line in check.stdout.splitlines():
             log.line(line)
-        ok = check.returncode == 0 and "KERNEL_CHECK ok" in check.stdout.splitlines()
-        if not ok:
+        result = check_lines(check.stdout)
+        if check.returncode != 0 and result["kernel_check"] == "ok":
+            result["kernel_check"] = f"failed: the check exited {check.returncode}"
+        record.update(result)
+        if result["kernel_check"] != "ok":
             log.line("WHEEL_NOT_SAVED: the kernel check did not pass")
+            _write_record(rec_path, record)
             return 1
         if mode == "build":
             import torch
 
             entry = {"file": wheel.name, "sha256": sha256(wheel), "torch": torch.__version__,
-                     "cuda": str(torch.version.cuda), "python": _python(), "gpu": here["gpu"]}
+                     "cuda": str(torch.version.cuda), "python": _python(), "gpu": dev["gpu"]}
             try:
-                dest = save_wheel(wheel, args.drive / cfg["drive_wheel_dir"] / here["arch"], entry)
+                dest = save_wheel(wheel, args.drive / cfg["drive_wheel_dir"] / dev["arch"], entry)
+                record["wheel_saved"] = str(dest)
+                log.line(f"WHEEL_SAVED {dest}")
+                log.line(f'WHEEL_CONFIG_ENTRY "wheels"."{dev["arch"]}": {json.dumps(entry)}')
             except (OSError, StepFailure) as exc:
                 log.line(f"WHEEL_NOT_SAVED: {type(exc).__name__}: {exc}")
-                return 0
-            log.line(f"WHEEL_SAVED {dest}")
-            log.line(f'WHEEL_CONFIG_ENTRY "wheels"."{here["arch"]}": {json.dumps(entry)}')
+        _write_record(rec_path, record)
     return 0
+
+
+def _write_record(path: Path, record: dict) -> None:
+    with open(path, "x", encoding="utf-8") as f:
+        json.dump(record, f, indent=1, sort_keys=True)
+        f.write("\n")
 
 
 if __name__ == "__main__":
