@@ -251,11 +251,14 @@ def publish_arm(arm: Path, dataset: EvalDataset) -> dict[str, dict]:
     return out
 
 
-def verify_arm(arm: Path, dataset: EvalDataset) -> dict[str, dict]:
-    """Plain words: verify every seed's record and the ensemble's; return them."""
+def verify_arm(arm: Path, dataset: EvalDataset, record_root: Path | None = None) -> dict[str, dict]:
+    """Plain words: verify every seed's record and the ensemble's; return them. ``record_root``
+    (default: the arm) holds the records in the same layout: ``seed-N/`` and ``ensemble/``."""
     arm = Path(arm)
-    out = {f"seed-{seed}": verify_folder(folder, dataset) for seed, folder in seed_folders(arm).items()}
+    root = Path(record_root) if record_root else arm
+    out = {f"seed-{seed}": verify_folder(folder, dataset, record_path=root / folder.name / THRESHOLD_FILE)
+           for seed, folder in seed_folders(arm).items()}
     record = ensemble_record(arm, dataset)
-    verify_record(arm / ENSEMBLE / THRESHOLD_FILE, record)
+    verify_record(root / ENSEMBLE / THRESHOLD_FILE, record)
     out[ENSEMBLE] = record
     return out
