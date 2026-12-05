@@ -84,3 +84,20 @@ def test_report_refuses_existing_output_and_missing_uptime(tmp_path):
     assert report.main(_args(folder, _uptime(tmp_path), out)) == 2
     assert out.read_text() == "keep"
     assert report.main(_args(folder, tmp_path / "no-uptime", folder / "other.json")) == 2
+
+
+def test_report_adds_prior_spike_hours(tmp_path):
+    """A re-run on a new VM counts the earlier sessions too (DECISIONS 2026-12-05)."""
+    folder = _parts(tmp_path)
+    out = tmp_path / "spike.json"
+    assert report.main(_args(folder, _uptime(tmp_path, 1800.0), out) + ["--prior-spike-hours", "0.149"]) == 0
+    rep = json.loads(out.read_text())
+    assert rep["spike_hours"] == pytest.approx(0.649) and rep["prior_spike_hours"] == 0.149
+    assert "plus 0.149 h from earlier spike sessions" in rep["spike_hours_source"]
+
+
+@pytest.mark.parametrize("bad", ["-1", "nan", "inf", "x"])
+def test_report_refuses_bad_prior_spike_hours(tmp_path, bad):
+    out = tmp_path / "spike.json"
+    assert report.main(_args(_parts(tmp_path), _uptime(tmp_path), out) + ["--prior-spike-hours", bad]) == 2
+    assert not out.exists()

@@ -141,7 +141,8 @@ def render_md(rep: dict, out: dict) -> str:
              f"- **GPU:** {i['gpu']} (L4: {i['l4']})",
              f"- **N** = {i['n_units']} units; **R_gpu** = {i['r_gpu']} units/h for {i['r_gpu_for']}",
              f"- **Colab page text:** {rep['colab_text']}",
-             f"- **Spike hours:** {_f(i['spike_hours'])} (VM uptime when the report was merged)",
+             (f"- **Spike hours:** {_f(i['spike_hours'])} "
+              f"({rep.get('spike_hours_source', 'VM uptime when the report was merged')})"),
              f"- **Images per run (inference):** {i['images_per_run']}", "",
              "## Configurations", "",
              ("| config | status | micro (pairs) | peak alloc / reserved GiB | GPU mean / max s | loader-bound s "

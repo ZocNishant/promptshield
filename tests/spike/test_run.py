@@ -76,15 +76,48 @@ def test_run_records_failure_with_exact_error(tmp_path, monkeypatch):
 
     monkeypatch.setattr(run, "build_model", boom)
     log = tmp_path / "mamba_install.log"
-    log.write_text("building...\nerror: nvcc not found\nEXIT 1\nKERNEL_CHECK failed: ModuleNotFoundError: x\n")
+    log.write_text("building...\nEXIT 0\nKERNEL_CHECK_DETAIL stage3 float32 out: max_abs_diff 1e-06 "
+                   "(rtol 0.0006, atol 0.002) ok\nKERNEL_CHECK ok\n")
     assert run.main(_args(tmp_path, config="mambavision_t", extra=("--mamba-install-log", str(log)))) == 0
     part = json.loads((tmp_path / "out/part-mambavision_t.json").read_text())
     assert part["status"] == "failed" and part["stage"] == "build"
     assert "BackboneFailure: boom (1, 640, 26, 40)" in part["error"]
     assert any("boom" in line for line in part["traceback_tail"])
-    assert part["mamba_install"] == {"exit_code": 1, "kernel_check": "failed: ModuleNotFoundError: x",
-                                     "tail": ["building...", "error: nvcc not found", "EXIT 1",
-                                              "KERNEL_CHECK failed: ModuleNotFoundError: x"]}
+    detail = "KERNEL_CHECK_DETAIL stage3 float32 out: max_abs_diff 1e-06 (rtol 0.0006, atol 0.002) ok"
+    assert part["mamba_install"] == {"exit_code": 0, "kernel_check": "ok", "kernel_check_output": [detail],
+                                     "tail": ["building...", "EXIT 0", detail, "KERNEL_CHECK ok"]}
+
+
+@pytest.mark.parametrize(("log_text", "expected"), [
+    ("building...\nerror: nvcc not found\nEXIT 1\nKERNEL_CHECK failed: not run, because the install failed\n",
+     "kernel check did not pass: 'failed: not run, because the install failed'"),
+    (("EXIT 0\nKERNEL_CHECK_DETAIL stage4 bfloat16 dA: max_abs_diff 0.9 (rtol 0.03, atol 0.25) FAIL\n"
+      "KERNEL_CHECK_DETAIL stage4 bfloat16 dD: max_abs_diff 0 (rtol 0.03, atol 0.05) ok\n"
+      "KERNEL_CHECK failed: 1 of 32 comparisons outside tolerance: stage4 bfloat16 dA\n"),
+     "failing: stage4 bfloat16 dA: max_abs_diff 0.9 (rtol 0.03, atol 0.25) FAIL"),
+    ("EXIT 0\n", "kernel check did not pass: None"),
+    (None, "no install log (--mamba-install-log) was given"),
+])
+def test_mambavision_needs_a_passing_kernel_check(tmp_path, monkeypatch, log_text, expected):
+    """Human condition 2: mambavision_t is recorded as failed, with the check's output, unless the check
+    passed; the model is never built."""
+    from promptshield.spike import run
+
+    def never(*a, **k):
+        raise AssertionError("build_model must not run without a passing kernel check")
+
+    monkeypatch.setattr(run, "build_model", never)
+    extra = ()
+    if log_text is not None:
+        log = tmp_path / "mamba_install.log"
+        log.write_text(log_text)
+        extra = ("--mamba-install-log", str(log))
+    assert run.main(_args(tmp_path, config="mambavision_t", extra=extra)) == 0
+    part = json.loads((tmp_path / "out/part-mambavision_t.json").read_text())
+    assert part["status"] == "failed" and part["stage"] == "kernel_check"
+    assert part["error"].startswith("BackboneFailure: mamba-ssm kernel check")
+    assert expected in part["error"]
+    assert "dD" not in part["error"]
 
 
 def test_run_records_nonfinite_loss_as_failure(tmp_path, monkeypatch):

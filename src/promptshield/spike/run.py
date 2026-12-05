@@ -9,6 +9,8 @@ state; time 20 updates after 5 warm-up updates on synthetic tensors (with peak m
 forward-only inference; time the loader on real v1 train pairs from local disk; then time 50
 end-to-end updates (loader and GPU together) after 5 warm-up updates.
 
+``mambavision_t`` first requires the install log's kernel check to be ``ok`` (stage ``kernel_check``).
+
 A configuration that fails (an import, a wrong map shape, OOM at 1 pair, a non-finite loss) is a
 *result*: the part is written with ``status: "failed"``, the stage, the exact error and the last 20
 traceback lines, and the exit code is 0. Exit 2 (nothing written): an unknown config, a missing
@@ -78,7 +80,23 @@ def mamba_install(log: Path | None) -> dict | None:
     checks = [line.removeprefix("KERNEL_CHECK ").strip() for line in lines if line.startswith("KERNEL_CHECK ")]
     codes = [line.split()[1] for line in lines if line.startswith("EXIT ") and len(line.split()) == 2]
     code = int(codes[-1]) if codes and codes[-1].lstrip("-").isdigit() else None
-    return {"exit_code": code, "kernel_check": checks[-1] if checks else None, "tail": lines[-30:]}
+    details = [line for line in lines if line.startswith("KERNEL_CHECK_DETAIL ")]
+    return {"exit_code": code, "kernel_check": checks[-1] if checks else None, "kernel_check_output": details,
+            "tail": lines[-30:]}
+
+
+def require_kernel_check(install: dict | None) -> None:
+    """MambaVision-T runs only on a mamba-ssm whose kernel check passed (DECISIONS 2026-12-05):
+    anything else is a failure carrying the check's result and its failing comparisons."""
+    from promptshield.models.backbones import BackboneFailure
+
+    if install is None:
+        raise BackboneFailure("mamba-ssm kernel check: no install log (--mamba-install-log) was given")
+    if install.get("kernel_check") != "ok":
+        failing = [line.removeprefix("KERNEL_CHECK_DETAIL ") for line in install.get("kernel_check_output") or []
+                   if line.endswith("FAIL")]
+        raise BackboneFailure(f"mamba-ssm kernel check did not pass: {install.get('kernel_check')!r}"
+                              + (f"; failing: {'; '.join(failing)}" if failing else ""))
 
 
 def _finite(timing: dict, what: str) -> dict:
@@ -94,6 +112,9 @@ def measure(name: str, dataset: Path, device: str, cfg, part: dict) -> None:
     from promptshield.models.heads import param_groups
 
     pairs = train_pairs(dataset)
+    if name == "mambavision_t":
+        part["stage"] = "kernel_check"
+        require_kernel_check(part["mamba_install"])
     part["stage"] = "build"
     model, info = build_model(name, pretrained=True, cfg=cfg)
     part.update(info)

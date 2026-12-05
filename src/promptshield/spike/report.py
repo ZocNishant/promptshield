@@ -6,7 +6,9 @@
 Plain words: N (the human's remaining compute units) and R_gpu (this GPU's units per hour) are
 typed from the Colab page before the spike; both must be positive, finite numbers, and the page's
 exact text is kept. Spike hours are the VM's uptime when the report is merged (plan Decision 10), so
-installs, unpacking and every measurement count. All five parts must be present, labelled with their
+installs, unpacking and every measurement count. A re-run on a new VM adds the earlier sessions'
+hours with ``--prior-spike-hours`` (DECISIONS 2026-12-05), so every session's spend is counted.
+All five parts must be present, labelled with their
 own config, from one GPU and one spike config. Exit 2 (nothing written) on any refusal.
 """
 
@@ -40,6 +42,16 @@ def _number(text: str, name: str) -> float:
         raise SpikeInputError(f"{name} must be a number, got {text!r}") from None
     if not _positive(value):
         raise SpikeInputError(f"{name} must be a positive, finite number, got {text!r}")
+    return value
+
+
+def _hours(text: str) -> float:
+    try:
+        value = float(text)
+    except (TypeError, ValueError):
+        raise SpikeInputError(f"--prior-spike-hours must be a number, got {text!r}") from None
+    if not math.isfinite(value) or value < 0:
+        raise SpikeInputError(f"--prior-spike-hours must be a finite number >= 0, got {text!r}")
     return value
 
 
@@ -81,7 +93,8 @@ def validate_report(rep: object) -> None:
             raise SpikeInputError(f"report {key} must be a non-empty string")
 
 
-def build_report(parts_dir: Path, n_units: float, r_gpu: float, colab_text: str, uptime_s: float) -> dict:
+def build_report(parts_dir: Path, n_units: float, r_gpu: float, colab_text: str, uptime_s: float,
+                 prior_spike_hours: float = 0.0) -> dict:
     parts = {}
     for name in CONFIGS:
         path = parts_dir / f"part-{name}.json"
@@ -100,8 +113,10 @@ def build_report(parts_dir: Path, n_units: float, r_gpu: float, colab_text: str,
     if not colab_text.strip():
         raise SpikeInputError("--colab-text is empty: paste the exact text from the Colab page")
     rep = {"schema": SCHEMA, "gpu": gpu, "l4": l4_status(gpu), "n_units": n_units, "r_gpu": r_gpu,
-           "r_gpu_for": gpu, "colab_text": colab_text, "spike_hours": uptime_s / 3600,
-           "spike_hours_source": "VM uptime when spike.json was merged",
+           "r_gpu_for": gpu, "colab_text": colab_text, "spike_hours": prior_spike_hours + uptime_s / 3600,
+           "spike_hours_source": "VM uptime when spike.json was merged"
+           + (f", plus {prior_spike_hours!r} h from earlier spike sessions" if prior_spike_hours else ""),
+           "prior_spike_hours": prior_spike_hours,
            "spike_config": json.loads(configs.pop()), "configs": parts}
     validate_report(rep)
     return rep
@@ -115,17 +130,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--colab-text", required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--uptime-file", type=Path, default=Path("/proc/uptime"))
+    ap.add_argument("--prior-spike-hours", default="0",
+                    help="hours of earlier spike sessions (a re-run on a new VM), added to this VM's uptime")
     args = ap.parse_args(argv)
     try:
         n_units = _number(args.n_units, "--n-units (N)")
         r_gpu = _number(args.r_gpu, "--r-gpu (R_gpu)")
+        prior = _hours(args.prior_spike_hours)
         if args.out.exists() or args.out.is_symlink():
             raise SpikeInputError(f"{args.out} already exists; nothing is overwritten")
         try:
             uptime_s = float(args.uptime_file.read_text(encoding="utf-8").split()[0])
         except (OSError, ValueError, IndexError) as exc:
             raise SpikeInputError(f"{args.uptime_file}: cannot read the VM uptime: {exc}") from None
-        rep = build_report(args.parts, n_units, r_gpu, args.colab_text, uptime_s)
+        rep = build_report(args.parts, n_units, r_gpu, args.colab_text, uptime_s, prior)
         publish_no_clobber(args.out, (json.dumps(rep, indent=1, sort_keys=True, allow_nan=False) + "\n").encode())
     except (SpikeInputError, FileExistsError) as exc:
         print(f"error: {exc}", file=sys.stderr)

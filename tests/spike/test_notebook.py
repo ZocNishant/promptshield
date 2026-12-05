@@ -8,11 +8,12 @@ from promptshield.spike.configs import CONFIGS
 
 REPO = Path(__file__).resolve().parents[2]
 NB = REPO / "notebooks/step4a_spike_colab.ipynb"
+RERUN = REPO / "notebooks/step4a_mamba_rerun_colab.ipynb"
 V1_SHA = "b8223315c61272d231ead79ddb26aec0f444d0a5cc092cd36dfcb3c61a115d9a"
 
 
-def _cells():
-    return json.loads(NB.read_text(encoding="utf-8"))["cells"]
+def _cells(nb: Path = NB):
+    return json.loads(nb.read_text(encoding="utf-8"))["cells"]
 
 
 def _src(cell) -> str:
@@ -49,13 +50,44 @@ def test_notebook_uses_pinned_zip_sha_and_local_disk():
     assert "--dataset data/generated/v1" in code
 
 
-def test_notebook_installs_mamba_without_stopping():
-    src = next(_src(c) for c in _cells() if "mamba-ssm==" in _src(c))
-    assert "--no-build-isolation" in src and "EXIT" in src and "KERNEL_CHECK" in src
-    assert "configs/step4/spike.json" in src
+def test_notebook_installs_mamba_into_the_venv_from_the_module():
+    """The install runs as a module in the project venv (`uv run --no-sync`), never `uv pip install` in a
+    shell, which resolved Colab's system Python in the 2026-12-05 spike; no causal-conv1d."""
+    for nb in (NB, RERUN):
+        cells = [_src(c) for c in _cells(nb) if c["cell_type"] == "code"]
+        src = next(s for s in cells if "promptshield.spike.mamba_install" in s)
+        assert "uv run --no-sync python -m promptshield.spike.mamba_install --log " in src and '--drive "$DRIVE"' in src
+        code = "\n".join(cells)
+        assert "uv pip install" not in code and "causal" not in code and "patch -p1" not in code
+
+
+def test_rerun_notebook_runs_only_mambavision_after_its_gates():
+    cells = _cells(RERUN)
+    srcs = [_src(c) for c in cells]
+    code = "\n".join(s for s, c in zip(srcs, cells, strict=True) if c["cell_type"] == "code")
+    assert re.findall(r"promptshield\.spike\.run --config (\S+)", code) == ["mambavision_t"]
+    out = "results/step-4/spike-rerun"
+    assert f"--out {out} " in code and f"--mamba-install-log {out}/mamba_install.log" in code
+
+    def at(text):
+        return next(i for i, s in enumerate(srcs) if text in s)
+
+    guard, clone, same_gpu = at("R_GPU_NOW = None"), at("git clone"), at("FIRST['gpu']")
+    install, run, ref = at("spike.mamba_install"), at("spike.run --config"), at("spike.ref_scan_timing")
+    merge = at("spike.report")
+    assert guard < clone < same_gpu < install < run < ref < merge
+    assert "SystemExit" in srcs[guard] and "COLAB_TEXT_NOW = None" in srcs[guard]
+    assert srcs[same_gpu].count("SystemExit") == 2
+    assert "cp -n results/step-4/spike/part-$c.json" in code
+    for name in ("resnet50", "deit_s16", "resnet50_kan", "resnet50_mlp"):
+        assert name in srcs[run]
+    assert "'--prior-spike-hours', str(FIRST['spike_hours'])" in srcs[merge]
+    assert "str(FIRST['n_units'])" in srcs[merge] and "FIRST['colab_text']" in srcs[merge]
+    assert f"--sha256 {V1_SHA}" in code
+    assert 'test ! -e "$DRIVE/results/step-4-spike-rerun"' in code
 
 
 def test_notebook_has_no_outputs():
-    for c in _cells():
+    for c in _cells() + _cells(RERUN):
         if c["cell_type"] == "code":
             assert c["outputs"] == [] and c["execution_count"] is None
