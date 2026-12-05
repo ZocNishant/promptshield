@@ -106,11 +106,33 @@ def build_results(dataset: EvalDataset, predictions: dict[str, Predictions], n: 
     }
 
 
-def _step4(args) -> None:
-    """``evaluate --threshold-rule val_clean_fpr<=0.05``: verified records, Step 4 statistics."""
+def write_step4_results(dataset: EvalDataset, predictions: Path, out: Path, n: int, threshold_dir: Path | None = None,
+                        oracle_folder: Path | None = None, post_hoc: bool = False) -> None:
+    """Plain words: verify the records, compute the Step 4 results, publish results.md then
+    results.json into ``out`` (no clobber; the caller holds ``out``'s lock)."""
     from .arm import load_model
     from .report import render_step4_results
     from .step4_results import compute_step4_results
+
+    model = load_model(predictions, dataset, threshold_dir)
+    oracle = None
+    if oracle_folder:
+        oracle = load_model(oracle_folder, dataset)
+        if oracle.kind != "single":
+            raise cli.InputError(f"--oracle {oracle_folder} must be a single unseeded model, found {oracle.kind}")
+    git = harness_git_state(REPO)
+    results = {**compute_step4_results(dataset, model, n, oracle, post_hoc),
+               "dataset_fingerprint": dataset.fingerprint, "split_file_sha256": dataset.split_file_sha256,
+               "created_at": dt.datetime.now(dt.UTC).isoformat(), "evaluated_at_commit": git.commit,
+               "evaluated_dirty": git.dirty}
+    md = render_step4_results(results).encode("utf-8")
+    payload = (json.dumps(results, indent=1, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
+    publish_no_clobber(Path(out) / "results.md", md)
+    publish_no_clobber(Path(out) / "results.json", payload)
+
+
+def _step4(args) -> None:
+    """``evaluate --threshold-rule val_clean_fpr<=0.05``: verified records, Step 4 statistics."""
     from .threshold_rule import check_rule
 
     check_rule(args.threshold_rule)
@@ -118,21 +140,8 @@ def _step4(args) -> None:
     with exclusive_lock(args.out):
         cli.check_out_folder(args.out, RESULT_NAMES)
         dataset = load_eval_dataset(args.dataset, split_file=args.split_file, repo=args.repo)
-        model = load_model(args.predictions, dataset, args.threshold_dir)
-        oracle = None
-        if args.oracle:
-            oracle = load_model(args.oracle, dataset)
-            if oracle.kind != "single":
-                raise cli.InputError(f"--oracle {args.oracle} must be a single unseeded model, found {oracle.kind}")
-        git = harness_git_state(REPO)
-        results = {**compute_step4_results(dataset, model, args.resamples, oracle, args.post_hoc),
-                   "dataset_fingerprint": dataset.fingerprint, "split_file_sha256": dataset.split_file_sha256,
-                   "created_at": dt.datetime.now(dt.UTC).isoformat(), "evaluated_at_commit": git.commit,
-                   "evaluated_dirty": git.dirty}
-        md = render_step4_results(results).encode("utf-8")
-        payload = (json.dumps(results, indent=1, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
-        publish_no_clobber(args.out / "results.md", md)
-        publish_no_clobber(args.out / "results.json", payload)
+        write_step4_results(dataset, args.predictions, args.out, args.resamples, args.threshold_dir, args.oracle,
+                            args.post_hoc)
     print(f"wrote {args.out / 'results.md'} and {args.out / 'results.json'}")
 
 
