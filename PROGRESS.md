@@ -442,3 +442,23 @@ Format:
   1. The human runs `uv run pytest`, reads the diff and merges.
   2. 4e: record the drop-path rate per run and state the in-expectation equivalence beside any MambaVision run under 8 pairs per micro-batch.
 - **Blockers:** none for 4a. Open for Step 5's plan: a MambaVision run on an L4 trains for 2.05 h, just over the 2 h no-resume line, which applies to Step 4 runs only.
+
+## PR 4b — step-4b-aux-phrases — 2026-12-05
+- **Done:**
+  - Plan `docs/plans/step-4b-plan.md` (approved by the human with decisions 1–12; drafting answers: GPT-6.2 through the OpenAI API at medium reasoning, $2 cap; claude-opus-5-5 through the Anthropic API at effort medium, $5 cap; same prompt for both).
+  - AGENTS.md review rule changed (human): one Codex review per PR; P1 and result-affecting P2 fixed, the rest become issues; a re-check only after a P1. DECISIONS entry.
+  - `src/promptshield/v1aux/`, five stages:
+    - `draft`: schedule, prompt template `configs/aux/drafting_prompt_v1.md`, both providers, ledgers, the committed request journal, `--pilot` and `--check-models`;
+    - `prepare`: parsing, the near-duplicate cut against every v1 phrase, the OOD hard check, benign flags (imperative, keyword top-50, PG2 ≥ v1 train P95), the seeded 25% sample, and the frozen population;
+    - `review_tty`: one key per decision, a resumable fsynced journal, blind to source and route, with full review added after a > 2% sample;
+    - `finalize`: approvals TSV bound to text hashes, quota selection, phrase files and `load_aux()` for 4c;
+    - `audit`: OOD hard and P95 checks, the near-duplicate re-check, source mix and source-only, gate (a), token rule and per-family flags.
+  - `anthropic` added to the `api` group. `clusters.py` and `surface.py` helpers made public, with aliases.
+  - Tests: `tests/v1aux/` (90 passed; the PG2 slow test ran with `HF_TOKEN`). `tests/generator` still passes (679). `uv run ruff check` clean.
+- **Left:**
+  - Task 10, run it:
+    1. The keys must be visible to the agent's shell (both missing on 2026-12-05).
+    2. `--check-models` for both providers, then the paid 2-request pilot per provider. **Stop and show the human** the projected cost and 3 sample drafts per provider.
+    3. Full drafting, `prepare`, the human's review, `finalize`, `audit`.
+    4. `docs/phrases/v1-aux-provenance.md`, DECISIONS (plan decisions 1–12, the audit result), and this entry.
+- **Blocking:** `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` aren't in the agent's shell. The GPT-6.2 price per million tokens is needed for the ledger.
