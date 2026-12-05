@@ -1012,3 +1012,13 @@ Format:
 - **Frozen, not fixed (spike-only):** prior-report provenance comparison and same-VM uptime accounting, in [issue #34](https://github.com/ZocNishant/promptshield/issues/34).
   - Both spike notebooks are historical: their first cell raises and points to the issue.
   - Their later cells are kept as run. They predate the `data` step, so they would be refused by `run` anyway.
+
+## 2026-12-05 — Review rules: one Codex review per PR; P1 and result-affecting P2 fixed, the rest become issues (human)
+- **Decision:** AGENTS.md now says:
+  - Codex reviews each PR **once**.
+  - **Every P1 is fixed.** A P2 is fixed only if it could change a measured result or a confirmatory claim.
+  - **Every other P2 and every P3 becomes a GitHub issue** (`gh issue create`), linked in the PR.
+  - A **re-check happens only if the review found a P1**, and it checks the P1 fixes.
+
+  This replaces "P1 and P2 fixed, P3 optional; one review round plus one re-check".
+- **Why:** the human's time is the bottleneck. Fixes that can't change a number or a claim shouldn't hold up a merge, and an issue keeps them visible without blocking.

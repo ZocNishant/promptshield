@@ -9,7 +9,7 @@ Rules for every AI agent (Claude, Gemini, Codex, Copilot, etc.) working in this 
 3. **Never modify data splits.** Train/validation/test splits are fixed once created. Do not regenerate, reshuffle, re-seed, move, or edit them. If a split looks wrong, stop and tell the human.
 4. **Log choices in DECISIONS.md.** Any non-obvious choice (model, hyperparameter, library, threshold, data format, metric) gets a dated entry in [DECISIONS.md](DECISIONS.md) with what was chosen and why.
 5. **Authoring sessions end by updating PROGRESS.md.** If your session changed files on a branch, update [PROGRESS.md](PROGRESS.md) before you stop: what was done, what's left, and anything blocking. Keep **one entry per PR**: update that PR's entry rather than adding another. A PROGRESS.md update may be its own commit in the PR.
-6. **Codex reviews on GitHub and edits nothing.** Codex posts one GitHub review per round with `gh pr review <n> --comment`, each finding tagged P1, P2 or P3. It never edits files (including PROGRESS.md) and never commits.
+6. **Codex reviews on GitHub and edits nothing.** Codex posts **one** GitHub review per PR with `gh pr review <n> --comment`, each finding tagged P1, P2 or P3. It never edits files (including PROGRESS.md) and never commits.
 7. **Codex is the only independent reviewer.** Agents do not start extra reviewer subagents.
 8. **Sync before editing.** Run `git pull --ff-only` before editing an existing branch; the human may have pushed to it.
 9. **Plans are frozen once their PRs merge.** Later changes go only to the spec and DECISIONS.md, not back into the plan.
@@ -21,14 +21,18 @@ Rules for every AI agent (Claude, Gemini, Codex, Copilot, etc.) working in this 
 A PR is done only when all of these are true:
 
 1. `uv run pytest` passes, run by the human in their own terminal.
-2. Codex has reviewed the PR; findings are handled per the severity rule (P1/P2 fixed, P3 at the human's discretion).
+2. Codex has reviewed the PR; findings are handled per the review rule below.
 3. The human has read the diff.
 4. PROGRESS.md is updated.
 5. Only the human merges. Agents may open PRs but never merge.
 
-Review findings: P1 and P2 must be fixed before merge; P3 is optional at the human's discretion.
+**Review rule (one Codex review per PR):**
 
-One review round per PR plus one re-check of the fixes. After that the human merges; later findings go to a follow-up issue if they matter.
+- Fix every P1.
+- Fix a P2 only if it could change a measured result or a confirmatory claim.
+- Every other P2, and every P3, becomes a GitHub issue (`gh issue create`), linked in the PR.
+
+A re-check happens only if the review found a P1; it checks the P1 fixes. After that the human merges; later findings go to a follow-up issue if they matter.
 
 ## Project basics
 
