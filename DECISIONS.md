@@ -869,7 +869,7 @@ Format:
   - A call counter proves the reference scan ran. For context: on 15 runs, MambaVision's share of the Step 5 budget allows about 0.70 s per update.
 
 ## 2026-12-05 — Any supported Colab GPU (human; reason: GPU availability)
-- **Decision (human):** the code runs on whichever good GPU Colab gives; waiting for one GPU type isn't workable. This replaces the human's earlier A100-specific request and the spec's "G4, L4 only after it is measured".
+- **Decision (human):** the code runs on whichever good GPU Colab gives; waiting for one GPU type isn't workable. Decided after G4 was repeatedly unavailable on Colab (2026-12-05). This replaces the spec's "G4, L4 only after it is measured".
 - **Supported GPUs:** G4 (RTX PRO 6000 Blackwell, sm_120), A100 (sm_80), H100 (sm_90; added by the human the same day) and L4 (sm_89), told apart by CUDA compute capability in `python -m promptshield.gpu`.
   - **Refused with the reason**, exit 2 before anything runs: T4 (sm_75, no native bf16), TPU or CPU runtimes (not CUDA), any other GPU.
   - The spike run, the mamba-ssm install and the reference-scan timing refuse on an unsupported GPU. Both notebooks stop at a GPU-check cell.
