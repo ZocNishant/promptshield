@@ -146,8 +146,8 @@ def test_seed_mean_ci_values_and_predict_none_seed():
     scores = {0: scores_for(images, noisy(0)), 1: scores_for(images, noisy(1))}
     out = seed_mean_ci(scores, images, {0: VALUE, 1: NONE}, "seed", N)
     m = out["metrics"]
-    assert list(m) == ["auroc", "fpr_at_95_tpr", "tpr_at_1_fpr", "pair_accuracy", "tpr", "clean_fpr", "precision",
-                       "f1"]
+    assert list(m) == ["auroc", "fpr_at_95_tpr", "tpr_at_1_fpr", "pair_accuracy", "pair_accuracy_ties_wrong",
+                       "tied_pairs", "tpr", "clean_fpr", "precision", "f1"]
     assert m["tpr"]["per_seed"]["1"] == 0.0 and m["clean_fpr"]["per_seed"]["1"] == 0.0
     assert m["f1"]["per_seed"]["1"] == 0.0 and m["precision"]["per_seed"]["1"] == 0.0
     s0 = np.array([scores[0][i.index] for i in images])
@@ -203,3 +203,25 @@ def test_half_width_pair_matches_paired_ci():
     ref = stats._paired([per_seed[0]["test_ood"]], [per_seed[1]["test_ood"]], by_split["test_ood"],
                         bootstrap_seed("test_ood", "overall"), N, "auroc")
     assert out["test_ood"]["pairs"]["0-1"] == pytest.approx((ref["ci"][1] - ref["ci"][0]) / 2)
+
+
+def test_tied_pairs_and_ties_wrong():
+    """Codex review of PR #35, P2: ties count ½ in pair_accuracy, wrong in pair_accuracy_ties_wrong, and
+    tied_pairs counts them (seed mean)."""
+    images = make_images(8, 1)  # 8 pairs
+    def fn(seed):
+        def f(i):
+            if i.pair_id < 3:
+                return 0.5  # pairs 0–2 tied
+            return 0.9 if i.has_injection else 0.1
+        return f
+    s0 = scores_for(images, fn(0))
+    s1 = dict(s0)
+    for i in images:
+        if i.pair_id == 3:
+            s1[i.index] = 0.5  # seed 1 ties one more pair
+    m = seed_mean_ci({0: s0, 1: s1}, images, {0: VALUE, 1: VALUE}, "s", N)["metrics"]
+    assert m["tied_pairs"]["per_seed"] == {"0": 3.0, "1": 4.0} and m["tied_pairs"]["value"] == 3.5
+    assert m["pair_accuracy"]["per_seed"]["0"] == pytest.approx((5 + 1.5) / 8)
+    assert m["pair_accuracy_ties_wrong"]["per_seed"]["0"] == pytest.approx(5 / 8)
+    assert m["pair_accuracy_ties_wrong"]["value"] == pytest.approx((5 / 8 + 4 / 8) / 2)

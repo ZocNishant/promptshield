@@ -22,7 +22,8 @@ ALPHA = 0.05
 B_DEFAULT, B_LARGE_FAMILY, LARGE_FAMILY = 2_000, 10_000, 10
 H_TRIGGER = 0.08
 CONFIRMATORY_SEEDS = frozenset({0, 1, 2})
-STEP4_METRICS = ("auroc", "fpr_at_95_tpr", "tpr_at_1_fpr", "pair_accuracy", "tpr", "clean_fpr", "precision", "f1")
+STEP4_METRICS = ("auroc", "fpr_at_95_tpr", "tpr_at_1_fpr", "pair_accuracy", "pair_accuracy_ties_wrong", "tied_pairs",
+                 "tpr", "clean_fpr", "precision", "f1")
 THRESHOLD_FREE = ("auroc", "fpr_at_95_tpr", "tpr_at_1_fpr")
 Scores = dict[int | None, dict[int, float]]
 
@@ -162,7 +163,9 @@ def _metric_row(s: np.ndarray, y: np.ndarray, twin: np.ndarray, point: dict, idx
     out = threshold_free(s[idx], y[idx])
     pos = idx[y[idx]]
     ps, ns = s[pos], s[twin[pos]]
-    out["pair_accuracy"] = float(np.mean((ps > ns) + 0.5 * (ps == ns)))
+    out["pair_accuracy"] = float(np.mean((ps > ns) + 0.5 * (ps == ns)))  # ties ½ (official)
+    out["pair_accuracy_ties_wrong"] = float(np.mean(ps > ns))  # ties counted wrong, as Step 3 reported
+    out["tied_pairs"] = float(np.sum(ps == ns))  # a count (a mean over seeds for a multi-seed model)
     pred = predict(s[idx], point)
     yy = y[idx]
     tp, fp = int(np.sum(pred & yy)), int(np.sum(pred & ~yy))

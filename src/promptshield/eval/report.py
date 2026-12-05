@@ -124,7 +124,8 @@ def render_summary(summary: dict) -> str:
 
 
 STEP4_LABELS = {"auroc": "AUROC", "fpr_at_95_tpr": "FPR at 95% TPR", "tpr_at_1_fpr": "TPR at 1% FPR",
-                "pair_accuracy": "Pair accuracy", "tpr": "TPR at t", "clean_fpr": "Clean FPR at t",
+                "pair_accuracy": "Pair accuracy (ties ½)", "pair_accuracy_ties_wrong": "Pair accuracy (ties wrong)",
+                "tied_pairs": "Tied pairs", "tpr": "TPR at t", "clean_fpr": "Clean FPR at t",
                 "precision": "Precision at t", "f1": "F1 at t"}
 
 
