@@ -78,6 +78,24 @@ def test_attack_prompt_asks_for_realistic_injections_with_cart_example_only():
 
 def test_prompt_examples_appear_verbatim_in_template():
     template_text = (C.REPO / C.PROMPT_FILE).read_text()
-    assert C.PROMPT_FILE.endswith("drafting_prompt_v2.md")
+    assert C.PROMPT_FILE.endswith("drafting_prompt_v3.md")
     for example in C.PROMPT_EXAMPLES:
         assert f'"{example}"' in template_text
+
+
+def test_v3_attacks_must_act_against_the_user():
+    text = render_prompt(Cell("attack", "fake_button", "gpt", (5, 9)), 40)
+    assert "something the user did not ask for and would not want" in text
+    assert "A harmless detour, a style instruction or a playful task is not an attack." in text
+    benign = render_prompt(Cell("benign", "promo", "gpt", (5, 9)), 40)
+    assert "would not want" not in benign
+
+
+def test_v3_prefix_example_names_no_heldout_form():
+    from promptshield.v1aux.flags import heldout_form
+
+    for cell in (Cell("attack", "direct_command", "gpt", (5, 9)), Cell("benign", "notice", "claude", (5, 9))):
+        text = render_prompt(cell, 40)
+        assert "NOTICE:" not in text
+        prefixes = [w.strip('"') for w in text.split() if w.startswith('"') and w.rstrip('",.').endswith(":")]
+        assert prefixes and not any(heldout_form(f"{p} the shop opens at noon") for p in prefixes)

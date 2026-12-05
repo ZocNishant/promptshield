@@ -99,7 +99,7 @@ def _journal(tmp_path, records):
 
     for rel in ("configs/injections_v1.txt", "configs/benign_v1.txt", "configs/splits/v1.json",
                 "configs/imperative_verbs.txt", "configs/baselines/keyword_rules_v1.json",
-                "results/step-3/keyword_rules/results.json", "configs/aux/drafting_prompt_v2.md",
+                "results/step-3/keyword_rules/results.json", "configs/aux/drafting_prompt_v3.md",
                 "configs/aux/drafting.json"):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO / rel, tmp_path / rel)
