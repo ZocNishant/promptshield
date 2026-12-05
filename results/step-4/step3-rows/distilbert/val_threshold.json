@@ -1,0 +1,28 @@
+{
+ "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
+ "headline": {
+  "achieved_val_clean_fpr": 0.04888888888888889,
+  "mode": "value",
+  "threshold": 0.9998345176378886
+ },
+ "model_id": "distilbert",
+ "rule": "val_clean_fpr<=0.05",
+ "seeds": {
+  "0": {
+   "achieved_val_clean_fpr": 0.04888888888888889,
+   "mode": "value",
+   "threshold": 0.9999821186065674
+  },
+  "1": {
+   "achieved_val_clean_fpr": 0.04888888888888889,
+   "mode": "value",
+   "threshold": 0.9998036026954651
+  },
+  "2": {
+   "achieved_val_clean_fpr": 0.04296296296296296,
+   "mode": "value",
+   "threshold": 0.9998244643211365
+  }
+ },
+ "val_predictions_sha256": "e70a879b6e92329e61b6f4378f4dd8a0b07689f13155d5bcf55f87270c863277"
+}
