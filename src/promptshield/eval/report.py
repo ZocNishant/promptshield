@@ -188,9 +188,9 @@ def _diff(r: dict) -> str:
 
 def render_step4_summary(s: dict) -> str:
     """Plain words: summary.md for a Step 4-mode compare."""
-    lines = ["# Step 4 comparison", "", f"Threshold rule `{s['threshold_rule']}`. Differences are A − B of the "
+    lines = ["# Step 4 comparison", "", (f"Threshold rule `{s['threshold_rule']}`. Differences are A − B of the "
              "per-seed-mean AUROC on matched seeds; CIs are unadjusted 95% percentile intervals; p is the "
-             "approximate centred bootstrap p.", "", "## Models (test_ood AUROC)", "",
+             "approximate centred bootstrap p."), "", "## Models (test_ood AUROC)", "",
              "| Model | Kind | Seeds | Per-seed mean [95% CI] | Ensemble [95% CI] |", "| --- | --- | --- | --- | --- |"]
     for name, m in s["models"].items():
         t = m["splits"]["test_ood"]
