@@ -170,7 +170,10 @@ def render_step4_results(r: dict) -> str:
                          + (" — **shortcut flag**" if s["clean"]["shortcut_flag"] else "") + ".")
         if "surface_tracking" in block:
             t = block["surface_tracking"]
-            lines.append("Spearman vs oracle: " + ", ".join(f"{g} {_with_ci(v)}" for g, v in t.items()) + ".")
+            lines.append("Spearman vs oracle (all families): " + ", ".join(
+                f"{g} {_with_ci(v)}" for g, v in t["all"].items()) + ".")
+            for fam, groups in t["per_family"].items():
+                lines.append(f"- {fam}: " + ", ".join(f"{g} {_with_ci(v)}" for g, v in groups.items()))
         lines.append("")
     if "half_width" in r:
         h = r["half_width"]

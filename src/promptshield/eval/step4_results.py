@@ -20,7 +20,7 @@ from .breakdowns import _groups, bootstrap_seed
 from .dataset import EVAL_SPLITS, EvalDataset
 from .slots import majority_container, shared_cell_images, slot_selection, trivial_baselines
 from .stats import clean_fpr_ci, half_width_trigger, seed_mean_ci
-from .surface_tracking import surface_tracking
+from .surface_tracking import surface_tracking_by_family
 from .threshold_rule import RULE
 from .val_threshold import mean_over_seeds
 
@@ -60,8 +60,9 @@ def _split_block(dataset: EvalDataset, model: Model, split: str, n: int, oracle:
                              majority_container(dataset.split("val")), bootstrap_seed(split, "slots"), n),
             "shared_cell_images": shared_cell_images(images)}
     if oracle is not None and model.logits:
-        block["surface_tracking"] = surface_tracking(_seeded(model.logits[split], model), oracle.scores[split][None],
-                                                     images, bootstrap_seed(split, "surface"), n)
+        block["surface_tracking"] = surface_tracking_by_family(_seeded(model.logits[split], model),
+                                                               oracle.scores[split][None], images,
+                                                               bootstrap_seed(split, "surface"), n)
     return block
 
 

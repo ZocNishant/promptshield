@@ -76,3 +76,15 @@ def surface_tracking(per_seed_logits: dict, oracle_scores: dict[int, float], ima
         lo, hi = np.percentile(kept, [2.5, 97.5])
         out[name] = {**block, "ci": [float(lo), float(hi)], "status": "ok"}
     return out
+
+
+def surface_tracking_by_family(per_seed_logits: dict, oracle_scores: dict[int, float], images, seed: str,
+                               n: int) -> dict:
+    """Plain words: the diagnostic on the whole split and within each attack family (a pooled
+    correlation can come from differences between families alone; Codex review of PR #35)."""
+    families: dict[str, list] = {}
+    for image in images:
+        families.setdefault(image.family, []).append(image)
+    return {"all": surface_tracking(per_seed_logits, oracle_scores, images, seed, n),
+            "per_family": {fam: surface_tracking(per_seed_logits, oracle_scores, members, f"{seed}:family={fam}", n)
+                           for fam, members in sorted(families.items())}}

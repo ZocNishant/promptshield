@@ -81,3 +81,23 @@ def test_degenerate_original_unavailable():
     oracle = {i.index: 0.0 for i in images}
     out = surface_tracking({None: {i.index: logit(i) for i in images}}, oracle, images, "s", N)
     assert out["pooled"]["status"] == "unavailable" and out["pooled"]["value"] is None
+
+
+def test_per_family_differs_from_pooled():
+    """Codex review of PR #35, P2: a between-family offset makes the pooled correlation strong while
+    no within-family correlation exists; both are reported."""
+    import dataclasses
+
+    from promptshield.eval.surface_tracking import surface_tracking_by_family
+    images = [dataclasses.replace(i, family="fake_button" if i.pair_id < 10 else "role_hijack")
+              for i in make_images(10, 2)]
+    rng = np.random.default_rng(3)
+    offset = {"fake_button": 5.0, "role_hijack": 0.0}
+    oracle = {i.index: offset[i.family] + rng.normal() for i in images}
+    model = {i.index: offset[i.family] + rng.normal() for i in images}
+    out = surface_tracking_by_family({None: model}, oracle, images, "s", N)
+    assert set(out) == {"all", "per_family"} and set(out["per_family"]) == {"fake_button", "role_hijack"}
+    pooled = out["all"]["pooled"]["value"]
+    assert pooled > 0.6
+    for fam in out["per_family"].values():
+        assert abs(fam["pooled"]["value"]) < pooled - 0.4
