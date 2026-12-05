@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from promptshield.eval import compare, evaluate
-from promptshield.eval.compare import build_step4_summary
+from promptshield.eval import cli, compare, evaluate
+from promptshield.eval.compare import FrozenFamily, build_step4_summary
 from promptshield.eval.dataset import load_eval_dataset
 from promptshield.eval.threshold_rule import RULE
 
@@ -66,9 +66,21 @@ def test_family_exploratory_without_chain(fx, root, tmp_path):
     assert "exploratory" in (out / "summary.md").read_text()
 
 
+def chain(pairs=(("aux", "noaux"),), resamples=N, valid=None, family="3"):
+    """A stub Lock 2 chain check: the frozen family definition from the lock (tests only)."""
+    valid = valid or {}
+    def check(name):
+        if name != family:
+            return None
+        models = {m for pair in pairs for m in pair}
+        return FrozenFamily(comparisons=tuple(pairs), resamples=resamples,
+                            valid_seeds={m: frozenset(valid.get(m, {0, 1, 2})) for m in models})
+    return check
+
+
 def test_family_confirmatory_with_stub_chain(fx, root, tmp_path):
     s = build_step4_summary(args_for(fx, root, tmp_path / "o", ["aux", "noaux"], family=[("3", [("aux", "noaux")])]),
-                            chain_check=lambda name: {0, 1, 2})
+                            chain_check=chain())
     fam = s["families"]["3"]
     comp = fam["comparisons"][0]
     t = comp["splits"]["test_ood"]
@@ -79,7 +91,7 @@ def test_family_confirmatory_with_stub_chain(fx, root, tmp_path):
 
 def test_chain_with_missing_valid_seed_is_exploratory(fx, root, tmp_path):
     s = build_step4_summary(args_for(fx, root, tmp_path / "o", ["aux", "noaux"], family=[("3", [("aux", "noaux")])]),
-                            chain_check=lambda name: {0, 1} if name == "noaux" else {0, 1, 2})
+                            chain_check=chain(valid={"noaux": {0, 1}}))
     comp = s["families"]["3"]["comparisons"][0]
     assert s["families"]["3"]["status"] == "exploratory" and comp["holm_p"] is None
     assert comp["splits"]["test_ood"]["seeds_used"] == [0, 1]
@@ -127,3 +139,64 @@ def test_family_arg_and_unknown_model(fx, root, tmp_path):
     assert compare.main([*base, "--out", str(tmp_path / "c"), "--family", "3=aux:noaux"]) == 0
     assert compare.main(["--results-root", str(root), "--models", "aux,noaux", "--out", str(tmp_path / "d"),
                          "--family", "3=aux:noaux", *common(fx)]) == 2  # Step 4 flags need the rule
+
+
+# ---- Codex review of PR #35, P2: a confirmatory family needs the frozen definition and seeds 0–2 -----
+
+def test_two_loaded_seeds_never_confirmatory(fx, root, tmp_path):
+    """The chain says 0–2 are valid in both arms, but only seeds 0 and 1 of 'short' were loaded."""
+    s = build_step4_summary(args_for(fx, root, tmp_path / "o", ["aux", "short"], family=[("3", [("aux", "short")])]),
+                            chain_check=chain(pairs=(("aux", "short"),)))
+    fam = s["families"]["3"]
+    assert fam["status"] == "exploratory" and fam["comparisons"][0]["holm_p"] is None
+    assert "beats" not in fam["comparisons"][0] and "seeds" in fam["reason"]
+
+
+def test_seed_outside_0_2_never_enters(fx, data, root, tmp_path):
+    write_arm(data, root / "aux7", model_id="aux7", seeds=(0, 1, 2, 7))
+    write_arm(data, root / "noaux7", model_id="noaux7", seeds=(0, 1, 2, 7),
+              rule=lambda image, seed: logit_rule(image, seed + 7) * 0.5)
+    for m in ("aux7", "noaux7"):
+        evaluated(fx, root / m)
+    s = build_step4_summary(args_for(fx, root, tmp_path / "o", ["aux7", "noaux7"],
+                                     family=[("3", [("aux7", "noaux7")])]),
+                            chain_check=chain(pairs=(("aux7", "noaux7"),), valid={"aux7": {0, 1, 2, 7},
+                                                                                  "noaux7": {0, 1, 2, 7}}))
+    fam = s["families"]["3"]
+    assert fam["status"] == "confirmatory"
+    assert all(r["seeds_used"] == [0, 1, 2] for r in fam["comparisons"][0]["splits"].values())
+
+
+@pytest.mark.parametrize("case", ["pairs", "resamples", "extra_comparison"])
+def test_definition_must_match_frozen(fx, root, tmp_path, case):
+    family = [("3", [("aux", "noaux")])]
+    check = chain()
+    if case == "pairs":
+        family = [("3", [("noaux", "aux")])]
+    elif case == "resamples":
+        check = chain(resamples=N + 1)
+    else:
+        family = [("3", [("aux", "noaux"), ("aux", "short")])]
+    with pytest.raises(cli.InputError, match="frozen"):
+        build_step4_summary(args_for(fx, root, tmp_path / "o", ["aux", "noaux", "short"], family=family),
+                            chain_check=check)
+
+
+def test_unregistered_family_is_exploratory(fx, root, tmp_path):
+    s = build_step4_summary(args_for(fx, root, tmp_path / "o", ["aux", "noaux"], family=[("x", [("aux", "noaux")])]),
+                            chain_check=chain())
+    fam = s["families"]["x"]
+    assert fam["status"] == "exploratory" and "pre-registered" in fam["reason"]
+    assert fam["comparisons"][0]["holm_p"] is None
+
+
+def test_beats_shown_only_on_test_ood_row():
+    from promptshield.eval.report import render_step4_summary
+    ok = {"status": "ok", "d_hat": 0.1, "ci": [0.05, 0.15], "p": 0.001, "zero_bootstrap_spread": False,
+          "seeds_used": [0, 1, 2]}
+    s = {"threshold_rule": RULE, "models": {}, "pairs": [], "families": {"3": {
+        "status": "confirmatory", "reason": None, "comparisons": [
+            {"a": "aux", "b": "noaux", "holm_p": 0.001, "beats": "aux",
+             "splits": {"val": ok, "test_id": ok, "test_ood": ok}}]}}}
+    rows = [line for line in render_step4_summary(s).splitlines() if line.startswith("| aux | noaux |")]
+    assert [line.endswith("| aux |") for line in rows] == [False, False, True]

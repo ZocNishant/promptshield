@@ -15,6 +15,7 @@ Exit codes: 0 written; 1 internal failure; 2 bad inputs (nothing written); 130 C
 import datetime as dt
 import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -123,14 +124,25 @@ def build_summary(args) -> dict:
             "created_at": dt.datetime.now(dt.UTC).isoformat()}
 
 
+@dataclass(frozen=True)
+class FrozenFamily:
+    """A Holm family as the verified locks fix it: its comparisons (A, B) in order, its B, and each
+    model's valid seeds from the six recorded run outcomes."""
+    comparisons: tuple[tuple[str, str], ...]
+    resamples: int
+    valid_seeds: dict[str, frozenset[int]]
+
+
 class ChainCheck(Protocol):
-    def __call__(self, model: str) -> set[int]:
-        """The model's valid seeds per a verified Lock 2 chain; raise if the chain doesn't verify."""
+    def __call__(self, family: str) -> FrozenFamily | None:
+        """The family's frozen definition per a verified Lock 2 chain; None if the locks register no
+        such family; raise if the chain doesn't verify."""
 
 
 STEP4_CHECKED = ("threshold_rule", "post_hoc_note", "headline_point", "seed_points", "records_sha256",
                  "predictions_sha256", "resamples")
 NO_CHAIN = "Lock 2 chain not verified (lock checks: PR 4d-locks); no Holm p and no 'beats'"
+NOT_REGISTERED = "not a pre-registered family in the verified locks; no Holm p and no 'beats'"
 
 
 def _stored_step4(root: Path, name: str, recomputed: dict) -> None:
@@ -168,7 +180,7 @@ def build_step4_summary(args, chain_check: ChainCheck | None) -> dict:
     """Plain words: verify every model's records and results, then the Holm families and the
     descriptive pairs. Without a chain check every family is exploratory: no Holm p, no 'beats'."""
     from .arm import load_model
-    from .stats import beats, family3_status, family_resamples, holm, paired_seed_mean
+    from .stats import CONFIRMATORY_SEEDS, beats, family3_status, family_resamples, holm, paired_seed_mean
     from .step4_results import compute_step4_results
 
     dataset = load_eval_dataset(args.dataset, split_file=args.split_file, repo=args.repo)
@@ -200,26 +212,41 @@ def build_step4_summary(args, chain_check: ChainCheck | None) -> dict:
 
     families = {}
     for fam_name, comps in args.family:
-        b_family = args.resamples or family_resamples(len(comps))
-        statuses = []
-        rows = []
+        frozen = chain_check(fam_name) if chain_check is not None else None
+        if frozen is not None:
+            if tuple(tuple(c) for c in comps) != tuple(frozen.comparisons):
+                raise cli.InputError(f"--family {fam_name}: comparisons {comps} differ from the frozen "
+                                     f"definition {list(frozen.comparisons)}")
+            if args.resamples is not None and args.resamples != frozen.resamples:
+                raise cli.InputError(f"--family {fam_name}: --resamples {args.resamples} differs from the frozen "
+                                     f"B = {frozen.resamples}")
+            b_family = frozen.resamples
+        else:
+            b_family = args.resamples or family_resamples(len(comps))
+        statuses, rows, reason = [], [], None
         for a, b in comps:
             seeds = None
-            if chain_check is not None:
-                status = family3_status(chain_check(a), chain_check(b))
+            if frozen is not None:
+                status = family3_status(frozen.valid_seeds.get(a, frozenset()), frozen.valid_seeds.get(b, frozenset()))
+                seeds = set(status["matched_seeds"]) & CONFIRMATORY_SEEDS  # no other seed enters the contrast
                 statuses.append(status["status"])
-                seeds = set(status["matched_seeds"])
             splits = {split: paired_seed_mean(_seeded(models[a], split, seeds), _seeded(models[b], split, seeds),
                                               dataset.split(split), bootstrap_seed(split, "overall"), b_family)
                       for split in EVAL_SPLITS}
+            if frozen is not None and status["status"] == "confirmatory" and any(
+                    r.get("seeds_used") != sorted(CONFIRMATORY_SEEDS) for r in splits.values()):
+                statuses[-1] = "exploratory"
+                reason = (f"{a}:{b}: the loaded seeds used are not exactly 0, 1, 2 in every split, though the "
+                          "chain lists them valid")
             rows.append({"a": a, "b": b, "metric": "auroc", "splits": splits})
-        confirmatory = chain_check is not None and statuses and all(s == "confirmatory" for s in statuses)
+        confirmatory = frozen is not None and bool(statuses) and all(s == "confirmatory" for s in statuses)
+        if not confirmatory and reason is None:
+            reason = (NO_CHAIN if chain_check is None else NOT_REGISTERED if frozen is None
+                      else "not every matched seed 0, 1, 2 is valid in both arms")
         fam = {"n_comparisons": len(comps), "n_resamples": b_family, "endpoint": "test_ood auroc (per-seed mean)",
                "status": "confirmatory" if confirmatory else ("unavailable" if "unavailable" in statuses
                                                               else "exploratory"),
-               "reason": None if confirmatory else (NO_CHAIN if chain_check is None
-                                                    else "not every matched seed 0, 1, 2 is valid in both arms"),
-               "comparisons": rows}
+               "reason": None if confirmatory else reason, "comparisons": rows}
         if confirmatory:
             pvals = {}
             for k, row in enumerate(rows):

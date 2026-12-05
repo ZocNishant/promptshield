@@ -210,8 +210,9 @@ def render_step4_summary(s: dict) -> str:
         for row in fam["comparisons"]:
             for split, r in row["splits"].items():
                 holm_p = row["holm_p"] if split == "test_ood" else None
+                winner = (row.get("beats") or "—") if split == "test_ood" else "—"  # the claim is test_ood only
                 lines.append(f"| {row['a']} | {row['b']} | {split} | {', '.join(map(str, r.get('seeds_used', [])))} | "
-                             f"{_diff(r)} | {_num(holm_p)} | {row.get('beats') or '—'} |")
+                             f"{_diff(r)} | {_num(holm_p)} | {winner} |")
     if s["pairs"]:
         lines += ["", "## Descriptive pairs (in no Holm family)", "", "| A | B | Split | A − B [95% CI], p |",
                   "| --- | --- | --- | --- |"]
