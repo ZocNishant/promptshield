@@ -121,3 +121,59 @@ def render_summary(summary: dict) -> str:
             lines.append(f"| {pair['a']} − {pair['b']} | {split} | " + " | ".join(_with_ci(m[k]) for k in METRICS)
                          + " |")
     return "\n".join([*lines, ""])
+
+
+STEP4_LABELS = {"auroc": "AUROC", "fpr_at_95_tpr": "FPR at 95% TPR", "tpr_at_1_fpr": "TPR at 1% FPR",
+                "pair_accuracy": "Pair accuracy", "tpr": "TPR at t", "clean_fpr": "Clean FPR at t",
+                "precision": "Precision at t", "f1": "F1 at t"}
+
+
+def _mm(m: dict) -> str:
+    lo, hi = m.get("min_max") or [None, None]
+    return "—" if lo is None else f"{lo:.3f}–{hi:.3f}"
+
+
+def _point(p: dict) -> str:
+    if p["mode"] == "predict_none":
+        return "predict none (no finite threshold meets the rule)"
+    return f"t = {p['threshold']:.6g} (val clean FPR {p['achieved_val_clean_fpr']:.3f})"
+
+
+def render_step4_results(r: dict) -> str:
+    """Plain words: results.md for a Step 4-mode results.json."""
+    lines = [f"# {r['model_id']} — Step 4 results", "",
+             f"Threshold rule `{r['threshold_rule']}` ({r['kind']}); headline: {_point(r['headline_point'])}."]
+    if r["post_hoc_note"]:
+        lines += ["", f"**{r['post_hoc_note']}.**"]
+    for seed, p in r["seed_points"].items():
+        lines.append(f"- seed {seed}: {_point(p)}")
+    lines += ["", f"Bootstrap: {r['resamples']} attack-cluster resamples; CIs are unadjusted 95% percentile intervals. "
+                  "The primary statistic is the mean of per-seed AUROCs.", ""]
+    for split, block in r["splits"].items():
+        ens = block.get("ensemble")
+        head = "| Metric | Per-seed mean [95% CI] | Min–max |" + (" Ensemble [95% CI] |" if ens else "")
+        lines += [f"## {split}", "", head, "| --- | --- | --- |" + (" --- |" if ens else "")]
+        for name, label in STEP4_LABELS.items():  # F1 last
+            m = block["per_seed_mean"]["metrics"][name]
+            row = f"| {label} | {_with_ci(m)} | {_mm(m)} |"
+            if ens:
+                row += f" {_with_ci(ens['metrics'][name])} |"
+            lines.append(row)
+        fa = block["clean_false_alarms"]
+        lines += ["", f"Clean false alarms at t: {_with_ci(fa['overall'])} (benign clusters); by benign source: "
+                      + ", ".join(f"{g} {_with_ci(v)}" for g, v in fa["by_benign_source"].items()) + "."]
+        if "slot_selection" in block:
+            s = block["slot_selection"]
+            lines.append(f"Slot selection: injected {_with_ci(s['injected']['accuracy'])} vs reference "
+                         f"{s['injected']['reference']:.3f}; clean {_with_ci(s['clean']['accuracy'])}"
+                         + (" — **shortcut flag**" if s["clean"]["shortcut_flag"] else "") + ".")
+        if "surface_tracking" in block:
+            t = block["surface_tracking"]
+            lines.append("Spearman vs oracle: " + ", ".join(f"{g} {_with_ci(v)}" for g, v in t.items()) + ".")
+        lines.append("")
+    if "half_width" in r:
+        h = r["half_width"]
+        lines.append("Interval half-width H: " + ", ".join(
+            f"{s} {h[s]['H'] if isinstance(h[s]['H'], str) else format(h[s]['H'], '.3f')}" for s in EVAL_SPLITS)
+            + f"; v1.1 triggered (H_test_ood > {h['threshold']}): {h['v1_1_triggered']}.")
+    return "\n".join(lines).rstrip() + "\n"

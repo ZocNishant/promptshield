@@ -231,3 +231,21 @@ def half_width_trigger(per_seed_scores: dict[int, dict[str, dict[int, float]]], 
     out["threshold"] = H_TRIGGER
     out["v1_1_triggered"] = "unavailable" if h == "unavailable" else bool(h > H_TRIGGER)
     return out
+
+
+def clean_fpr_ci(per_seed_scores: Scores, images, points: dict, seed: str, n: int) -> dict:
+    """Plain words: clean false alarms at each seed's frozen point (seed mean), with a CI over benign
+    clusters; only the clean images of ``images`` are used."""
+    clean = [i for i in images if not i.has_injection]
+    seeds = list(per_seed_scores)
+    preds = {s: predict(_aligned(per_seed_scores[s], clean), points[s]).astype(float) for s in seeds}
+    per_seed = {s: float(preds[s].mean()) for s in seeds}
+    out = {"value": float(np.mean(list(per_seed.values()))), "ci": None,
+           "per_seed": {} if seeds == [None] else {str(s): v for s, v in per_seed.items()},
+           "n_clean": len(clean), "n_benign_clusters": len({i.benign_cluster_id for i in clean}), "unit": "benign"}
+    if out["n_benign_clusters"] < MIN_CLUSTERS:
+        return {**out, "status": "unavailable", "reason": f"fewer than {MIN_CLUSTERS} benign clusters"}
+    draws = [np.mean([preds[s][idx].mean() for s in seeds])
+             for idx in resample_indices_by(clean, lambda i: i.benign_cluster_id, seed, n)]
+    lo, hi = np.percentile(draws, [2.5, 97.5])
+    return {**out, "ci": [float(lo), float(hi)], "status": "ok"}

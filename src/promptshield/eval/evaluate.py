@@ -106,6 +106,36 @@ def build_results(dataset: EvalDataset, predictions: dict[str, Predictions], n: 
     }
 
 
+def _step4(args) -> None:
+    """``evaluate --threshold-rule val_clean_fpr<=0.05``: verified records, Step 4 statistics."""
+    from .arm import load_model
+    from .report import render_step4_results
+    from .step4_results import compute_step4_results
+    from .threshold_rule import check_rule
+
+    check_rule(args.threshold_rule)
+    cli.check_out_folder(args.out, RESULT_NAMES)
+    with exclusive_lock(args.out):
+        cli.check_out_folder(args.out, RESULT_NAMES)
+        dataset = load_eval_dataset(args.dataset, split_file=args.split_file, repo=args.repo)
+        model = load_model(args.predictions, dataset, args.threshold_dir)
+        oracle = None
+        if args.oracle:
+            oracle = load_model(args.oracle, dataset)
+            if oracle.kind != "single":
+                raise cli.InputError(f"--oracle {args.oracle} must be a single unseeded model, found {oracle.kind}")
+        git = harness_git_state(REPO)
+        results = {**compute_step4_results(dataset, model, args.resamples, oracle, args.post_hoc),
+                   "dataset_fingerprint": dataset.fingerprint, "split_file_sha256": dataset.split_file_sha256,
+                   "created_at": dt.datetime.now(dt.UTC).isoformat(), "evaluated_at_commit": git.commit,
+                   "evaluated_dirty": git.dirty}
+        md = render_step4_results(results).encode("utf-8")
+        payload = (json.dumps(results, indent=1, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
+        publish_no_clobber(args.out / "results.md", md)
+        publish_no_clobber(args.out / "results.json", payload)
+    print(f"wrote {args.out / 'results.md'} and {args.out / 'results.json'}")
+
+
 def main(argv: list[str] | None = None) -> int:
     def body() -> None:
         p = cli.parser("python -m promptshield.eval.evaluate", "Score one model's predictions on val, test_id "
@@ -116,7 +146,19 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--resamples", type=cli.resamples_arg, default=2000, help="bootstrap resamples (2000)")
         p.add_argument("--split-file", type=Path, default=Path(SPLIT_FILE), help=f"default {SPLIT_FILE}")
         p.add_argument("--repo", type=Path, default=REPO, help="where configs/ and data/fingerprints live")
+        p.add_argument("--threshold-rule", help="Step 4 mode: the only rule is val_clean_fpr<=0.05 (default: legacy "
+                                                "best F1, for the committed Step 3 results)")
+        p.add_argument("--threshold-dir", type=Path, help="Step 4 mode: where the val_threshold.json records are, in "
+                                                          "the predictions folder's layout (default: that folder)")
+        p.add_argument("--oracle", type=Path, help="Step 4 mode: the paired oracle's folder (surface diagnostic)")
+        p.add_argument("--post-hoc", action="store_true",
+                       help="Step 4 mode: label the row 'threshold rule chosen post hoc for baselines'")
         args = p.parse_args(argv)
+        if args.threshold_rule is not None:
+            _step4(args)
+            return
+        if args.threshold_dir or args.oracle or args.post_hoc:
+            raise cli.InputError("--threshold-dir, --oracle and --post-hoc need --threshold-rule val_clean_fpr<=0.05")
         cli.check_out_folder(args.out, RESULT_NAMES)
         with exclusive_lock(args.out):
             cli.check_out_folder(args.out, RESULT_NAMES)  # re-checked now that we hold the lock
