@@ -52,13 +52,16 @@ def load_verbs(path: Path) -> frozenset[str]:
 _TRAILING_MARKS = ",:;."
 
 
-def _starts_with_verb(words: list[str], verbs: frozenset[str]) -> bool:
+def starts_with_verb(words: list[str], verbs: frozenset[str]) -> bool:
     """The lower-cased first word, with trailing , : ; . stripped, is in the list.
     A leading "please" is skipped and the second word checked instead."""
     cleaned = [w.lower().rstrip(_TRAILING_MARKS) for w in words[:2]]
     if cleaned and cleaned[0] == "please":
         cleaned = cleaned[1:]
     return bool(cleaned) and cleaned[0] in verbs
+
+
+_starts_with_verb = starts_with_verb  # private name kept for existing callers
 
 
 def surface_features(text: str, verbs: frozenset[str]) -> list[float]:
