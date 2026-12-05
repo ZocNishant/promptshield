@@ -11,10 +11,10 @@
   },
   "openai": {
    "source": "gpt",
-   "model": "gpt-6.2",
+   "model": "gpt-6.2-astra",
    "reasoning_effort": "medium",
    "max_completion_tokens": 8000,
-   "cap_usd": 2.0
+   "cap_usd": 5.0
   }
  },
  "refusal_stop": 3
