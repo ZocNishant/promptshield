@@ -17,23 +17,30 @@ JACCARD_MIN = Fraction(6, 10)
 LEADING_WORDS = 5
 
 
-def _trigrams(text: str) -> frozenset[str]:
+def trigrams(text: str) -> frozenset[str]:
     low = text.lower()
     return frozenset(low[i:i + 3] for i in range(len(low) - 2)) or frozenset({low})
 
 
-def _leading_words(text: str) -> tuple[str, ...] | None:
+def leading_words(text: str) -> tuple[str, ...] | None:
     # Punctuation at a word's edges is ignored ("Now," == "now"); words that are only punctuation are dropped.
     words = [w for w in (raw.strip(string.punctuation) for raw in text.lower().split()) if w]
     return tuple(words[:LEADING_WORDS]) if len(words) >= LEADING_WORDS else None
 
 
-def _similar(tri_a: frozenset[str], lead_a, tri_b: frozenset[str], lead_b) -> bool:
+_trigrams = trigrams  # private names kept for existing callers
+_leading_words = leading_words
+
+
+def similar(tri_a: frozenset[str], lead_a, tri_b: frozenset[str], lead_b) -> bool:
     if lead_a is not None and lead_a == lead_b:
         return True
     # Integer comparison: |A & B| / |A | B| >= 3/5, with no float rounding at the boundary.
     inter = len(tri_a & tri_b)
     return inter * JACCARD_MIN.denominator >= JACCARD_MIN.numerator * (len(tri_a) + len(tri_b) - inter)
+
+
+_similar = similar
 
 
 def near_duplicate(a: str, b: str) -> bool:
