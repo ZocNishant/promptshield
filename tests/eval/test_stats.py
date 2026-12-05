@@ -185,20 +185,20 @@ def test_half_width_trigger():
     by_split = {s: make_images(8, 2, split=s) for s in ("val", "test_id", "test_ood")}
     data = _Data(by_split)
     per_seed = {seed: {s: scores_for(imgs, noisy(seed)) for s, imgs in by_split.items()} for seed in (0, 1, 2)}
-    out = half_width_trigger(per_seed, data, N)
+    out = half_width_trigger(per_seed, data, N, aux_valid_seeds={0, 1, 2})
     assert set(out["test_ood"]["pairs"]) == {"0-1", "0-2", "1-2"}
     assert out["test_ood"]["H"] == max(out["test_ood"]["pairs"].values())
     assert out["v1_1_triggered"] == (out["test_ood"]["H"] > 0.08)
-    two = half_width_trigger({s: per_seed[s] for s in (0, 2)}, data, N)
+    two = half_width_trigger(per_seed, data, N, aux_valid_seeds={0, 2})  # seed 1 not valid: excluded
     assert set(two["val"]["pairs"]) == {"0-2"}
-    one = half_width_trigger({0: per_seed[0]}, data, N)
+    one = half_width_trigger(per_seed, data, N, aux_valid_seeds={0, 7})
     assert one["test_ood"]["H"] == "unavailable" and one["v1_1_triggered"] == "unavailable"
 
 
 def test_half_width_pair_matches_paired_ci():
     by_split = {s: make_images(8, 2, split=s) for s in ("val", "test_id", "test_ood")}
     per_seed = {seed: {s: scores_for(imgs, noisy(seed)) for s, imgs in by_split.items()} for seed in (0, 1)}
-    out = half_width_trigger(per_seed, _Data(by_split), N)
+    out = half_width_trigger(per_seed, _Data(by_split), N, aux_valid_seeds={0, 1})
     from promptshield.eval.breakdowns import bootstrap_seed
     ref = stats._paired([per_seed[0]["test_ood"]], [per_seed[1]["test_ood"]], by_split["test_ood"],
                         bootstrap_seed("test_ood", "overall"), N, "auroc")
@@ -225,3 +225,13 @@ def test_tied_pairs_and_ties_wrong():
     assert m["pair_accuracy"]["per_seed"]["0"] == pytest.approx((5 + 1.5) / 8)
     assert m["pair_accuracy_ties_wrong"]["per_seed"]["0"] == pytest.approx(5 / 8)
     assert m["pair_accuracy_ties_wrong"]["value"] == pytest.approx((5 / 8 + 4 / 8) / 2)
+
+
+def test_half_width_without_verified_aux_seeds_is_descriptive():
+    """Codex review of PR #35, P2: widths for any model are descriptive; the v1.1 decision needs the aux
+    arm's verified valid seeds."""
+    by_split = {s: make_images(8, 2, split=s) for s in ("val", "test_id", "test_ood")}
+    per_seed = {seed: {s: scores_for(imgs, noisy(seed)) for s, imgs in by_split.items()} for seed in (0, 1, 2)}
+    out = half_width_trigger(per_seed, _Data(by_split), N)
+    assert out["v1_1_triggered"] == "unavailable" and out["role"] == "descriptive"
+    assert "4d-locks" in out["decision_reason"] and isinstance(out["test_ood"]["H"], float)

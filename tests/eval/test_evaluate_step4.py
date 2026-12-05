@@ -49,8 +49,10 @@ def test_step4_mode_on_arm(fx, data, tmp_path):
     assert split["per_seed_mean"]["metrics"]["auroc"]["value"] == pytest.approx(np.mean(per_seed))
     assert split["per_seed_mean"]["metrics"]["auroc"]["min_max"] == pytest.approx([min(per_seed), max(per_seed)])
     assert set(r["half_width"]) >= {"val", "test_id", "test_ood", "v1_1_triggered"}
+    assert r["half_width"]["v1_1_triggered"] == "unavailable" and r["half_width"]["role"] == "descriptive"
     assert "slot_baselines" in r and "majority_container" in r["slot_baselines"]["val"]
     md = (out / "results.md").read_text()
+    assert "v1.1 decision: unavailable" in md
     assert "val_clean_fpr<=0.05" in md and "F1" in md
 
 

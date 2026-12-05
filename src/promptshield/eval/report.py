@@ -176,7 +176,8 @@ def render_step4_results(r: dict) -> str:
         h = r["half_width"]
         lines.append("Interval half-width H: " + ", ".join(
             f"{s} {h[s]['H'] if isinstance(h[s]['H'], str) else format(h[s]['H'], '.3f')}" for s in EVAL_SPLITS)
-            + f"; v1.1 triggered (H_test_ood > {h['threshold']}): {h['v1_1_triggered']}.")
+            + (f"; v1.1 decision: unavailable ({h['decision_reason']})." if h["decision_reason"]
+               else f"; v1.1 triggered (H_test_ood > {h['threshold']}): {h['v1_1_triggered']}."))
     return "\n".join(lines).rstrip() + "\n"
 
 

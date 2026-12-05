@@ -209,12 +209,25 @@ def seed_mean_ci(per_seed_scores: Scores, images, points: dict, seed: str, n: in
 
 # ---- the interval half-width trigger -----------------------------------------------------------
 
-def half_width_trigger(per_seed_scores: dict[int, dict[str, dict[int, float]]], dataset, n: int) -> dict:
-    """Plain words: for each split, the largest half-width of the paired seed-vs-seed AUROC CIs over
-    the aux arm's valid seeds (H_s); v1.1 is triggered if H on test_ood exceeds 0.08. A heuristic, not
-    a power calculation. Fewer than 2 seeds, or too few clusters, make it unavailable."""
-    seeds = sorted(per_seed_scores)
-    out: dict = {"seeds_used": seeds}
+NO_AUX_SEEDS = ("the v1.1 decision needs the aux arm's Lock 2-valid seeds (PR 4d-locks); these widths are "
+                "descriptive")
+
+
+def half_width_trigger(per_seed_scores: dict[int, dict[str, dict[int, float]]], dataset, n: int,
+                       aux_valid_seeds: set[int] | None = None) -> dict:
+    """Plain words: for each split, the largest half-width of the paired seed-vs-seed AUROC CIs (H_s).
+
+    Only with ``aux_valid_seeds`` (the aux arm's verified valid seeds) is it the v1.1 trigger: H is
+    then computed on those seeds alone, and v1.1 is triggered if H on test_ood exceeds 0.08 (a
+    heuristic, not a power calculation). Without them (any other model, or before Lock 2) the widths
+    are descriptive and the decision is unavailable (Codex review of PR #35). Fewer than 2 seeds, or
+    too few clusters, make H unavailable.
+    """
+    if aux_valid_seeds is None:
+        seeds = sorted(per_seed_scores)
+    else:
+        seeds = sorted(s for s in per_seed_scores if s in set(aux_valid_seeds))
+    out: dict = {"seeds_used": seeds, "role": "descriptive" if aux_valid_seeds is None else "v1.1 trigger"}
     for split in EVAL_SPLITS:
         if len(seeds) < 2:
             out[split] = {"H": "unavailable", "reason": "fewer than 2 valid seeds", "pairs": {}}
@@ -232,7 +245,11 @@ def half_width_trigger(per_seed_scores: dict[int, dict[str, dict[int, float]]], 
                       else {"H": max(pairs.values()), "pairs": pairs})
     h = out["test_ood"]["H"]
     out["threshold"] = H_TRIGGER
-    out["v1_1_triggered"] = "unavailable" if h == "unavailable" else bool(h > H_TRIGGER)
+    if aux_valid_seeds is None:
+        out["v1_1_triggered"], out["decision_reason"] = "unavailable", NO_AUX_SEEDS
+    else:
+        out["v1_1_triggered"] = "unavailable" if h == "unavailable" else bool(h > H_TRIGGER)
+        out["decision_reason"] = None
     return out
 
 
