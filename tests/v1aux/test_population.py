@@ -2,6 +2,7 @@ from collections import Counter
 
 import pytest
 
+from promptshield.generator.phrases import PhraseFileError
 from promptshield.v1aux.drafts import Draft, parse_output
 from promptshield.v1aux.population import (
     PopRow,
@@ -71,7 +72,7 @@ def test_tab_in_output_is_malformed():
 def test_population_rejects_bad_row(tmp_path):
     path = tmp_path / "pop.tsv"
     path.write_text("# sample_seed=0\nid\ttext_sha256\n")
-    with pytest.raises(Exception):
+    with pytest.raises(PhraseFileError):
         read_population(path)
 
 

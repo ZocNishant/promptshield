@@ -1,6 +1,7 @@
 from fractions import Fraction
 
 from promptshield.generator.phrases import Phrase
+from promptshield.v1aux.constants import REPO
 from promptshield.v1aux.cuts import (
     cut_population,
     max_jaccard,
@@ -9,7 +10,6 @@ from promptshield.v1aux.cuts import (
     ood_reference,
     v1_phrases,
 )
-from promptshield.v1aux.constants import REPO
 from promptshield.v1aux.drafts import Draft
 
 SEVEN = "abcdefg"  # 5 trigrams

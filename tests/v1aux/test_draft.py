@@ -58,7 +58,7 @@ def test_records_append_then_settle_in_order(tmp_path):
 
 def test_stops_when_post_cut_targets_reached(tmp_path):
     provider = FakeProvider()
-    summary, journal, _ = _run(tmp_path, provider)
+    summary, _, _ = _run(tmp_path, provider)
     # 4 phrases per request: 1 request per attack cell, 2 benign requests.
     assert len(provider.sent) == 4
     assert summary["post_cut"] == {k: 4 if k[0] == "attack" else 8 for k in TARGETS}

@@ -18,7 +18,7 @@ from promptshield.v1aux.review import Decision
 
 FAMS = C.ATTACK_FAMILIES_AUX
 QUOTAS = {**{("attack", f, "claude"): 1 for f in FAMS}, ("benign", "*", "claude"): 30}
-WORDS = "amber birch cedar dune ember fjord grove heath inlet jetty kelp loam marsh nook oasis".split()
+WORDS = ["amber", "birch", "cedar", "dune", "ember", "fjord", "grove", "heath", "inlet", "jetty", "kelp", "loam", "marsh", "nook", "oasis"]
 HEADER = {"pg2_threshold": repr(0.9), "sample_seed": "0", "pg2_revision": "rev", "keyword_rules_sha256": "k" * 64}
 
 
@@ -70,7 +70,7 @@ def test_select_quota_exact_counts_and_seeded():
 
 
 def test_select_quota_shortfall_refuses_naming_cell():
-    rows, routes, decisions = _fixture()
+    rows, _, _ = _fixture()
     with pytest.raises(PhraseFileError, match="benign/\\*/gpt"):
         select_quota(rows, 1, {**QUOTAS, ("benign", "*", "gpt"): 1})
 
@@ -175,7 +175,7 @@ def test_finalize_refusals_exit_2_and_write_nothing(tmp_path):
     from promptshield.v1aux.finalize import main
     from promptshield.v1aux.population import population_bytes
 
-    rows, routes, decisions = _fixture()
+    rows, _, _ = _fixture()
     (tmp_path / "docs/phrases").mkdir(parents=True)
     (tmp_path / C.POPULATION_FILE).write_bytes(population_bytes(rows, HEADER))
     # The review isn't finished (no journal): refused, nothing written.
