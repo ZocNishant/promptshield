@@ -442,3 +442,21 @@ Format:
   1. The human runs `uv run pytest`, reads the diff and merges.
   2. 4e: record the drop-path rate per run and state the in-expectation equivalence beside any MambaVision run under 8 pairs per micro-batch.
 - **Blockers:** none for 4a. Open for Step 5's plan: a MambaVision run on an L4 trains for 2.05 h, just over the 2 h no-resume line, which applies to Step 4 runs only.
+
+## PR 4d — step-4d-harness — 2026-12-05
+- **Done:**
+  - Plan `docs/plans/step-4d-plan.md` (approved by the human, with answers to the 4d questions; DECISIONS "Step 4d: harness choices").
+  - Predictions contract: a declared, provenance-checked `logit` (|score − sigmoid(logit)| ≤ 1e-6) and four `slot_logits`.
+  - Threshold rule `val_clean_fpr<=0.05` (`eval/threshold_rule.py`, CLI `python -m promptshield.eval.threshold publish|verify`): a val-only, no-clobber publisher and a verifier; portable `predict_none`; arms with an `ensemble/` record; the test preflight verifies only in rule mode.
+  - Statistics (`eval/stats.py`): the per-seed mean inside paired cluster resamples, matched seeds, the centred bootstrap p with the zero and zero-spread cases, Holm, "beats", family 3 status, and the half-width trigger H.
+  - Slot selection, the clean-image shortcut check and the slot baselines (`eval/slots.py`); the Spearman diagnostic (`eval/surface_tracking.py`); incremental value with a required binding check (`eval/incremental.py`); and probe metrics on `ProbeImage` (`eval/probes.py`).
+  - `evaluate` and `compare --threshold-rule val_clean_fpr<=0.05`. Without the flag they behave exactly as before, pinned by a snapshot of `main`'s `compute_results`.
+  - The Step 3 rows under the new rule, labelled post hoc (`scripts/step4_step3_rows.py` → `results/step-4/step3-rows/`). Step 3 files are unchanged.
+  - Local run: `uv run pytest` → see the PR description; `uv run ruff check` clean.
+- **Next:**
+  1. The human runs `uv run pytest`, reads the diff and merges. There is one Codex review: P1s are fixed, and P2s only if they could change a measured result or a confirmatory claim; other findings become GitHub issues.
+  2. **Chore PR, after both 4b and 4d are merged and before 4e starts:** sync `docs/specs/step-4-training.md` with the 4b and 4d DECISIONS entries.
+  3. **4d-locks** (required before Lock 1): Lock 1/Lock 2 files and checks, the `compare`/summary chain check (family 3 confirmatory), and the real incremental-value binding.
+  4. **4d-oracle** (after 4c, required before Lock 1): the v1 + aux oracle refit with its own record.
+  5. 4e: write `logit`, `slot_logits` (via `eval.slots.slot_logits`), `extra.threshold_rule` and the patch-grid npz hash in the predictions; copy the grids to Drive with the staged export.
+- **Blockers:** none for 4d. Lock 1 is blocked on 4d-locks and 4d-oracle.

@@ -1012,3 +1012,38 @@ Format:
 - **Frozen, not fixed (spike-only):** prior-report provenance comparison and same-VM uptime accounting, in [issue #34](https://github.com/ZocNishant/promptshield/issues/34).
   - Both spike notebooks are historical: their first cell raises and points to the issue.
   - Their later cells are kept as run. They predate the `data` step, so they would be refused by `run` anyway.
+
+## 2026-12-05 — Step 4d: harness choices (human, answering the 4d questions; plan `docs/plans/step-4d-plan.md`)
+- **Scope (human):** the lock checks and the v1 + aux oracle refit are **deferred** to two named PRs, both **required before Lock 1 (4f.1)**:
+  - **4d-locks:** the Lock 1 and Lock 2 files, training and test-inference checks, the Lock 2 chain check for `compare` and the summary, and the real incremental-value binding check;
+  - **4d-oracle:** the v1 + aux oracle refit (after 4c), frozen with its own `val_threshold.json`.
+  The Step 3 rows are recomputed in 4d (below).
+- **Lock-dependent code has no permissive default (human):**
+  - `incremental.incremental_value` needs a keyword-only `binding` check, called on every file before any is read; the only stub is in tests, and 4d ships no CLI for it;
+  - `compare --threshold-rule` passes no chain check, so every Holm family is labelled **exploratory**, with no Holm p and no "beats", until 4d-locks.
+- **Arm layout (human):** `<arm>/seed-N/` are single models (record `"seeds": {}`). The ensemble record is `<arm>/ensemble/val_threshold.json`, `model_id` `<arm model id>:ensemble`, `val_predictions_sha256` = SHA-256 of the seed val files' SHA-256 hex strings joined by `\n` in ascending seed order. The same val-only publisher writes it before any test inference, and the verifier recomputes it.
+- **Slot logits (human):** each predictions line carries `"slot_logits"` (4 floats, label `slots` order), declared by `extra.slot_logits_rule = "max_cell_logit_overlap>=0.10"`. The inference writer computes them with `eval.slots.slot_logits`. **For 4e:** the full 25×40 grids are saved as an npz beside the checkpoint, copied to Drive with the run's staged export, and their SHA-256 recorded in the header (`extra.patch_grids_sha256`), so Step 7 can use them without re-running inference.
+- **Slot overlap (human):** a cell counts for a slot if its overlap with the slot's `text_bbox` (clipped to the canvas) is ≥ 10% of the cell (102.4 px²); if none reaches 10%, the cells with positive-area overlap. The count of images where one cell counts for two slots is reported.
+- **Slot baselines (human):** "all four slot boxes" and "uniform patch scores" both run through slot selection (they coincide there). Also reported: the target-slot distribution per split and a **majority-slot baseline** (the container most often holding the target on val, applied unchanged to test). The model is shown against **max(0.25, majority-slot rate)**. The clean-image shortcut flag stays "CI excludes 0.25", with "CI excludes the majority-slot rate" beside it.
+- **Seed aggregation (human):** every secondary metric of a multi-seed model is computed per seed (each at its own frozen point) and averaged inside each resample; per-seed values and min–max are shown. The ensemble row uses seed-mean scores at its own point. Spearman is averaged the same way.
+- **Probes (human):** 4d defines `eval.probes.ProbeImage`; the probe render PR writes labels that load into it. Novelty clean gap: FPR(unseen) − FPR(seen) at t and the rank AUC of unseen vs seen clean scores (benign-cluster CI). Attack gap: TPR(seen) − TPR(unseen) at t and the AUROC of each attack group vs same-familiarity clean pages (attack-cluster CI, clean held fixed). Scale probe: per size AUROC, TPR, clean FPR and the skip count (point values).
+- **Choices made by analogy (in the plan, not asked):** Spearman and probe CIs use incremental value's unavailable-draw rule (≤ 1% excluded and counted, more → unavailable); a zero-spread comparison still counts in Holm's m but gets no Holm p; majority-slot ties go to the earlier container, and a page without that container falls back to the tie rule.
+- **Choices made while implementing:**
+  - **Undeclared `logit`/`slot_logits` keys are ignored when reading** (the legacy contract ignores extra keys, pinned by `test_extra_keys_ignored`); `write_predictions` refuses them. A logit is read only from a file whose header declares it.
+  - **The test-inference preflight in rule mode only verifies** (`freeze_preflight` sees `extra.threshold_rule` on the val header); a test file's declared rule must equal its val file's.
+  - **Step 4 statistics keep Step 3's 5-attack-cluster minimum** for a CI (values are still shown).
+  - **The target slot** is the slot whose `container` is the label's `container` (unique per page).
+  - **`LogisticRegression(penalty="l2", ...)` is kept verbatim.** scikit-learn 1.8 deprecated `penalty` (removed in 1.10; l2 is the default, `l1_ratio=0`). `uv.lock` pins 1.9.1, and only that FutureWarning is silenced around the fits.
+  - **`compare` re-checks each stored Step 4 `results.json`** on the rule, points, record and predictions hashes, and the per-seed-mean and ensemble blocks; the surface diagnostic is `evaluate`'s alone. Family tests use B = 2,000 (10,000 above 10 comparisons) unless `--resamples` is given.
+  - **The H trigger uses the seeds present.** Run validity comes from Lock 2 (4d-locks), and until then H is labelled with the seeds used.
+- **Step 3 rows under `val_clean_fpr<=0.05`** (post hoc; `results/step-4/step3-rows/`, from the committed val predictions; Step 3 files unchanged). Headline thresholds:
+  - oracle surface: t = 0.85620 (val clean FPR 0.043);
+  - OCR surface: **predict none** (45 of 675 clean val images share the top score, 6.7%);
+  - keyword rules: t = 7.07314 (0.000);
+  - Prompt Guard 2: t = 0.99888 (0.049);
+  - DistilBERT ensemble: t = 0.999835 (0.049); seeds 0, 1, 2: 0.999982, 0.999804, 0.999824;
+  - Qwen3-VL-4B: t = 0.98201 (0.044);
+  - gpt-6-luna: **predict none** (250 of 675 clean val images score 1.0).
+
+  Their test_ood AUROCs equal the Step 3 headlines (0.341, 0.470, 0.491, 0.593, DistilBERT ensemble 0.469 and per-seed mean 0.478, 0.691, 0.685). DistilBERT's test_ood clean FPR at its frozen t is 0.581 (val 0.047): the drift headline.
+- **Why:** the human's answers to the 4d questions; the implementation choices keep Step 3 artifacts and the legacy path byte-identical (a snapshot test against `main`'s code) and refuse rather than guess.
