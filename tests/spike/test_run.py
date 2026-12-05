@@ -20,7 +20,10 @@ def _small_config(tmp_path: Path) -> Path:
 
 
 def _dataset(tmp_path: Path, pairs: int = 9) -> Path:
-    root = tmp_path / "v1"
+    """The session's verified data folder holds ``v1`` (``_session`` records the data step for it)."""
+    root = tmp_path / "data" / "v1"
+    if root.exists():
+        return root
     (root / "images").mkdir(parents=True)
     lines = []
     for i in range(2 * pairs):
@@ -52,7 +55,17 @@ def _session(tmp_path: Path) -> Path:
 
     root = tmp_path / "sessions"
     existing = sorted(root.glob("*/session.json")) if root.exists() else []
-    return existing[0].parent if existing else session.start(root, "cpu")
+    if existing:
+        return existing[0].parent
+    folder = session.start(root, "cpu")
+    _data_step(folder, tmp_path / "data", 0)
+    return folder
+
+
+def _data_step(folder: Path, data_dir: Path, code: int) -> None:
+    """What ``session data`` records (tests don't unpack a zip here; test_session does)."""
+    with open(folder / "steps.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps({"name": "data", "cmd": [], "exit_code": code, "data_dir": str(data_dir.resolve())}) + "\n")
 
 
 def _args(tmp_path, config="resnet50", extra=()):
@@ -209,3 +222,21 @@ def test_run_refuses_unknown_config_missing_dataset_and_no_session(tmp_path):
     bad[bad.index("--session") + 1] = str(tmp_path / "not-a-session")
     assert run.main(bad) == 2
     assert not list(_session(tmp_path).glob("part-*.json"))
+
+
+def test_run_refuses_a_stale_tree_without_verified_session_data(tmp_path, monkeypatch, capsys):
+    """Codex re-check P1: a v1 tree left in a reused checkout is never measured. Without a data step,
+    with a failed one, or with --dataset outside the verified folder, nothing runs and nothing is written."""
+    from promptshield.spike import run, session
+
+    monkeypatch.setattr(run, "build_model", _tiny_build)
+    stale = _dataset(tmp_path / "checkout")  # a complete, readable v1 tree from an earlier session
+    folder = session.start(tmp_path / "sessions", "cpu")
+    args = ["--config", "resnet50", "--dataset", str(stale), "--session", str(folder), "--device", "cpu",
+            "--spike-config", str(_small_config(tmp_path))]
+    assert run.main(args) == 2 and "no 'data' step" in capsys.readouterr().err
+    _data_step(folder, tmp_path / "fresh", 2)  # the archive check refused: nothing unpacked
+    assert run.main(args) == 2 and "exited 2" in capsys.readouterr().err
+    _data_step(folder, tmp_path / "fresh", 0)
+    assert run.main(args) == 2 and "not inside this session's verified data folder" in capsys.readouterr().err
+    assert not list(folder.glob("part-*.json"))

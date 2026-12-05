@@ -167,6 +167,63 @@ def test_sizing_probe_leaves_the_run_state_untouched(monkeypatch):
     assert run_opt.state == {} and all(p.grad is None for p in model.parameters())
 
 
+def test_sizing_probe_restores_rng_and_module_modes(monkeypatch):
+    """Codex re-check P2: stochastic layers advance the RNG and the update switches to train mode. After
+    the probe, success or partial OOM alike, the CPU RNG and every module's mode are the caller's, so the
+    first scheduled update for a seed doesn't depend on which candidates were tried."""
+    import torch
+    from torch import nn
+
+    from promptshield.spike import update
+
+    model = _tiny()
+    model.backbone.append(nn.Dropout(0.5))  # stochastic: draws from the CPU RNG in train mode
+    model.eval()
+    model.image_head.train()  # mixed modes, restored exactly
+    modes = {n: m.training for n, m in model.named_modules()}
+    real = update.accumulated_update
+
+    def draws_then_oom(model, opt, batch, micro, device, amp_dtype=None):
+        real(model, opt, batch, micro, device, amp_dtype=None)  # train mode, dropout draws, a step
+        torch.rand(100)
+        if micro > 1:
+            raise torch.cuda.OutOfMemoryError("CUDA out of memory (fake)")
+        return 0.0
+
+    monkeypatch.setattr(update, "accumulated_update", draws_then_oom)
+    batch = update.synthetic_update_batch(pairs=8, seed=0, device="cpu", hw=HW)
+    for candidates in ((1,), (8, 4, 2, 1)):  # success at once, and after three partial OOMs
+        torch.manual_seed(123)
+        want = torch.rand(5)
+        torch.manual_seed(123)
+        assert update.choose_micro_pairs(model, _opt, batch, candidates, "cpu") == 1
+        assert torch.equal(torch.rand(5), want)
+        assert {n: m.training for n, m in model.named_modules()} == modes
+
+
+def test_sizing_probe_restores_state_when_a_candidate_raises(monkeypatch):
+    import torch
+
+    from promptshield.spike import update
+
+    model = _tiny()
+    model.eval()
+
+    def boom(model, opt, batch, micro, device, amp_dtype=None):
+        model.train()
+        torch.rand(10)
+        raise FloatingPointError("non-finite (fake)")
+
+    monkeypatch.setattr(update, "accumulated_update", boom)
+    torch.manual_seed(7)
+    want = torch.rand(3)
+    torch.manual_seed(7)
+    with pytest.raises(FloatingPointError):
+        update.choose_micro_pairs(model, _opt, update.synthetic_update_batch(pairs=8, seed=0, device="cpu", hw=HW),
+                                  (8,), "cpu")
+    assert torch.equal(torch.rand(3), want) and not any(m.training for m in model.modules())
+
+
 def test_nonfinite_gradient_with_finite_loss_stops_before_the_step():
     """Codex P2: a finite loss can still give a non-finite gradient; no AdamW step is taken."""
     import torch

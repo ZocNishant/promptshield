@@ -426,7 +426,19 @@ Format:
     - Finite loss and gradient-norm check before every step; disposable sizing probe.
     - Part provenance and the merger's session checks; the Step 5 decision always on 15 runs.
     - Drop-path scope note; kernel check with 48-window batches, dtype checks and `worst_ratio`.
+  - **Codex final re-check (head 3c6b5a8; DECISIONS "Codex final re-check … spike tooling frozen"):**
+    - CI on 3c6b5a8 failed in tests only: hand-written sessions with `boot_id: None` were refused on Linux, which has a real boot id. One torch test wasn't marked `ml`. Fixed with `tests/spike/conftest.py` and the marker.
+    - P1: the recorded `session data` step verifies and unpacks into `data/sessions/<id>/`. `run` and export require it.
+    - P2 fixes:
+      - separate ELF and PTX `cuobjdump` listings with suffixes kept, exact native target and no PTX;
+      - a device allow-list;
+      - a staged Drive export promoted last, and a VM check before each recorded step;
+      - the probe restores the RNG state and module modes;
+      - qualified DECISIONS claims, and 384 windows per stage.
+    - P3: the install verdict needs the distinct 64 cases and the checker's device.
+    - Frozen (spike-only): prior-report provenance and same-VM uptime, in issue #34. Both spike notebooks raise in their first cell.
+    - The review is closed after the re-check. Code reused by 4e is re-reviewed in 4e.
 - **Next:**
-  1. Codex re-check of the fixes; the human runs `uv run pytest`, reads the diff and merges.
+  1. The human runs `uv run pytest`, reads the diff and merges.
   2. 4e: record the drop-path rate per run and state the in-expectation equivalence beside any MambaVision run under 8 pairs per micro-batch.
 - **Blockers:** none for 4a. Open for Step 5's plan: a MambaVision run on an L4 trains for 2.05 h, just over the 2 h no-resume line, which applies to Step 4 runs only.

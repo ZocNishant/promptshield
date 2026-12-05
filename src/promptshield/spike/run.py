@@ -1,6 +1,6 @@
 """Measure one spike configuration and write ``part-<config>.json`` (spec 4a).
 
-    python -m promptshield.spike.run --config resnet50 --dataset data/generated/v1 \\
+    python -m promptshield.spike.run --config resnet50 --dataset data/sessions/<id>/v1 \\
         --session results/step-4/sessions/<id> --device cuda
 
 Plain words, in order: build the model from the pinned weights; find the largest micro-batch whose
@@ -21,7 +21,8 @@ this process (stage ``kernel_check``).
 A configuration that fails (an import, a wrong map shape, OOM at 1 pair, a non-finite loss or
 gradient norm, a kernel check) is a *result*: the part is written with ``status: "failed"``, the
 stage, the exact error and the last 20 traceback lines, and the exit code is 0. Exit 2 (nothing
-written): an unknown config, a missing dataset, a part that already exists, a session from another
+written): an unknown config, no successful ``data`` step in the session or a ``--dataset`` outside
+its verified folder (``session.require_data``, Codex re-check P1), a missing dataset, a part that already exists, a session from another
 VM or device, an unsupported GPU. Run each configuration in its own process.
 """
 
@@ -233,6 +234,7 @@ def main(argv: list[str] | None = None) -> int:
         sess = sessions.load(args.session)
         if target.exists() or target.is_symlink():
             raise SpikeInputError(f"{target} already exists; nothing is overwritten")
+        sessions.require_data(args.session, args.dataset)
         train_pairs(args.dataset)
         dev = gpus.describe(args.device)
         sessions.verify_here(sess, dev)

@@ -948,11 +948,11 @@ Format:
   - **Updates.**
     - All five parts used 8 pairs per micro-batch with no accumulation, so the drop-path scope (P3) doesn't apply to them.
     - All 70 recorded losses (20 GPU-timed and 50 end-to-end updates) are finite in every part.
-    - A non-finite gradient followed by an AdamW step would have made the weights non-finite, and every later loss with them. So every step except a part's very last one is shown sound, and the last is after its timing.
-    - The sizing probe and the decay group change weight values, not compute time or memory. A_log and D are a few thousand elements.
+    - *(Qualified after the re-check.)* The stored losses are pre-step values, and no gradient norms were recorded, so they cannot establish that every update had a finite gradient norm. They show only that each recorded forward pass was finite.
+    - *(Qualified after the re-check.)* The historical timings and memory are those of the code that produced them. Under the new code they are not claimed to be identical: the final optimizer step is inside each measured update, the new finite checks add work and host/device synchronisation, and the decay-group change can change optimizer work.
   - **Step 5:** `budget.json` decided on 15 runs (`step5_runs` 15), giving 90.55 of 142.25 units. The 12-run figure (70.9) decided nothing.
   - **Not covered by committed evidence:**
-    - The committed L4 kernel check used 2-window batches only. The 48-window batch and dtype checks run from the next session on; the full model's updates ran on real 48-window batches but prove only finiteness.
+    - The committed L4 kernel check used 2-window batches only. The 48-window batch and dtype checks run from the next session on; the full model's updates ran on real 384-window batches per scan stage (8 pairs per micro-batch × 48 windows per pair) but prove only finiteness of the losses.
     - The sm_120 wheel's compiled targets are not in the repo, because its session's log wasn't copied. It is used by no committed measurement, and the next G4 install checks its targets before use.
 - **Fixes:**
   - **P1, notebooks:** both notebooks were rewritten around a new module, `promptshield.spike.session`.
@@ -982,8 +982,33 @@ Format:
     - The backbone info records `drop_path_rate`.
     - **For 4e:** record it per run, and state it beside any MambaVision run with fewer than 8 pairs per micro-batch.
   - **P3, kernel check:**
-    - It adds a representative 48-window batch per stage (2 images × 24 windows), giving 64 comparisons.
+    - It adds a 48-window batch per stage (2 images × 24 windows: one native pair), giving 64 comparisons. *(Corrected after the re-check:)* the measured 8-pair micro-batch puts 384 windows into each scan stage, so the 48-window case represents one pair, not the full-model batch.
     - It requires each output and gradient to have its input's dtype, in both kernel and reference, before any cast.
     - Each line logs `worst_ratio` = max |a − b| / (atol + rtol·|b|); a comparison passes when that is ≤ 1.
 - **Spec amended:** Training recipe (finite check, no-decay implemented), gradient accumulation (stochastic layers, sizing probe), Compute (device resolution), the 15-run decision, mamba-ssm on Colab, and test 22.
 - **For the next Colab session:** the notebooks now write to `results/step-4/sessions/<id>/` and export to `MyDrive/promptshield/results/step-4-sessions/<id>/`. The committed `results/step-4/spike/` and `spike-rerun/` stay as they are.
+
+## 2026-12-05 — PR #33: Codex final re-check (head 3c6b5a8) handled; spike tooling frozen (human)
+- **PR #33 review closed after the re-check; spike tooling frozen; reused code is re-reviewed in 4e.**
+- **CI on 3c6b5a8 (both jobs) failed for two test-only reasons.**
+  - Hand-written test sessions record `"boot_id": None`, as on the Mac. On Linux, `/proc/sys/kernel/random/boot_id` exists, so every same-VM check refused them.
+  - One test imported torch, which CI doesn't install (the `ml` group).
+  - Fixes: `tests/spike/conftest.py` pins the boot id to None for the spike tests, and that test is marked `ml`. No production code was involved.
+- **Fixed (code reused by 4e):**
+  - **P1, dataset setup:**
+    - `session data` is a recorded step. It verifies the archive's SHA-256 and unpacks it into a new `data/sessions/<session id>/`, refused if that exists.
+    - `run` refuses (exit 2) unless that step exited 0 and `--dataset` is inside its folder. A stale `data/generated/v1` is never measured.
+    - Export always requires `data:0`. Tests cover the refusal with a stale tree present.
+  - **P2, cuobjdump:**
+    - ELF and PTX are listed in separate calls, with suffixes kept (`sm_90a`, `sm_120f`). An unreadable line is a failure, and absent PTX is an empty listing.
+    - The ELF targets must be exactly the session's arch. Any PTX is an extra, since each build compiles `code=sm_XX` only.
+  - **P2, device:** `gpu.describe` allows only `cuda`, `cuda:N` (checked), and `cpu` or `mps` (tests). Anything else is `UnsupportedGPU`, raised before torch is touched.
+  - **P2, Drive export:**
+    - The copy goes to a hidden `.<id>.partial-*` folder beside the destination. It is SHA-256-checked file by file and promoted by one rename, last.
+    - Every recorded step checks the VM before launching, so a foreign session runs nothing and gets no ledger line.
+  - **P2, sizing probe:** after every candidate (success, partial OOM or error), the probe restores the CPU RNG state, the device's CUDA RNG state and every module's train/eval mode, as well as the weights.
+  - **P2, DECISIONS:** the 2026-12-05 review entry's gradient and timing claims are qualified as Codex wrote. The window count is corrected: 384 windows per scan stage for an 8-pair micro-batch.
+  - **P3, install verdict:** it requires the checker's `KERNEL_CHECK_DEVICE` line to name the session's device exactly once. The detail lines must be exactly the distinct 64 (case, dtype, tensor) set, each once.
+- **Frozen, not fixed (spike-only):** prior-report provenance comparison and same-VM uptime accounting, in [issue #34](https://github.com/ZocNishant/promptshield/issues/34).
+  - Both spike notebooks are historical: their first cell raises and points to the issue.
+  - Their later cells are kept as run. They predate the `data` step, so they would be refused by `run` anyway.

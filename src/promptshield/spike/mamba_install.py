@@ -22,7 +22,8 @@ config's ``wheels[<arch>]`` entry:
   the ones it was built for.
 
 In both modes, **before installing**, the wheel's compiled CUDA targets are read with ``cuobjdump``
-from its ``selective_scan_cuda`` extension and must be exactly this arch (Codex P2: a digest alone
+from its ``selective_scan_cuda`` extension (ELF and PTX in separate calls, suffixes kept) and must be
+exactly this arch's cubins, with no PTX (Codex P2: a digest alone
 doesn't prove the target, and cubins of a nearby capability can run). The wheel is installed with
 ``--reinstall-package mamba-ssm`` (an already-installed same-version extension is replaced) and with
 every other package in the venv pinned to its installed version (constraints from ``uv pip freeze``),
@@ -31,7 +32,7 @@ the one in the wheel. causal-conv1d is not installed (MambaVision doesn't use it
 
 Then the kernel check (``promptshield.spike.mamba_check``) runs in a fresh process on the session's
 device, and must be complete (all 64 comparisons) and pass. **Only in build mode, and only if the
-check passes,** the wheel is copied to ``<drive>/<drive_wheel_dir>/<arch>/`` (refused if a file of
+check passes** (on this device, every distinct comparison case once), the wheel is copied to ``<drive>/<drive_wheel_dir>/<arch>/`` (refused if a file of
 that name is there), re-hashed there, and its config entry printed and written beside it.
 
 Outputs, in the session folder: ``mamba_install.log`` (everything) and ``mamba_install.json``, the
@@ -105,30 +106,57 @@ def installed_extension() -> tuple[Path, str]:
     return found[0], sha256(found[0])
 
 
-def compiled_archs(cuobjdump_output: str) -> set[str]:
-    """``sm_XX`` targets named in ``cuobjdump --list-elf --list-ptx`` output."""
-    return {f"sm_{m}" for m in re.findall(r"\bsm_(\d+)", cuobjdump_output)}
+_LISTING = {"elf": (re.compile(r"ELF file\s+\d+:\s+(\S+)"), ".cubin"),
+            "ptx": (re.compile(r"PTX file\s+\d+:\s+(\S+)"), ".ptx")}
+_TARGET = re.compile(r"\.(sm_\d+[a-z]?)\.(?:cubin|ptx)")
 
 
-def _cuobjdump(path: Path) -> str:
+def listed_targets(output: str, kind: str) -> set[str]:
+    """The targets named in one ``cuobjdump --list-elf`` (``kind`` "elf") or ``--list-ptx`` ("ptx")
+    output, suffix kept (``sm_90a``, ``sm_120f``: an arch-specific or family target is not the plain
+    one). StepFailure on any non-blank line that isn't a listing of that kind with a target name."""
+    pattern, ext = _LISTING[kind]
+    found = set()
+    for line in output.splitlines():
+        if not line.strip():
+            continue
+        m = pattern.fullmatch(line.strip())
+        t = _TARGET.search(m.group(1)) if m else None
+        if t is None or not m.group(1).endswith(ext) or t.end() != len(m.group(1)):
+            raise StepFailure(f"cuobjdump --list-{kind}: can't read {line.strip()!r}")
+        found.add(t.group(1))
+    return found
+
+
+def _cuobjdump(path: Path, kind: str) -> str:
+    """One listing per call (NVIDIA: each list mode ignores the others). An extension with no PTX is an
+    empty PTX listing; any other failure is StepFailure."""
     tool = Path(os.environ.get("CUDA_HOME", "/usr/local/cuda")) / "bin/cuobjdump"
-    proc = subprocess.run([str(tool), "--list-elf", "--list-ptx", str(path)], capture_output=True, text=True,
-                          check=False)
+    proc = subprocess.run([str(tool), f"--list-{kind}", str(path)], capture_output=True, text=True, check=False)
     if proc.returncode != 0:
-        raise StepFailure(f"cuobjdump failed on {path.name}: {proc.stderr.strip()[-300:]}")
+        said = (proc.stderr + proc.stdout).strip()
+        if kind == "ptx" and "does not contain" in said:
+            return ""
+        raise StepFailure(f"cuobjdump --list-{kind} failed on {path.name}: {said[-300:]}")
     return proc.stdout
 
 
 def wheel_targets(wheel: Path, arch: str) -> list[str]:
-    """The CUDA targets compiled into the wheel's extension; StepFailure unless exactly ``arch``."""
+    """The CUDA targets compiled into the wheel's extension (Codex re-check P2): ELF and PTX are listed
+    in separate cuobjdump calls; the ELF targets must be exactly ``arch`` (no extra, no suffixed
+    variant) and there must be no PTX (each build compiles ``code=sm_XX`` only, so PTX of any target is
+    an extra). StepFailure otherwise. Returns ``[arch]``."""
     name, data = extension_in_wheel(wheel)
     with tempfile.TemporaryDirectory() as tmp:
         so = Path(tmp) / Path(name).name
         so.write_bytes(data)
-        found = compiled_archs(_cuobjdump(so))
-    if found != {arch}:
-        raise StepFailure(f"{wheel.name} is compiled for {sorted(found) or 'no CUDA target'}, this GPU is {arch}")
-    return sorted(found)
+        elf = listed_targets(_cuobjdump(so, "elf"), "elf")
+        ptx = listed_targets(_cuobjdump(so, "ptx"), "ptx")
+    if elf != {arch}:
+        raise StepFailure(f"{wheel.name} is compiled for {sorted(elf) or 'no CUDA target'}, this GPU is {arch}")
+    if ptx:
+        raise StepFailure(f"{wheel.name} also carries PTX for {sorted(ptx)}; a wheel must hold only {arch} cubins")
+    return sorted(elf)
 
 
 def _python() -> str:
@@ -323,23 +351,47 @@ def install(cfg: dict, log: _Log, drive: Path, work: Path, arch: str) -> tuple[P
     return wheel, mode
 
 
-def check_lines(output: str) -> dict:
-    """The kernel check's result from its output: ok only if complete (every comparison) and passing."""
+_DETAIL = re.compile(r"KERNEL_CHECK_DETAIL (\S+) (\S+) (\S+): .* (ok|FAIL)")
+
+
+def expected_cases() -> set[tuple[str, str, str]]:
+    """Every (case, dtype, tensor) the kernel check compares, once each."""
+    from promptshield.spike.mamba_check import CASES, TENSORS
+
+    return {(case[0], dtype, t) for case in CASES for dtype in ("float32", "bfloat16") for t in TENSORS}
+
+
+def check_lines(output: str, dev: dict) -> dict:
+    """The kernel check's result from its output (Codex re-check P3): ok only if it names the device
+    ``dev`` (``KERNEL_CHECK_DEVICE <device> <gpu> <arch>``, exactly once), its detail lines are exactly
+    the distinct expected (case, dtype, tensor) set, each once and passing, and it ends ``KERNEL_CHECK ok``."""
     from promptshield.spike.mamba_check import N_COMPARISONS
 
     lines = output.splitlines()
     details = [line for line in lines if line.startswith("KERNEL_CHECK_DETAIL ")]
     results = [line.removeprefix("KERNEL_CHECK ") for line in lines if line.startswith("KERNEL_CHECK ")]
+    devices = [line for line in lines if line.startswith("KERNEL_CHECK_DEVICE ")]
     failing = [line.removeprefix("KERNEL_CHECK_DETAIL ") for line in details if not line.endswith(" ok")]
-    ok = (results[-1:] == ["ok"] and len(details) == N_COMPARISONS and not failing)
-    if ok:
-        verdict = "ok"
-    elif results and results[-1] != "ok":
+    parsed = [_DETAIL.fullmatch(line) for line in details]
+    keys = [m.groups()[:3] for m in parsed if m]
+    want_device = f"KERNEL_CHECK_DEVICE {dev.get('device')} {dev.get('gpu')} {dev.get('arch', '-')}"
+    if results and results[-1] != "ok":
         verdict = results[-1]
-    elif len(details) != N_COMPARISONS:
-        verdict = f"failed: incomplete, {len(details)} of {N_COMPARISONS} comparisons"
+    elif devices != [want_device]:
+        verdict = f"failed: the check reported device {devices}, expected [{want_device!r}]"
+    elif None in parsed:
+        verdict = "failed: unreadable comparison lines"
+    elif len(keys) != len(set(keys)):
+        verdict = "failed: repeated comparison cases"
+    elif set(keys) != expected_cases():
+        verdict = (f"failed: incomplete, {len(set(keys) & expected_cases())} of {N_COMPARISONS} comparison cases"
+                   + (f", {len(set(keys) - expected_cases())} unknown" if set(keys) - expected_cases() else ""))
+    elif failing:
+        verdict = f"failed: {len(failing)} comparisons failed"
+    elif results[-1:] != ["ok"]:
+        verdict = "failed: no result"
     else:
-        verdict = f"failed: {len(failing)} comparisons failed" if failing else "failed: no result"
+        verdict = "ok"
     return {"kernel_check": verdict,
             "comparisons": len(details), "expected_comparisons": N_COMPARISONS, "failing": failing,
             "lines": details}
@@ -394,7 +446,7 @@ def main(argv: list[str] | None = None) -> int:
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
         for line in check.stdout.splitlines():
             log.line(line)
-        result = check_lines(check.stdout)
+        result = check_lines(check.stdout, dev)
         if check.returncode != 0 and result["kernel_check"] == "ok":
             result["kernel_check"] = f"failed: the check exited {check.returncode}"
         record.update(result)

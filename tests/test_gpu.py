@@ -82,3 +82,17 @@ def test_plain_cuda_resolves_the_current_device(monkeypatch):
     with pytest.raises(gpu.UnsupportedGPU, match="Tesla T4"):
         gpu.resolve("cuda")
     assert gpu.describe("cpu") == {"device": "cpu", "gpu": "cpu"}
+
+
+@pytest.mark.parametrize("device", ["xpu:0", "xpu", "tpu", "meta", "cpu:0", "CUDA", " cuda", "cuda:x", "cuda:-1",
+                                    "cuda:01", "cuda:0:1", "cuda:", "", None])
+def test_only_the_allowed_devices_are_described(device):
+    """Codex re-check P2: unknown accelerators and malformed CUDA strings get the controlled refusal
+    (no torch needed: they are refused before torch is imported)."""
+    with pytest.raises(gpu.UnsupportedGPU):
+        gpu.describe(device)
+
+
+def test_cpu_and_mps_are_the_test_devices():
+    assert gpu.describe("cpu") == {"device": "cpu", "gpu": "cpu"}
+    assert gpu.describe("mps") == {"device": "mps", "gpu": "mps"}

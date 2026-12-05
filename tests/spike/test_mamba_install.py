@@ -177,8 +177,8 @@ def test_main_refuses_an_unsupported_gpu_or_another_vm(tmp_path, monkeypatch, ca
 
 
 class _Proc:
-    def __init__(self, returncode, stdout):
-        self.returncode, self.stdout = returncode, stdout
+    def __init__(self, returncode, stdout, stderr=""):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
 
 
 def _fake_install(tmp_path, seen=None):
@@ -195,11 +195,33 @@ def _fake_install(tmp_path, seen=None):
     return install
 
 
-def _check_output(n_ok=64, failing=0):
-    line = "KERNEL_CHECK_DETAIL stage3 float32 dA: max_abs_diff 0.1 worst_ratio 0.5 (rtol 0.001, atol 0.005) dtype f32"
-    lines = [f"{line} ok"] * n_ok + [f"{line.replace('0.5', '9')} FAIL"] * failing
+def _check_output(n_ok=64, failing=0, device="KERNEL_CHECK_DEVICE cuda:0 NVIDIA A100-SXM4-40GB sm_80"):
+    """The checker's output: one distinct detail line per expected case, the first ``failing`` of them
+    FAIL, cut to ``n_ok + failing`` lines."""
+    cases = sorted(mamba_install.expected_cases())[:n_ok + failing]
+    lines = [f"KERNEL_CHECK_DETAIL {c} {d} {t}: max_abs_diff 0.1 worst_ratio {'9' if i < failing else '0.5'} "
+             f"(rtol 0.001, atol 0.005) dtype float32 {'FAIL' if i < failing else 'ok'}"
+             for i, (c, d, t) in enumerate(cases)]
     end = "KERNEL_CHECK ok" if not failing else f"KERNEL_CHECK failed: {failing} of {n_ok + failing}"
-    return "KERNEL_CHECK_DEVICE cuda:0 NVIDIA A100-SXM4-40GB sm_80\n" + "\n".join(lines) + f"\n{end}\n"
+    return f"{device}\n" + "\n".join(lines) + f"\n{end}\n"
+
+
+def test_check_lines_requires_the_distinct_cases_and_the_device():
+    """Codex re-check P3: 64 copies of one passing line, a missing or repeated case, or another device
+    is not a pass."""
+    assert mamba_install.check_lines(_check_output(), A100)["kernel_check"] == "ok"
+    one = _check_output(1).splitlines()
+    copies = "\n".join([one[0], *[one[1]] * 64, "KERNEL_CHECK ok"])
+    assert mamba_install.check_lines(copies, A100)["kernel_check"] == "failed: repeated comparison cases"
+    lines = _check_output().splitlines()
+    swapped = "\n".join([*lines[:-2], lines[1], lines[-1]])  # one case repeated, the last missing
+    assert mamba_install.check_lines(swapped, A100)["kernel_check"] == "failed: repeated comparison cases"
+    unknown = _check_output().replace("stage3 float32 dA:", "stage9 float32 dA:")
+    assert mamba_install.check_lines(unknown, A100)["kernel_check"].startswith("failed: incomplete, 63 of 64")
+    other = _check_output(device="KERNEL_CHECK_DEVICE cuda:1 NVIDIA A100-SXM4-40GB sm_80")
+    assert "reported device" in mamba_install.check_lines(other, A100)["kernel_check"]
+    twice = _check_output().replace("sm_80\n", "sm_80\nKERNEL_CHECK_DEVICE cuda:0 NVIDIA A100-SXM4-40GB sm_80\n", 1)
+    assert "reported device" in mamba_install.check_lines(twice, A100)["kernel_check"]
 
 
 def test_failed_kernel_check_saves_no_wheel(tmp_path, monkeypatch):
@@ -267,12 +289,75 @@ def _wheel(tmp_path: Path, so: bytes = b"\x7fELF fake") -> Path:
     return wheel
 
 
-def test_compiled_archs_parse():
-    out = ("ELF file    1: selective_scan_cuda.1.sm_89.cubin\nELF file    2: selective_scan_cuda.2.sm_89.cubin\n")
-    assert mamba_install.compiled_archs(out) == {"sm_89"}
-    assert mamba_install.compiled_archs("") == set()
+def test_listed_targets_keep_suffixes_and_refuse_unread_lines():
+    elf = "ELF file    1: selective_scan_cuda.1.sm_89.cubin\nELF file    2: selective_scan_cuda.2.sm_89.cubin\n"
+    assert mamba_install.listed_targets(elf, "elf") == {"sm_89"}
+    assert mamba_install.listed_targets("", "elf") == set() == mamba_install.listed_targets("\n", "ptx")
+    assert mamba_install.listed_targets("ELF file 1: x.1.sm_90a.cubin", "elf") == {"sm_90a"}
+    assert mamba_install.listed_targets("ELF file 1: x.1.sm_120f.cubin", "elf") == {"sm_120f"}
+    assert mamba_install.listed_targets("PTX file 1: x.1.sm_89.ptx", "ptx") == {"sm_89"}
+    for bad, kind in (("PTX file 1: x.1.sm_89.ptx", "elf"), ("ELF file 1: x.1.sm_89.cubin", "ptx"),
+                      ("ELF file 1: x.cubin", "elf"), ("garbage", "elf"), ("ELF file 1: x.1.sm_89.cubin.bak", "elf")):
+        with pytest.raises(mamba_install.StepFailure, match="can't read"):
+            mamba_install.listed_targets(bad, kind)
 
 
+def _listing(elf: str, ptx: str = ""):
+    calls = []
+
+    def fake(so, kind):
+        calls.append(kind)
+        return elf if kind == "elf" else ptx
+
+    return fake, calls
+
+
+@pytest.mark.parametrize(("elf", "ptx", "match"), [
+    ("ELF file 1: s.1.sm_80.cubin\n", "", r"compiled for \['sm_80'\], this GPU is sm_89"),
+    ("ELF file 1: s.1.sm_89.cubin\nELF file 2: s.2.sm_80.cubin\n", "", r"compiled for \['sm_80', 'sm_89'\]"),
+    ("ELF file 1: s.1.sm_89a.cubin\n", "", r"compiled for \['sm_89a'\]"),
+    ("", "", "no CUDA target"),
+    ("ELF file 1: s.1.sm_89.cubin\n", "PTX file 1: s.1.sm_80.ptx\n", r"also carries PTX for \['sm_80'\]"),
+    ("ELF file 1: s.1.sm_89.cubin\n", "PTX file 1: s.1.sm_89.ptx\n", r"also carries PTX for \['sm_89'\]"),
+])
+def test_wrong_or_extra_targets_are_refused(tmp_path, monkeypatch, elf, ptx, match):
+    """Codex P2 and re-check P2: ELF and PTX in separate calls; exactly the native target, no extras."""
+    fake, _ = _listing(elf, ptx)
+    monkeypatch.setattr(mamba_install, "_cuobjdump", fake)
+    with pytest.raises(mamba_install.StepFailure, match=match):
+        mamba_install.wheel_targets(_wheel(tmp_path), "sm_89")
+
+
+def test_exact_target_passes_with_separate_listings(tmp_path, monkeypatch):
+    fake, calls = _listing("ELF file 1: s.1.sm_120.cubin\nELF file 2: s.2.sm_120.cubin\n")
+    monkeypatch.setattr(mamba_install, "_cuobjdump", fake)
+    assert mamba_install.wheel_targets(_wheel(tmp_path), "sm_120") == ["sm_120"]
+    assert calls == ["elf", "ptx"]
+    fake, _ = _listing("ELF file 1: s.1.sm_120f.cubin\n")
+    monkeypatch.setattr(mamba_install, "_cuobjdump", fake)
+    with pytest.raises(mamba_install.StepFailure, match=r"compiled for \['sm_120f'\]"):
+        mamba_install.wheel_targets(_wheel(tmp_path), "sm_120")
+
+
+def test_cuobjdump_is_called_once_per_listing(tmp_path, monkeypatch):
+    seen = []
+
+    def run(cmd, **k):
+        seen.append(cmd[1:-1])
+        if cmd[1] == "--list-ptx":
+            return _Proc(255, "", "cuobjdump info    : File 'x.so' does not contain device code")
+        return _Proc(0, "ELF file 1: s.1.sm_89.cubin\n")
+
+    monkeypatch.setattr(mamba_install.subprocess, "run", run)
+    assert mamba_install._cuobjdump(Path("x.so"), "elf") == "ELF file 1: s.1.sm_89.cubin\n"
+    assert mamba_install._cuobjdump(Path("x.so"), "ptx") == ""  # no PTX is an empty listing
+    assert seen == [["--list-elf"], ["--list-ptx"]]
+    monkeypatch.setattr(mamba_install.subprocess, "run", lambda cmd, **k: _Proc(1, "", "boom"))
+    with pytest.raises(mamba_install.StepFailure, match="--list-elf failed"):
+        mamba_install._cuobjdump(Path("x.so"), "elf")
+
+
+@pytest.mark.ml
 def test_wrong_target_wheel_with_matching_digest_is_refused(tmp_path, monkeypatch):
     """Codex P2: an sm_80 wheel pinned under sm_89 passes the digest check but not the target check."""
     wheel = _wheel(tmp_path)
@@ -286,11 +371,9 @@ def test_wrong_target_wheel_with_matching_digest_is_refused(tmp_path, monkeypatc
                                                 "torch": torch.__version__, "cuda": str(torch.version.cuda),
                                                 "python": mamba_install._python(), "gpu": "NVIDIA L4"}}
     path = mamba_install._from_drive(cfg, drive, "sm_89")  # the digest and versions pass
-    monkeypatch.setattr(mamba_install, "_cuobjdump", lambda so: "ELF file 1: selective_scan_cuda.1.sm_80.cubin\n")
+    monkeypatch.setattr(mamba_install, "_cuobjdump", _listing("ELF file 1: selective_scan_cuda.1.sm_80.cubin\n")[0])
     with pytest.raises(mamba_install.StepFailure, match=r"compiled for \['sm_80'\], this GPU is sm_89"):
         mamba_install.wheel_targets(path, "sm_89")
-    monkeypatch.setattr(mamba_install, "_cuobjdump", lambda so: "ELF file 1: selective_scan_cuda.1.sm_89.cubin\n")
-    assert mamba_install.wheel_targets(path, "sm_89") == ["sm_89"]
 
 
 def test_extension_in_wheel_and_refusals(tmp_path):

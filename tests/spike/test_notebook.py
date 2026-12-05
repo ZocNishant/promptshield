@@ -92,3 +92,15 @@ def test_notebook_has_no_outputs():
     for c in _cells() + _cells(RERUN):
         if c["cell_type"] == "code":
             assert c["outputs"] == [] and c["execution_count"] is None
+
+
+def test_both_notebooks_are_historical():
+    """PR #33 review closed after the re-check: the spike notebooks are frozen; their first cell raises and
+    names the follow-up issue with the two known gaps."""
+    for nb in (NB, RERUN):
+        first = _cells(nb)[0]
+        assert first["cell_type"] == "code" and "raise RuntimeError(" in _src(first)
+        assert "https://github.com/ZocNishant/promptshield/issues/34" in _src(first)
+        code = _src(first)
+        assert code.lstrip().splitlines()[1].startswith("raise RuntimeError(")  # first statement after a comment
+        assert "historical" in code and "prior-report" in code and "same-VM uptime" in code

@@ -24,8 +24,9 @@ Cases: MambaVision-T's two scan shapes at 1280×800 (stage 3: 320 channels, 196 
 stage 4: 640 channels, 49 tokens), state size 8, with D, delta_bias and softplus as MambaVision calls
 it, in fp32 and bf16 (MambaVision runs under bf16 autocast). Each shape is run twice: a **small
 kernel test** of 2 windows, and a **representative window batch** of 48 windows, what one native
-image pair gives per stage (2 images × 24 windows; Codex P3). Inputs are drawn as in upstream's test,
-seed 0. That is 4 cases × 2 dtypes × 8 tensors = 64 comparisons.
+image pair gives per stage (2 images × 24 windows; Codex P3). The measured 8-pair micro-batch puts
+384 windows into each scan stage; the full model's update covers that shape, not this check. Inputs
+are drawn as in upstream's test, seed 0. That is 4 cases × 2 dtypes × 8 tensors = 64 comparisons.
 
 Before comparing, each output and gradient must have the dtype it should (the output that of ``u``,
 each gradient that of its input), in both the kernel and the reference; a wrong dtype fails.

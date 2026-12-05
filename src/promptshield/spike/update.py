@@ -115,12 +115,31 @@ def _free(device: str) -> None:
         torch.cuda.empty_cache()
 
 
+def _rng_state(device: str) -> tuple:
+    """The CPU RNG state and, on CUDA, the RNG state of ``device`` (the one the run draws from)."""
+    cuda = torch.device(device).type == "cuda"
+    return torch.get_rng_state(), torch.cuda.get_rng_state(device) if cuda else None
+
+
+def _set_rng_state(state: tuple, device: str) -> None:
+    cpu, cuda = state
+    torch.set_rng_state(cpu)
+    if cuda is not None:
+        torch.cuda.set_rng_state(cuda, device)
+
+
 def choose_micro_pairs(model: nn.Module, make_opt: Callable[[nn.Module], torch.optim.Optimizer], batch: Batch,
                        candidates: Sequence[int], device: str, amp_dtype: torch.dtype | None = torch.bfloat16) -> int:
     """The largest candidate whose complete update (optimizer state included) fits. Each candidate
-    runs on a fresh optimizer from ``make_opt``, discarded after; the model's weights are restored
-    from a CPU snapshot after every candidate, so the probe leaves no trace in the run's state."""
+    runs on a fresh optimizer from ``make_opt``, discarded after. After every candidate, whether it fit,
+    ran out of memory part-way or raised, the probe restores (Codex P2 and re-check P2): the model's
+    weights and buffers from a CPU snapshot, the CPU RNG state and ``device``'s CUDA RNG state (stochastic
+    depth and dropout draw from them), and every module's train/eval mode (``accumulated_update``
+    switches to train). So the probe leaves no trace in the run's state, and the first scheduled update
+    for a seed is the same whichever candidates were tried."""
     snapshot = {k: v.detach().to("cpu", copy=True) for k, v in model.state_dict().items()}
+    rng = _rng_state(device)
+    modes = {name: m.training for name, m in model.named_modules()}
     try:
         for micro in candidates:
             opt = make_opt(model)
@@ -134,6 +153,9 @@ def choose_micro_pairs(model: nn.Module, make_opt: Callable[[nn.Module], torch.o
                 model.zero_grad(set_to_none=True)
                 del opt
                 model.load_state_dict(snapshot)
+                _set_rng_state(rng, device)
+                for name, m in model.named_modules():
+                    m.training = modes[name]
                 _free(device)
     finally:
         del snapshot

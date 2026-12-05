@@ -17,11 +17,14 @@ supported. The command prints the supported GPU's record as JSON (exit 0) or the
 """
 
 import json
+import re
 import sys
 
 SUPPORTED = {(12, 0): "G4", (8, 0): "A100", (9, 0): "H100", (8, 9): "L4"}
 ARCHS = tuple(f"sm_{major}{minor}" for major, minor in SUPPORTED)
 _USE = "use a Colab G4 (RTX PRO 6000), A100, H100 or L4"
+CUDA_FORM = re.compile(r"cuda(?::(0|[1-9][0-9]*))?")  # "cuda" or "cuda:N", nothing else
+TEST_DEVICES = ("cpu", "mps")  # the non-CUDA devices allowed, for tests on the Mac
 
 
 class UnsupportedGPU(RuntimeError):
@@ -45,14 +48,13 @@ def resolve(device: str = "cuda") -> dict:
     torch's current device, so every later default-device call (allocation, synchronize, memory
     counters, names) refers to it. Returns its record with ``index`` and ``device`` ("cuda:N").
     UnsupportedGPU if it isn't CUDA, doesn't exist or isn't a supported GPU."""
+    if not isinstance(device, str) or not (m := CUDA_FORM.fullmatch(device)):
+        raise UnsupportedGPU(f"{device!r} is not a CUDA device ('cuda' or 'cuda:N'): {_USE}")
     import torch
 
-    dev = torch.device(device)
-    if dev.type != "cuda":
-        raise UnsupportedGPU(f"{device!r} is not a CUDA device: {_USE}")
     if not torch.cuda.is_available():
         raise UnsupportedGPU(f"no CUDA GPU (a TPU or CPU runtime is not CUDA): {_USE}")
-    index = dev.index if dev.index is not None else torch.cuda.current_device()
+    index = int(m.group(1)) if m.group(1) is not None else torch.cuda.current_device()
     if not 0 <= index < torch.cuda.device_count():
         raise UnsupportedGPU(f"there is no CUDA device {index} (this VM has {torch.cuda.device_count()})")
     rec = classify(torch.cuda.get_device_name(index), tuple(torch.cuda.get_device_capability(index)))
@@ -69,10 +71,15 @@ def current() -> dict:
 
 
 def describe(device: str) -> dict:
-    """The record for ``device``: ``resolve`` for CUDA, ``{"device": "cpu"}`` (or mps) otherwise."""
-    if device.startswith("cuda"):
+    """The record for ``device``, from an explicit allow-list (Codex re-check P2): ``resolve`` for the
+    CUDA forms ("cuda", "cuda:N"), ``{"device": "cpu", "gpu": "cpu"}`` for "cpu" or "mps" (tests).
+    Anything else, an unknown accelerator ("xpu:0") or a malformed CUDA string ("cuda:x", "cuda:-1",
+    " cuda"), is UnsupportedGPU, never a raw torch error."""
+    if isinstance(device, str) and device in TEST_DEVICES:
+        return {"device": device, "gpu": device}
+    if isinstance(device, str) and device.startswith("cuda"):
         return resolve(device)
-    return {"device": device, "gpu": device}
+    raise UnsupportedGPU(f"{device!r} is not an allowed device (cuda, cuda:N, or cpu/mps for tests): {_USE}")
 
 
 def main(argv: list[str] | None = None) -> int:
