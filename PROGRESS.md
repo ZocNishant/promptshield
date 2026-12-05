@@ -402,10 +402,16 @@ Format:
     - ResNet-50, DeiT-S, KAN and MLP: all ok at 8 pairs, 0.39–0.53 h per run. Step 4 fits (41.3 of 94 units); no-resume holds.
     - `mambavision_t` failed at build. mamba-ssm 2.3.2.post1 has no wheel for torch ≥ 2.14, its `setup.py` forces C++17, and the notebook installed it into Colab's system Python 3.13 instead of the project venv.
     - `reopen_input` is set by that build failure, not by the input size.
+  - **MambaVision re-run path (human chose option 2; DECISIONS 2026-12-05):**
+    - `third_party/mamba-ssm/c++20.patch` (C++20 per upstream PR #1000; sm_89 and sm_120 only) with mamba's Apache-2.0 `LICENSE`; pins in `configs/step4/mamba_build.json`.
+    - `promptshield.spike.mamba_install` installs into the venv with locked packages pinned; it builds and installs from the patched sdist, or later installs the recorded wheel from Drive. No causal-conv1d. The main notebook's install cell now uses it.
+    - `promptshield.spike.mamba_check`: forward and backward against the reference scan, at upstream's tolerances. It gates the wheel's save to Drive and the `mambavision_t` run (new stage `kernel_check`).
+    - `promptshield.spike.ref_scan_timing`: the reference-scan update time, as a data point only. The reference scan moved to `src/promptshield/models/mamba_reference.py`.
+    - `report --prior-spike-hours`; notebook `notebooks/step4a_mamba_rerun_colab.ipynb` (MambaVision only, same GPU and rate, outputs in `results/step-4/spike-rerun/`).
 - **Next:**
-  1. **The human decides how MambaVision proceeds.** Options and a recommendation were given in the session; nothing has run on Colab yet. Then fix the notebook (install into the venv) and re-run MambaVision only.
+  1. **The human runs `notebooks/step4a_mamba_rerun_colab.ipynb`** with a new bundle of this branch. Then: commit `results/step-4/spike-rerun/`; record the `WHEEL_CONFIG_ENTRY` in `configs/step4/mamba_build.json` if the wheel was saved; add a DECISIONS entry with the re-run's result.
   2. 4e: `param_groups` also skips parameters marked `_no_weight_decay` (MambaVision `A_log`, `D`; DECISIONS 2026-12-04). Not needed for the spike.
   3. Codex review; the human runs `uv run pytest`, reads the diff and merges.
 - **Blockers:**
-  - The MambaVision decision above (`reopen_input`).
+  - The MambaVision re-run above (`reopen_input` stays until it's measured).
   - Step 5's projection is n/a until MambaVision is measured.

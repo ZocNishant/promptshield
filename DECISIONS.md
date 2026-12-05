@@ -832,3 +832,38 @@ Format:
   - The C++20 fix is open and unmerged: state-spaces/mamba PRs #1000 (2026-07-24) and #1091 (2026-11-25), and issue #1088. vLLM patches the same flag at build time.
   - `main`'s `setup.py` still says `-std=c++17` and hard-codes nine `-gencode` targets (sm_75 … sm_121), so `TORCH_CUDA_ARCH_LIST` alone doesn't narrow the build.
 - **Open for the human:** how MambaVision proceeds (a pinned, patched build saved to Drive; or reopening the input or Step 5 scope). The torch version is not changed. Nothing has been re-run.
+
+## 2026-12-05 — Step 4a: MambaVision re-run with a patched mamba-ssm build (human: option 2, plus a reference-scan data point)
+- **Diagnosis corrected (recorded at the human's request):**
+  - The human's first diagnosis was that mamba-ssm failed to build against torch 2.14.1+cu130 on Python 3.13, because of C++17. The agent corrected it from the log.
+  - That build ran in **Colab's system Python** (`Using Python 3.13.16 environment at: /usr`), not the project venv. The spike itself ran in the venv: Python 3.11, torch 2.15.0, CUDA 13.2.
+  - The C++17/C++20 clash is real, but a successful build would also have been installed where the run couldn't import it. See "Step 4a: spike result" above.
+- **Decision (human):** build mamba-ssm 2.3.2.post1 once on Colab with a pinned patch, save the wheel to Drive, and install from Drive afterwards. **torch is not changed.** The reference scan is timed as a data point only, not as a plan.
+- **The patch:** `third_party/mamba-ssm/c++20.patch` (SHA-256 `2f16d9c3…`), applied with `patch -p1`; nothing is patched inline.
+  - Its header credits the C++ standard change to state-spaces/mamba **PR #1000** (`-std=c++17` → `-std=c++20`, 4 places; open and unmerged). It names the upstream sdist and its SHA-256 (`104cc47e…`, checked against PyPI), and mamba-ssm's Apache-2.0 licence, copied beside it as `third_party/mamba-ssm/LICENSE`.
+  - **Our own change in the same patch:** the nine hard-coded GPU targets become **sm_89 (L4) and sm_120 (the G4)**, to shorten the build. `TORCH_CUDA_ARCH_LIST` can't do this, because `setup.py` passes its own `-gencode` flags.
+  - Checked on the Mac: it applies cleanly to the verified sdist, and the patched `setup.py` (SHA-256 `59406860…`) compiles.
+- **Pins:** `configs/step4/mamba_build.json` holds the sdist URL and SHA-256, the patch and patched-`setup.py` SHA-256s, the GPU targets, and `"wheel": null` until the build.
+  - After a passing build, the log prints a `WHEEL_CONFIG_ENTRY` (file, SHA-256, torch, CUDA, Python), which is committed there.
+  - Later sessions then install that wheel from `MyDrive/promptshield/wheels/` with a SHA-256 check, and refuse it if torch, CUDA or Python differ.
+  - These pins live in their own file, not `configs/step4/spike.json`: changing that file would change the `spike_config` embedded in the new part, and the merge refuses parts with different spike configs. So `causal_conv1d_version` stays in `spike.json`, unused.
+- **Install (`python -m promptshield.spike.mamba_install`, run with `uv run --no-sync`):**
+  - It installs into the venv's own interpreter, with every installed package pinned through a constraints file from `uv pip freeze`; any change to a locked package is a failure.
+  - It checks that nvcc's CUDA major version equals torch's, and builds with `MAMBA_FORCE_BUILD=TRUE` without build isolation. The build's wall time is logged as `BUILD_SECONDS`.
+  - **causal-conv1d is no longer installed.** MambaVision's remote code imports only `selective_scan_fn`, and mamba-ssm imports causal-conv1d optionally.
+  - The main spike notebook's install cell now calls the same module.
+- **Kernel check, which gates both the wheel and the run (human condition 2):** `python -m promptshield.spike.mamba_check` compares the CUDA `selective_scan_fn` with the pure-torch reference scan. It checks the output and all seven gradients (u, delta, A, B, C, D, delta_bias).
+  - Cases: MambaVision-T's two scan shapes at 1280×800 (320 channels × 196 tokens; 640 × 49), state size 8, with D, delta_bias and softplus as MambaVision calls it, in fp32 and bf16. That is 32 comparisons, seed 0.
+  - **Tolerances** are those of mamba-ssm's own test (`tests/ops/test_selective_scan.py` at 2.3.2.post1), `torch.allclose` element-wise:
+    - fp32: out, dB, dC rtol 6e-4 / atol 2e-3; du ×2; ddelta rtol ×5 / atol ×10; dA rtol 1e-3 / atol 5e-3; dD and ddelta_bias 1e-3 / 1e-3.
+    - bf16: the output tolerance is 3e-2 / 5e-2.
+  - **Our choice:** the bf16 weight-gradient tolerances are widened to the bf16 output tolerance. Upstream widens them this way only when `z` is passed, and its default test runs fp32 only.
+  - On failure the wheel is **not** saved to Drive. `mambavision_t` is then recorded as failed at a new stage, `kernel_check`, with the check's result and failing comparisons in its error, and the model is never built. A missing log fails the same way.
+- **The reference scan** moved from `tests/helpers/mamba_stub.py` to `src/promptshield/models/mamba_reference.py`, as a reduced copy of mamba-ssm's `selective_scan_ref` with Apache-2.0 attribution. The check, the Mac tests and the timing all use this one copy.
+- **The re-run** (`notebooks/step4a_mamba_rerun_colab.ipynb`) runs `mambavision_t` only, and stops unless the GPU name and the rate equal the first run's.
+  - Its outputs go to a new folder, `results/step-4/spike-rerun/`, beside copies of the four committed parts; `results/step-4/spike/` is not touched.
+  - The merged report keeps the first run's N (read before any Step 4 spend), R_gpu and Colab text. This session's page text is saved as `colab-text-rerun.txt`.
+  - **Spike hours = the first run's 0.149 h + this VM's uptime** (new `report --prior-spike-hours`), so both sessions' spend is in the Step 4 plan.
+- **The reference-scan timing** (`python -m promptshield.spike.ref_scan_timing`, written to `ref-scan-timing.json`) is a data point only: no spike configuration, and the budget doesn't read it.
+  - It uses the same model, optimizer, synthetic batch, micro-batch choice and 5 + 20 update timing as the GPU update timing, with every `MambaVisionMixer` pointed at the reference scan.
+  - A call counter proves the reference scan ran. For context: on 15 runs, MambaVision's share of the Step 5 budget allows about 0.70 s per update.
