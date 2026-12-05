@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 from . import cli
+from .cli import first_difference  # noqa: F401  (re-exported; moved to cli.py)
 from .bootstrap import paired_difference
 from .breakdowns import bootstrap_seed
 from .dataset import EVAL_SPLITS, SPLIT_FILE, load_eval_dataset
@@ -43,30 +44,6 @@ def _pair_arg(text: str) -> tuple[str, str]:
     if not sep or not a or not b or ":" in b:
         raise cli.InputError(f"--pair must look like a:b, got {text!r}")
     return a, b
-
-
-def first_difference(stored, recomputed, path: str = "") -> str | None:
-    """Plain words: the dotted path of the first number (or key) where two result trees differ."""
-    if isinstance(stored, dict) and isinstance(recomputed, dict):
-        for key in sorted(set(stored) | set(recomputed)):
-            where = f"{path}.{key}" if path else str(key)
-            if key not in stored or key not in recomputed:
-                return where
-            found = first_difference(stored[key], recomputed[key], where)
-            if found:
-                return found
-        return None
-    if isinstance(stored, list) and isinstance(recomputed, list):
-        if len(stored) != len(recomputed):
-            return path
-        for i, (s, r) in enumerate(zip(stored, recomputed)):
-            found = first_difference(s, r, f"{path}[{i}]")
-            if found:
-                return found
-        return None
-    if type(stored) is not type(recomputed) or stored != recomputed:
-        return path
-    return None
 
 
 def _check_headers(root: Path, models: list[str]) -> tuple[str, str]:

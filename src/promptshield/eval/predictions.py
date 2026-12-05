@@ -259,6 +259,14 @@ def freeze_preflight(out_dir: Path, frozen: dict, dataset: EvalDataset, model_id
     if recorded != frozen:
         raise PredictionsError(f"{path}: frozen configuration {recorded!r} differs from this run's {frozen!r}; "
                                f"the model changed after val was scored")
+    rule = header["extra"].get("threshold_rule")
+    if rule is not None:
+        # Step 4 mode: the val-only publisher froze the record before Lock 2; here it is only verified.
+        from .threshold_rule import check_rule, verify_folder
+
+        check_rule(rule)
+        verify_folder(Path(out_dir), dataset, model_id)
+        return
     _freeze_threshold(Path(out_dir), dataset, model_id)
 
 
