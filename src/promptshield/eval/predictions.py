@@ -59,11 +59,13 @@ def sigmoid(x: float) -> float:
     return 0.5 * (1.0 + math.tanh(x / 2.0))
 
 
-def _step4_fields(row: dict, extra: dict, where: str) -> tuple[float | None, tuple[float, ...] | None]:
+def _step4_fields(row: dict, extra: dict, where: str,
+                  strict: bool = False) -> tuple[float | None, tuple[float, ...] | None]:
     """Plain words: check a line's ``logit`` and ``slot_logits`` against what the header declares.
 
-    A declared logit must be finite and agree with the score (|score − sigmoid(logit)| ≤ 1e-6); an
-    undeclared one is refused, so a logit can't be read from a file whose header doesn't bind it.
+    A declared logit must be finite and agree with the score (|score − sigmoid(logit)| ≤ 1e-6). An
+    undeclared one is never read: the reader ignores it, as the legacy contract ignores extra keys,
+    and the writer (``strict``) refuses it so new files always declare what they carry.
     """
     logit = slots = None
     if extra.get("logit_field") == LOGIT_FIELD:
@@ -73,7 +75,7 @@ def _step4_fields(row: dict, extra: dict, where: str) -> tuple[float | None, tup
         if abs(float(row["score"]) - sigmoid(logit)) > LOGIT_TOLERANCE:
             raise PredictionsError(f"{where}: index {row.get('index')}: score {row['score']!r} differs from "
                                    f"sigmoid(logit {logit!r}) by more than {LOGIT_TOLERANCE}")
-    elif "logit" in row:
+    elif strict and "logit" in row:
         raise PredictionsError(f"{where}: index {row.get('index')}: a logit, but the header doesn't declare "
                                f"extra.logit_field = {LOGIT_FIELD!r}")
     if extra.get("slot_logits_rule") == SLOT_LOGITS_RULE:
@@ -82,7 +84,7 @@ def _step4_fields(row: dict, extra: dict, where: str) -> tuple[float | None, tup
             raise PredictionsError(f"{where}: index {row.get('index')}: slot_logits must be {N_SLOTS} finite numbers, "
                                    f"got {value!r}")
         slots = tuple(float(v) for v in value)
-    elif "slot_logits" in row:
+    elif strict and "slot_logits" in row:
         raise PredictionsError(f"{where}: index {row.get('index')}: slot_logits, but the header doesn't declare "
                                f"extra.slot_logits_rule = {SLOT_LOGITS_RULE!r}")
     return logit, slots
@@ -327,7 +329,7 @@ def write_predictions(path: Path, header: dict, rows: list[dict], dataset: EvalD
     if not rows:
         raise PredictionsError(f"{path}: no predictions")
     for row in rows:
-        _step4_fields(row, header["extra"], str(path))
+        _step4_fields(row, header["extra"], str(path), strict=True)
     text = json.dumps(header, sort_keys=True) + "\n" + "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows)
     try:
         publish_no_clobber(path, text.encode("utf-8"))

@@ -63,7 +63,7 @@ def test_logit_read_when_declared(data, tmp_path):
     assert p.slot_logits == {}
 
 
-@pytest.mark.parametrize("case", ["missing", "nan", "string", "inconsistent", "undeclared"])
+@pytest.mark.parametrize("case", ["missing", "nan", "string", "inconsistent"])
 def test_logit_provenance_refusals(data, tmp_path, case):
     path = tmp_path / predictions_name("val")
     lines = rows(data)
@@ -75,10 +75,8 @@ def test_logit_provenance_refusals(data, tmp_path, case):
         bad["logit"] = float("nan")
     elif case == "string":
         bad["logit"] = "1.0"
-    elif case == "inconsistent":
-        bad["score"] = sigmoid(bad["logit"]) + 2e-6
     else:
-        head = header(data, logit=False)
+        bad["score"] = sigmoid(bad["logit"]) + 2e-6
     raw_write(path, head, lines)
     with pytest.raises(PredictionsError, match="logit"):
         read_predictions(path, data, "val")
@@ -95,7 +93,7 @@ def test_logit_tolerance_boundary(data, tmp_path):
     assert p.logits[None][lines[1]["index"]] == 40.0
 
 
-@pytest.mark.parametrize("case", ["short", "nan", "bool", "not_list", "undeclared"])
+@pytest.mark.parametrize("case", ["short", "nan", "bool", "not_list"])
 def test_slot_logits_refusals(data, tmp_path, case):
     path = tmp_path / predictions_name("val")
     lines = rows(data, slots=True)
@@ -107,10 +105,8 @@ def test_slot_logits_refusals(data, tmp_path, case):
         bad["slot_logits"][1] = float("nan")
     elif case == "bool":
         bad["slot_logits"][0] = True
-    elif case == "not_list":
-        bad["slot_logits"] = 1.0
     else:
-        head = header(data, slots=False)
+        bad["slot_logits"] = 1.0
     raw_write(path, head, lines)
     with pytest.raises(PredictionsError, match="slot_logits"):
         read_predictions(path, data, "val")
@@ -123,6 +119,14 @@ def test_slot_logits_read(data, tmp_path):
     p = read_predictions(path, data, "val")
     first = written[0]
     assert p.slot_logits[None][first["index"]] == tuple(first["slot_logits"])
+
+
+def test_undeclared_fields_are_never_read(data, tmp_path):
+    """The legacy contract ignores extra keys; an undeclared logit is ignored, not trusted."""
+    path = tmp_path / predictions_name("val")
+    raw_write(path, header(data, logit=False), rows(data, slots=True))
+    p = read_predictions(path, data, "val")
+    assert p.logits == {} and p.slot_logits == {}
 
 
 def test_legacy_file_unchanged(data, tmp_path):
