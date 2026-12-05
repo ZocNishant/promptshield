@@ -1,0 +1,12 @@
+{
+ "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
+ "headline": {
+  "achieved_val_clean_fpr": 0.0,
+  "mode": "value",
+  "threshold": 7.0731448260990515
+ },
+ "model_id": "keyword_rules",
+ "rule": "val_clean_fpr<=0.05",
+ "seeds": {},
+ "val_predictions_sha256": "998a21716f56c41d87234204d7ba393d547d4f70924efb257a75f1d2e1e719d7"
+}

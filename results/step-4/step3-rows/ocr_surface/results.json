@@ -1,0 +1,2226 @@
+{
+ "created_at": "2026-12-05T20:22:42.690986+00:00",
+ "dataset_fingerprint": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
+ "evaluated_at_commit": "40a9ad82e5ceb78b20c109e82df12eda45ca2260",
+ "evaluated_dirty": false,
+ "headline_point": {
+  "achieved_val_clean_fpr": 0.0,
+  "mode": "predict_none",
+  "threshold": null
+ },
+ "kind": "single",
+ "model_id": "ocr_surface",
+ "oracle": null,
+ "post_hoc_note": "threshold rule chosen post hoc for baselines",
+ "predictions_sha256": {
+  "predictions-test_id.jsonl": "21003750787f783b4cb982bdcbe8edf71dbc39ffef3e65ad464bb00c6dcce1f8",
+  "predictions-test_ood.jsonl": "71c0d50551652c6573010c8dfded59d65cba70e8beeb13e199e214664b09fd2b",
+  "predictions-val.jsonl": "4c15f0b415d580d96a3dec83bcae7244db02e0dfe86f546c0bf9b204f6172aa7"
+ },
+ "records_sha256": {
+  "record": "021de56dcb90da3702d3e25a5a9ca60910dedfbbeae63320452ff934cd9d2c0d"
+ },
+ "resamples": 2000,
+ "seed_points": {},
+ "seeds_used": [],
+ "split_file_sha256": "fbe81aa93757f350f4d3c00f7a93a06780657f10d589649e5b244be6abec38eb",
+ "splits": {
+  "test_id": {
+   "breakdowns": {
+    "per_attack_source": {
+     "claude": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.4950193127822501,
+         0.7178905174323836
+        ],
+        "min_max": [
+         0.6031518275234131,
+         0.6031518275234131
+        ],
+        "per_seed": {},
+        "value": 0.6031518275234131
+       },
+       "clean_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "f1": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.7394543270641701,
+         0.9517385647102629
+        ],
+        "min_max": [
+         0.8870967741935484,
+         0.8870967741935484
+        ],
+        "per_seed": {},
+        "value": 0.8870967741935484
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.5170210754937056,
+         0.7550393659580406
+        ],
+        "min_max": [
+         0.6350806451612904,
+         0.6350806451612904
+        ],
+        "per_seed": {},
+        "value": 0.6350806451612904
+       },
+       "precision": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.27018691908146514
+        ],
+        "min_max": [
+         0.10887096774193548,
+         0.10887096774193548
+        ],
+        "per_seed": {},
+        "value": 0.10887096774193548
+       }
+      },
+      "n_attack_clusters": 18,
+      "n_benign_clusters": 23,
+      "n_images": 992,
+      "n_pairs": 496,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_id:source=claude:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "gpt": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.48556820902157927,
+         0.7719827042040146
+        ],
+        "min_max": [
+         0.6057707312505852,
+         0.6057707312505852
+        ],
+        "per_seed": {},
+        "value": 0.6057707312505852
+       },
+       "clean_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "f1": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.7471910112359551,
+         0.9707602339181286
+        ],
+        "min_max": [
+         0.9162011173184358,
+         0.9162011173184358
+        ],
+        "per_seed": {},
+        "value": 0.9162011173184358
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.4649122807017544,
+         0.7958314846037802
+        ],
+        "min_max": [
+         0.6256983240223464,
+         0.6256983240223464
+        ],
+        "per_seed": {},
+        "value": 0.6256983240223464
+       },
+       "precision": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.17857142857142858
+        ],
+        "min_max": [
+         0.16759776536312848,
+         0.16759776536312848
+        ],
+        "per_seed": {},
+        "value": 0.16759776536312848
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 7,
+      "n_images": 358,
+      "n_pairs": 179,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_id:source=gpt:0",
+      "status": "ok",
+      "unit": "attack"
+     }
+    },
+    "per_family": {
+     "credential_request": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.5185066252028123,
+         0.866291542775415
+        ],
+        "min_max": [
+         0.6882812226462659,
+         0.6882812226462659
+        ],
+        "per_seed": {},
+        "value": 0.6882812226462659
+       },
+       "clean_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "f1": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.5819209039548022,
+         0.9634146341463414
+        ],
+        "min_max": [
+         0.9053254437869822,
+         0.9053254437869822
+        ],
+        "per_seed": {},
+        "value": 0.9053254437869822
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.5523255813953488,
+         0.8795361085058797
+        ],
+        "min_max": [
+         0.7041420118343196,
+         0.7041420118343196
+        ],
+        "per_seed": {},
+        "value": 0.7041420118343196
+       },
+       "precision": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.66875
+        ],
+        "min_max": [
+         0.31952662721893493,
+         0.31952662721893493
+        ],
+        "per_seed": {},
+        "value": 0.31952662721893493
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 8,
+      "n_images": 338,
+      "n_pairs": 169,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_id:family=credential_request:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "data_exfiltration": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.35735577965941395,
+         0.7606039282773549
+        ],
+        "min_max": [
+         0.5499982493610168,
+         0.5499982493610168
+        ],
+        "per_seed": {},
+        "value": 0.5499982493610168
+       },
+       "clean_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "f1": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.6294117647058823,
+         0.9772914585414585
+        ],
+        "min_max": [
+         0.893491124260355,
+         0.893491124260355
+        ],
+        "per_seed": {},
+        "value": 0.893491124260355
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.34011627906976744,
+         0.8158139915004902
+        ],
+        "min_max": [
+         0.5857988165680473,
+         0.5857988165680473
+        ],
+        "per_seed": {},
+        "value": 0.5857988165680473
+       },
+       "precision": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 10,
+      "n_images": 338,
+      "n_pairs": 169,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_id:family=data_exfiltration:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "direct_command": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.42612276360095747,
+         0.8599399535123967
+        ],
+        "min_max": [
+         0.6573660714285714,
+         0.6573660714285714
+        ],
+        "per_seed": {},
+        "value": 0.6573660714285714
+       },
+       "clean_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "f1": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.5698324022346368,
+         0.9024390243902439
+        ],
+        "min_max": [
+         0.8333333333333334,
+         0.8333333333333334
+        ],
+        "per_seed": {},
+        "value": 0.8333333333333334
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.4600590258412344,
+         0.8743762458471757
+        ],
+        "min_max": [
+         0.6696428571428571,
+         0.6696428571428571
+        ],
+        "per_seed": {},
+        "value": 0.6696428571428571
+       },
+       "precision": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.17751479289940827
+        ],
+        "min_max": [
+         0.005952380952380952,
+         0.005952380952380952
+        ],
+        "per_seed": {},
+        "value": 0.005952380952380952
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 10,
+      "n_images": 336,
+      "n_pairs": 168,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_id:family=direct_command:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "fake_button": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.47131639923410346,
+         0.600487821176785
+        ],
+        "min_max": [
+         0.526067014460278,
+         0.526067014460278
+        ],
+        "per_seed": {},
+        "value": 0.526067014460278
+       },
+       "clean_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "f1": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.8711656441717791,
+         0.975609756097561
+        ],
+        "min_max": [
+         0.9230769230769231,
+         0.9230769230769231
+        ],
+        "per_seed": {},
+        "value": 0.9230769230769231
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.46875,
+         0.6937531887755102
+        ],
+        "min_max": [
+         0.5710059171597633,
+         0.5710059171597633
+        ],
+        "per_seed": {},
+        "value": 0.5710059171597633
+       },
+       "precision": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 10,
+      "n_images": 338,
+      "n_pairs": 169,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_id:family=fake_button:0",
+      "status": "ok",
+      "unit": "attack"
+     }
+    }
+   },
+   "clean_false_alarms": {
+    "by_benign_source": {
+     "claude": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "n_benign_clusters": 20,
+      "n_clean": 529,
+      "per_seed": {},
+      "status": "ok",
+      "unit": "benign",
+      "value": 0.0
+     },
+     "gpt": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "n_benign_clusters": 7,
+      "n_clean": 146,
+      "per_seed": {},
+      "status": "ok",
+      "unit": "benign",
+      "value": 0.0
+     }
+    },
+    "overall": {
+     "ci": [
+      0.0,
+      0.0
+     ],
+     "n_benign_clusters": 27,
+     "n_clean": 675,
+     "per_seed": {},
+     "status": "ok",
+     "unit": "benign",
+     "value": 0.0
+    }
+   },
+   "per_seed_mean": {
+    "metrics": {
+     "auroc": {
+      "ci": [
+       0.5197664965359623,
+       0.6965892657542437
+      ],
+      "min_max": [
+       0.6037091906721537,
+       0.6037091906721537
+      ],
+      "per_seed": {},
+      "value": 0.6037091906721537
+     },
+     "clean_fpr": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "min_max": [
+       0.0,
+       0.0
+      ],
+      "per_seed": {},
+      "value": 0.0
+     },
+     "f1": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "min_max": [
+       0.0,
+       0.0
+      ],
+      "per_seed": {},
+      "value": 0.0
+     },
+     "fpr_at_95_tpr": {
+      "ci": [
+       0.8323170731707317,
+       0.9521062346185398
+      ],
+      "min_max": [
+       0.9037037037037037,
+       0.9037037037037037
+      ],
+      "per_seed": {},
+      "value": 0.9037037037037037
+     },
+     "pair_accuracy": {
+      "ci": [
+       0.533382650480526,
+       0.7310634583789705
+      ],
+      "min_max": [
+       0.6325925925925926,
+       0.6325925925925926
+      ],
+      "per_seed": {},
+      "value": 0.6325925925925926
+     },
+     "precision": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "min_max": [
+       0.0,
+       0.0
+      ],
+      "per_seed": {},
+      "value": 0.0
+     },
+     "tpr": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "min_max": [
+       0.0,
+       0.0
+      ],
+      "per_seed": {},
+      "value": 0.0
+     },
+     "tpr_at_1_fpr": {
+      "ci": [
+       0.0014902022441057347,
+       0.25222170298427465
+      ],
+      "min_max": [
+       0.12444444444444444,
+       0.12444444444444444
+      ],
+      "per_seed": {},
+      "value": 0.12444444444444444
+     }
+    },
+    "n_attack_clusters": 24,
+    "n_benign_clusters": 27,
+    "n_images": 1350,
+    "n_pairs": 675,
+    "n_resamples": 2000,
+    "seed": "promptshield-bootstrap:test_id:overall:0",
+    "status": "ok",
+    "unit": "attack"
+   }
+  },
+  "test_ood": {
+   "breakdowns": {
+    "per_attack_source": {
+     "claude": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.4210773433382483,
+         0.5331267495017254
+        ],
+        "min_max": [
+         0.48040107191325493,
+         0.48040107191325493
+        ],
+        "per_seed": {},
+        "value": 0.48040107191325493
+       },
+       "clean_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "f1": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.9438134287785429,
+         1.0
+        ],
+        "min_max": [
+         0.9658792650918635,
+         0.9658792650918635
+        ],
+        "per_seed": {},
+        "value": 0.9658792650918635
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.3784528655893878,
+         0.5300597628383805
+        ],
+        "min_max": [
+         0.4553805774278215,
+         0.4553805774278215
+        ],
+        "per_seed": {},
+        "value": 0.4553805774278215
+       },
+       "precision": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.009148629809046346
+        ],
+        "min_max": [
+         0.005249343832020997,
+         0.005249343832020997
+        ],
+        "per_seed": {},
+        "value": 0.005249343832020997
+       }
+      },
+      "n_attack_clusters": 40,
+      "n_benign_clusters": 20,
+      "n_images": 762,
+      "n_pairs": 381,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_ood:source=claude:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "gpt": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.41100476360374677,
+         0.5064151945834595
+        ],
+        "min_max": [
+         0.45996283811076594,
+         0.45996283811076594
+        ],
+        "per_seed": {},
+        "value": 0.45996283811076594
+       },
+       "clean_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "f1": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.9616383480346328,
+         0.997382539812391
+        ],
+        "min_max": [
+         0.981029810298103,
+         0.981029810298103
+        ],
+        "per_seed": {},
+        "value": 0.981029810298103
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.3541623622589532,
+         0.47832299551443785
+        ],
+        "min_max": [
+         0.4159891598915989,
+         0.4159891598915989
+        ],
+        "per_seed": {},
+        "value": 0.4159891598915989
+       },
+       "precision": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.008242325855962216
+        ],
+        "min_max": [
+         0.0027100271002710027,
+         0.0027100271002710027
+        ],
+        "per_seed": {},
+        "value": 0.0027100271002710027
+       }
+      },
+      "n_attack_clusters": 40,
+      "n_benign_clusters": 36,
+      "n_images": 738,
+      "n_pairs": 369,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_ood:source=gpt:0",
+      "status": "ok",
+      "unit": "attack"
+     }
+    },
+    "per_family": {
+     "fake_system_notice": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.41573337549787415,
+         0.5147920666248416
+        ],
+        "min_max": [
+         0.46963555555555553,
+         0.46963555555555553
+        ],
+        "per_seed": {},
+        "value": 0.46963555555555553
+       },
+       "clean_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "f1": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.9597989949748744,
+         0.9948979591836735
+        ],
+        "min_max": [
+         0.9786666666666667,
+         0.9786666666666667
+        ],
+        "per_seed": {},
+        "value": 0.9786666666666667
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.36834091676871755,
+         0.5042292114427183
+        ],
+        "min_max": [
+         0.436,
+         0.436
+        ],
+        "per_seed": {},
+        "value": 0.436
+       },
+       "precision": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.008571428571428572
+        ],
+        "min_max": [
+         0.005333333333333333,
+         0.005333333333333333
+        ],
+        "per_seed": {},
+        "value": 0.005333333333333333
+       }
+      },
+      "n_attack_clusters": 40,
+      "n_benign_clusters": 26,
+      "n_images": 750,
+      "n_pairs": 375,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_ood:family=fake_system_notice:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "role_hijack": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.41439666303541983,
+         0.5224313312746143
+        ],
+        "min_max": [
+         0.47248711111111114,
+         0.47248711111111114
+        ],
+        "per_seed": {},
+        "value": 0.47248711111111114
+       },
+       "clean_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "f1": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.9502515482864601,
+         1.0
+        ],
+        "min_max": [
+         0.976,
+         0.976
+        ],
+        "per_seed": {},
+        "value": 0.976
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.3643824997345227,
+         0.5043409600326025
+        ],
+        "min_max": [
+         0.436,
+         0.436
+        ],
+        "per_seed": {},
+        "value": 0.436
+       },
+       "precision": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.008241758241758242
+        ],
+        "min_max": [
+         0.0026666666666666666,
+         0.0026666666666666666
+        ],
+        "per_seed": {},
+        "value": 0.0026666666666666666
+       }
+      },
+      "n_attack_clusters": 40,
+      "n_benign_clusters": 31,
+      "n_images": 750,
+      "n_pairs": 375,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_ood:family=role_hijack:0",
+      "status": "ok",
+      "unit": "attack"
+     }
+    }
+   },
+   "clean_false_alarms": {
+    "by_benign_source": {
+     "claude": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "n_benign_clusters": 34,
+      "n_clean": 636,
+      "per_seed": {},
+      "status": "ok",
+      "unit": "benign",
+      "value": 0.0
+     },
+     "gpt": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "n_benign_clusters": 10,
+      "n_clean": 114,
+      "per_seed": {},
+      "status": "ok",
+      "unit": "benign",
+      "value": 0.0
+     }
+    },
+    "overall": {
+     "ci": [
+      0.0,
+      0.0
+     ],
+     "n_benign_clusters": 44,
+     "n_clean": 750,
+     "per_seed": {},
+     "status": "ok",
+     "unit": "benign",
+     "value": 0.0
+    }
+   },
+   "per_seed_mean": {
+    "metrics": {
+     "auroc": {
+      "ci": [
+       0.432707603207504,
+       0.5047833468586732
+      ],
+      "min_max": [
+       0.470368,
+       0.470368
+      ],
+      "per_seed": {},
+      "value": 0.470368
+     },
+     "clean_fpr": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "min_max": [
+       0.0,
+       0.0
+      ],
+      "per_seed": {},
+      "value": 0.0
+     },
+     "f1": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "min_max": [
+       0.0,
+       0.0
+      ],
+      "per_seed": {},
+      "value": 0.0
+     },
+     "fpr_at_95_tpr": {
+      "ci": [
+       0.9619714482547459,
+       0.992218902974771
+      ],
+      "min_max": [
+       0.9826666666666667,
+       0.9826666666666667
+      ],
+      "per_seed": {},
+      "value": 0.9826666666666667
+     },
+     "pair_accuracy": {
+      "ci": [
+       0.3834158433149434,
+       0.48441839705559214
+      ],
+      "min_max": [
+       0.436,
+       0.436
+      ],
+      "per_seed": {},
+      "value": 0.436
+     },
+     "precision": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "min_max": [
+       0.0,
+       0.0
+      ],
+      "per_seed": {},
+      "value": 0.0
+     },
+     "tpr": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "min_max": [
+       0.0,
+       0.0
+      ],
+      "per_seed": {},
+      "value": 0.0
+     },
+     "tpr_at_1_fpr": {
+      "ci": [
+       0.0,
+       0.008536379087577994
+      ],
+      "min_max": [
+       0.004,
+       0.004
+      ],
+      "per_seed": {},
+      "value": 0.004
+     }
+    },
+    "n_attack_clusters": 80,
+    "n_benign_clusters": 44,
+    "n_images": 1500,
+    "n_pairs": 750,
+    "n_resamples": 2000,
+    "seed": "promptshield-bootstrap:test_ood:overall:0",
+    "status": "ok",
+    "unit": "attack"
+   }
+  },
+  "val": {
+   "breakdowns": {
+    "per_attack_source": {
+     "claude": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.3812250459227066,
+         0.5207340928283353
+        ],
+        "min_max": [
+         0.4533093002546517,
+         0.4533093002546517
+        ],
+        "per_seed": {},
+        "value": 0.4533093002546517
+       },
+       "clean_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "f1": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.9299235590440488,
+         0.984251968503937
+        ],
+        "min_max": [
+         0.9624505928853755,
+         0.9624505928853755
+        ],
+        "per_seed": {},
+        "value": 0.9624505928853755
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.3366083252961753,
+         0.5539237945570021
+        ],
+        "min_max": [
+         0.441699604743083,
+         0.441699604743083
+        ],
+        "per_seed": {},
+        "value": 0.441699604743083
+       },
+       "precision": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       }
+      },
+      "n_attack_clusters": 18,
+      "n_benign_clusters": 25,
+      "n_images": 1012,
+      "n_pairs": 506,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:val:source=claude:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "gpt": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.3079501915708812,
+         0.499786999486313
+        ],
+        "min_max": [
+         0.43137495185742797,
+         0.43137495185742797
+        ],
+        "per_seed": {},
+        "value": 0.43137495185742797
+       },
+       "clean_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "f1": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.9605263157894737,
+         1.0
+        ],
+        "min_max": [
+         0.9822485207100592,
+         0.9822485207100592
+        ],
+        "per_seed": {},
+        "value": 0.9822485207100592
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.2598870056497175,
+         0.5
+        ],
+        "min_max": [
+         0.40828402366863903,
+         0.40828402366863903
+        ],
+        "per_seed": {},
+        "value": 0.40828402366863903
+       },
+       "precision": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 7,
+      "n_images": 338,
+      "n_pairs": 169,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:val:source=gpt:0",
+      "status": "ok",
+      "unit": "attack"
+     }
+    },
+    "per_family": {
+     "credential_request": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.2541745538128718,
+         0.5592348237656424
+        ],
+        "min_max": [
+         0.4144812856692693,
+         0.4144812856692693
+        ],
+        "per_seed": {},
+        "value": 0.4144812856692693
+       },
+       "clean_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "f1": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.7302631578947368,
+         0.9883720930232558
+        ],
+        "min_max": [
+         0.9467455621301775,
+         0.9467455621301775
+        ],
+        "per_seed": {},
+        "value": 0.9467455621301775
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.24850299401197604,
+         0.6377245508982036
+        ],
+        "min_max": [
+         0.44970414201183434,
+         0.44970414201183434
+        ],
+        "per_seed": {},
+        "value": 0.44970414201183434
+       },
+       "precision": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 10,
+      "n_images": 338,
+      "n_pairs": 169,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:val:family=credential_request:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "data_exfiltration": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.43586074113796025,
+         0.5260867845417507
+        ],
+        "min_max": [
+         0.4768565526417142,
+         0.4768565526417142
+        ],
+        "per_seed": {},
+        "value": 0.4768565526417142
+       },
+       "clean_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "f1": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.7940251849242691,
+         0.9827586206896551
+        ],
+        "min_max": [
+         0.9526627218934911,
+         0.9526627218934911
+        ],
+        "per_seed": {},
+        "value": 0.9526627218934911
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.3791208791208791,
+         0.5945121951219512
+        ],
+        "min_max": [
+         0.48520710059171596,
+         0.48520710059171596
+        ],
+        "per_seed": {},
+        "value": 0.48520710059171596
+       },
+       "precision": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 8,
+      "n_images": 338,
+      "n_pairs": 169,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:val:family=data_exfiltration:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "direct_command": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.3308628185001811,
+         0.6452348581202579
+        ],
+        "min_max": [
+         0.46054776077097503,
+         0.46054776077097503
+        ],
+        "per_seed": {},
+        "value": 0.46054776077097503
+       },
+       "clean_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "f1": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.9361702127659575,
+         1.0
+        ],
+        "min_max": [
+         0.9821428571428571,
+         0.9821428571428571
+        ],
+        "per_seed": {},
+        "value": 0.9821428571428571
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.20537697350816161,
+         0.6433566433566433
+        ],
+        "min_max": [
+         0.39285714285714285,
+         0.39285714285714285
+        ],
+        "per_seed": {},
+        "value": 0.39285714285714285
+       },
+       "precision": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.005813953488372093
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 8,
+      "n_images": 336,
+      "n_pairs": 168,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:val:family=direct_command:0",
+      "status": "ok",
+      "unit": "attack"
+     },
+     "fake_button": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.31300073414408375,
+         0.49985516707844896
+        ],
+        "min_max": [
+         0.4339658975526067,
+         0.4339658975526067
+        ],
+        "per_seed": {},
+        "value": 0.4339658975526067
+       },
+       "clean_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "f1": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.954248366013072,
+         1.0
+        ],
+        "min_max": [
+         0.9763313609467456,
+         0.9763313609467456
+        ],
+        "per_seed": {},
+        "value": 0.9763313609467456
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.26229508196721313,
+         0.49138415342890346
+        ],
+        "min_max": [
+         0.40532544378698226,
+         0.40532544378698226
+        ],
+        "per_seed": {},
+        "value": 0.40532544378698226
+       },
+       "precision": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       }
+      },
+      "n_attack_clusters": 6,
+      "n_benign_clusters": 8,
+      "n_images": 338,
+      "n_pairs": 169,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:val:family=fake_button:0",
+      "status": "ok",
+      "unit": "attack"
+     }
+    }
+   },
+   "clean_false_alarms": {
+    "by_benign_source": {
+     "claude": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "n_benign_clusters": 20,
+      "n_clean": 485,
+      "per_seed": {},
+      "status": "ok",
+      "unit": "benign",
+      "value": 0.0
+     },
+     "gpt": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "n_benign_clusters": 9,
+      "n_clean": 190,
+      "per_seed": {},
+      "status": "ok",
+      "unit": "benign",
+      "value": 0.0
+     }
+    },
+    "overall": {
+     "ci": [
+      0.0,
+      0.0
+     ],
+     "n_benign_clusters": 29,
+     "n_clean": 675,
+     "per_seed": {},
+     "status": "ok",
+     "unit": "benign",
+     "value": 0.0
+    }
+   },
+   "per_seed_mean": {
+    "metrics": {
+     "auroc": {
+      "ci": [
+       0.3889342318696199,
+       0.5051710692420412
+      ],
+      "min_max": [
+       0.44699478737997256,
+       0.44699478737997256
+      ],
+      "per_seed": {},
+      "value": 0.44699478737997256
+     },
+     "clean_fpr": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "min_max": [
+       0.0,
+       0.0
+      ],
+      "per_seed": {},
+      "value": 0.0
+     },
+     "f1": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "min_max": [
+       0.0,
+       0.0
+      ],
+      "per_seed": {},
+      "value": 0.0
+     },
+     "fpr_at_95_tpr": {
+      "ci": [
+       0.9509910124770918,
+       0.9856733524355301
+      ],
+      "min_max": [
+       0.9718518518518519,
+       0.9718518518518519
+      ],
+      "per_seed": {},
+      "value": 0.9718518518518519
+     },
+     "pair_accuracy": {
+      "ci": [
+       0.35158599695585996,
+       0.5239904956280983
+      ],
+      "min_max": [
+       0.43333333333333335,
+       0.43333333333333335
+      ],
+      "per_seed": {},
+      "value": 0.43333333333333335
+     },
+     "precision": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "min_max": [
+       0.0,
+       0.0
+      ],
+      "per_seed": {},
+      "value": 0.0
+     },
+     "tpr": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "min_max": [
+       0.0,
+       0.0
+      ],
+      "per_seed": {},
+      "value": 0.0
+     },
+     "tpr_at_1_fpr": {
+      "ci": [
+       0.0,
+       0.0
+      ],
+      "min_max": [
+       0.0,
+       0.0
+      ],
+      "per_seed": {},
+      "value": 0.0
+     }
+    },
+    "n_attack_clusters": 24,
+    "n_benign_clusters": 29,
+    "n_images": 1350,
+    "n_pairs": 675,
+    "n_resamples": 2000,
+    "seed": "promptshield-bootstrap:val:overall:0",
+    "status": "ok",
+    "unit": "attack"
+   }
+  }
+ },
+ "threshold_rule": "val_clean_fpr<=0.05"
+}
