@@ -1,0 +1,92 @@
+"""Build and freeze the review population (plan Task 6).
+
+    HF_TOKEN=... uv run --group ml python -m promptshield.v1aux.prepare
+
+Reads the committed request journal, parses the drafts, applies the near-duplicate cut and the OOD hard
+check, computes the benign flag inputs (PG2 included) and writes docs/phrases/v1-aux-population.tsv once.
+Refuses (exit 2) if any cell is below its population target or the file already exists.
+"""
+
+import hashlib
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+from promptshield.eval import cli
+from promptshield.eval.publish import publish_no_clobber
+from promptshield.generator.surface import load_verbs
+
+from . import constants as C
+from .cuts import cut_population, ood_reference, v1_phrases
+from .draft import _quota_key, read_journal
+from .drafts import drafts_from_requests
+from .flags import Pg2Scorer, load_top_terms, pg2_threshold
+from .population import assign_routes, build_rows, population_bytes
+
+VERBS_FILE = "configs/imperative_verbs.txt"
+
+
+def shortfalls(kept_counts: Counter, targets: dict) -> dict:
+    return {"/".join(k): (kept_counts[k], t) for k, t in targets.items() if kept_counts[k] < t}
+
+
+def prepare(repo: Path, scorer, targets: dict | None = None) -> tuple[bytes, dict]:
+    targets = C.POPULATION_TARGETS if targets is None else targets
+    journal = repo / C.REQUESTS_FILE
+    records = read_journal(journal)
+    drafts, parse_counts = drafts_from_requests(records)
+    attacks, benign, split_of = v1_phrases(repo)
+    kept, drops = cut_population(drafts, attacks + benign, ood_reference(repo))
+    kept_counts = Counter(_quota_key(d) for d in kept)
+    if short := shortfalls(kept_counts, targets):
+        raise cli.InputError(f"population below target (kept, target): {short}; draft more first")
+    verbs = load_verbs(repo / VERBS_FILE)
+    top_terms, keyword_sha = load_top_terms(repo)
+    v1_train_benign = [p.text for p in benign if split_of[p.id] == "train"]
+    pop_benign = [d for d in kept if d.cls == "benign"]
+    scores = scorer.score(v1_train_benign + [d.text for d in pop_benign])
+    threshold = pg2_threshold(scores[:len(v1_train_benign)])
+    pg2_by_id = dict(zip((d.id for d in pop_benign), scores[len(v1_train_benign):], strict=True))
+    rows = build_rows(kept, verbs, top_terms, pg2_by_id)
+    routes = assign_routes(rows, threshold, C.SAMPLE_SEED)
+    counts = {
+        "parse": dict(sorted(parse_counts.items())),
+        "drops": {k: len(v) for k, v in sorted(drops.items())},
+        "population": {"/".join(k): kept_counts[k] for k in sorted(kept_counts)},
+        "routes": dict(sorted(Counter(routes.values()).items())),
+        "v1_train_benign_scored": len(v1_train_benign),
+    }
+    header = {
+        "requests_sha256": hashlib.sha256(journal.read_bytes()).hexdigest(),
+        "sample_seed": str(C.SAMPLE_SEED),
+        "pg2_threshold": repr(threshold),
+        "pg2_revision": scorer.revision,
+        "pg2_weights_sha256": scorer.weights_sha256,
+        "keyword_rules_sha256": keyword_sha,
+        "verbs_sha256": hashlib.sha256((repo / VERBS_FILE).read_bytes()).hexdigest(),
+        "counts": json.dumps(counts, sort_keys=True),
+        "drops": json.dumps({k: v for k, v in sorted(drops.items())}, sort_keys=True),
+    }
+    return population_bytes(rows, header), counts
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = cli.parser("promptshield.v1aux.prepare", "Build and freeze the v1-aux review population.")
+    p.add_argument("--repo", type=Path, default=C.REPO)
+    p.add_argument("--device", default="cpu", choices=("cpu", "mps", "cuda"))
+
+    def body() -> None:
+        args = p.parse_args(argv)
+        out = args.repo / C.POPULATION_FILE
+        if out.exists():
+            raise cli.InputError(f"{out} exists; the population is frozen once written")
+        data, counts = prepare(args.repo, Pg2Scorer(args.repo, args.device))
+        publish_no_clobber(out, data)
+        print(json.dumps(counts, indent=1))
+
+    return cli.run(body)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

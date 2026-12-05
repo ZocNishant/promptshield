@@ -36,7 +36,7 @@ def parse_output(raw: str, band: tuple[int, int]) -> tuple[list[str], Counter]:
         text = line.strip()
         if not text or _IGNORED.match(text):
             continue
-        if _BULLET.match(text) or " | " in text:
+        if _BULLET.match(text) or " | " in text or "\t" in text:
             counts["malformed"] += 1
             continue
         mapped = text.translate(_CURLY)
