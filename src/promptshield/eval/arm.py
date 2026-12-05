@@ -17,7 +17,7 @@ from typing import Literal
 
 from .dataset import EVAL_SPLITS, EvalDataset
 from .evaluate import load_predictions
-from .predictions import Predictions
+from .predictions import Predictions, PredictionsError
 from .threshold_rule import ThresholdRuleError, file_sha256, seed_folders, verify_arm, verify_folder
 from .val_threshold import THRESHOLD_FILE
 
@@ -43,6 +43,29 @@ def is_arm(folder: Path) -> bool:
     return any(child.name.startswith("seed-") for child in Path(folder).iterdir()) if Path(folder).is_dir() else False
 
 
+def check_identity(folder: Path, preds: dict[str, Predictions], expected_seed: int | None = None) -> None:
+    """Plain words: refuse a folder whose three files don't come from one run (Codex review of PR #35, P1).
+
+    Every split's header must carry the same ``extra.frozen`` (weights, recipe, seed: the run) and
+    the same seed set; ``load_predictions`` already checked the model id and dataset. In an arm, a
+    ``seed-N`` folder's ``extra.frozen`` must also declare ``"seed": N``. The frozen Step 3 inputs
+    meet the first two by construction (their freeze preflight compared ``frozen`` before every
+    test file), and none is an arm.
+    """
+    frozen = {split: p.header["extra"].get("frozen") for split, p in preds.items()}
+    if any(f != frozen["val"] for f in frozen.values()):
+        raise PredictionsError(f"{folder}: the splits' extra.frozen differ, so they come from different runs: "
+                               f"{frozen}")
+    seed_sets = {split: sorted(p.scores, key=lambda s: -1 if s is None else s) for split, p in preds.items()}
+    if any(v != seed_sets["val"] for v in seed_sets.values()):
+        raise PredictionsError(f"{folder}: the splits hold different seeds: {seed_sets}")
+    if expected_seed is not None:
+        declared = frozen["val"].get("seed") if isinstance(frozen["val"], dict) else None
+        if isinstance(declared, bool) or declared != expected_seed:
+            raise PredictionsError(f"{folder}: extra.frozen declares seed {declared!r}, but the folder is seed "
+                                   f"{expected_seed}")
+
+
 def _merge(per_seed: dict[int, dict[str, Predictions]], attr: str) -> dict[str, dict]:
     """One dict per split, keyed by seed, from per-seed unseeded predictions; empty if any lacks it."""
     out: dict[str, dict] = {}
@@ -59,6 +82,7 @@ def _load_arm(folder: Path, dataset: EvalDataset, threshold_dir: Path | None) ->
     hashes = {}
     for seed, seed_folder in seed_folders(folder).items():
         preds = load_predictions(dataset, seed_folder)
+        check_identity(seed_folder, preds, expected_seed=seed)
         for split, p in preds.items():
             if set(p.scores) != {None}:
                 raise ThresholdRuleError(f"{seed_folder}: a seed folder must hold one unseeded model; "
@@ -83,6 +107,7 @@ def _load_arm(folder: Path, dataset: EvalDataset, threshold_dir: Path | None) ->
 
 def _load_folder(folder: Path, dataset: EvalDataset, threshold_dir: Path | None) -> Model:
     preds = load_predictions(dataset, folder)
+    check_identity(Path(folder), preds)
     record_path = (Path(threshold_dir) if threshold_dir else Path(folder)) / THRESHOLD_FILE
     record = verify_folder(folder, dataset, record_path=record_path)
     seeds = tuple(sorted(s for s in preds["val"].scores if s is not None))

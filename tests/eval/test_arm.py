@@ -84,3 +84,52 @@ def test_arm_records_verified(data, tmp_path):
     path.write_text(json.dumps(record))
     with pytest.raises(ThresholdRuleError):
         load_model(arm, data)
+
+
+# ---- Codex review of PR #35, P1: one run per seed, the same run in every split --------------------
+
+def _swap_in(src_folder, dst_folder, split):
+    from promptshield.eval.predictions import predictions_name
+    dst = dst_folder / predictions_name(split)
+    dst.unlink()
+    dst.write_bytes((src_folder / predictions_name(split)).read_bytes())
+
+
+def test_swapped_test_file_from_another_seed_refused(data, tmp_path):
+    arm = write_arm(data, tmp_path / "arm")
+    _swap_in(arm / "seed-2", arm / "seed-1", "test_ood")  # same model id and dataset, another run
+    with pytest.raises(PredictionsError, match="frozen"):
+        load_model(arm, data)
+
+
+def test_seed_folder_must_declare_its_seed(data, tmp_path):
+    arm = write_arm(data, tmp_path / "arm", seeds=(0, 1))
+    (arm / "seed-1").rename(arm / "seed-5")  # seed 1's run filed under seed 5
+    with pytest.raises(PredictionsError, match="seed"):
+        load_model(arm, data)
+
+
+def test_swapped_file_in_single_folder_refused(data, tmp_path):
+    a = write_folder(data, tmp_path / "a", model_id="m")
+    b = write_folder(data, tmp_path / "b", model_id="m", rule=lambda image, seed: -logit_rule(image, seed))
+    from promptshield.eval.predictions import make_header, predictions_name
+    path = b / predictions_name("test_id")
+    lines = path.read_text().splitlines()
+    head = json.loads(lines[0])
+    head["extra"]["frozen"] = {"model": "other-run"}
+    path.unlink()
+    path.write_text("\n".join([json.dumps(head), *lines[1:]]) + "\n")
+    _swap_in(b, a, "test_id")
+    with pytest.raises(PredictionsError, match="frozen"):
+        load_model(a, data)
+    assert make_header  # imported for symmetry with the writers
+
+
+@pytest.mark.parametrize("case", ["extra_test_seed", "missing_test_seed"])
+def test_seeded_file_seed_sets_must_match(data, tmp_path, case):
+    folder = write_folder(data, tmp_path / "d", seeds=(0, 1, 2), slots=None)
+    other = write_folder(data, tmp_path / "e", seeds=(0, 1, 2, 3) if case == "extra_test_seed" else (0, 1),
+                         slots=None)
+    _swap_in(other, folder, "test_ood")
+    with pytest.raises(PredictionsError, match="seeds"):
+        load_model(folder, data)
