@@ -795,3 +795,40 @@ Format:
 - **Decision:** parameters a model marks `_no_weight_decay = True` get no weight decay. In MambaVision-T these are each Mamba mixer's `A_log` and `D` (the Mamba convention). This adds to the 2026-12-04 weight-decay correction (biases, norm weights, timm's `no_weight_decay()` names); the spec's training recipe is amended.
 - **Why:** it is the model's own declaration, treated like DeiT's `no_weight_decay()` list.
 - **When:** implemented in 4e's `param_groups`. There is no code change in 4a: weight decay doesn't change the spike's memory or timing (same parameters, same AdamW state), so the spike runs as is.
+
+## 2026-12-05 — Step 4a: spike result (human's Colab run; results in `results/step-4/spike/`)
+- **Inputs (read before the spike):** GPU **NVIDIA RTX PRO 6000 Blackwell Server Edition** (Colab G4, 96 GB). **L4: unmeasured**: no confirmatory run may use an L4. **N = 283.25** units, **R_gpu = 12.35** units/h for this GPU. Colab page text, exactly: "You are subscribed to Colab Pro. Available: 283.25 compute units. Usage rate: approximately 12.35 per hour. You have 1 active session." Spike hours 0.149 (VM uptime at merge).
+- **Per configuration** (micro-batch in pairs; t_upd = the max term, here always end-to-end; single-run hours at U = 9,564):
+
+  | config | status | micro | peak alloc GiB | t_upd s | run h |
+  | --- | --- | --- | --- | --- | --- |
+  | resnet50 | ok | 8 | 15.0 | 0.196 | 0.533 |
+  | deit_s16 | ok | 8 | 11.0 | 0.143 | 0.387 |
+  | resnet50_kan | ok | 8 | 15.1 | 0.196 | 0.533 |
+  | resnet50_mlp | ok | 8 | 15.0 | 0.195 | 0.529 |
+  | mambavision_t | **failed at build** | | | | |
+
+- **Decisions (from `budget.json`):**
+  - `reopen_input`: **true**, because `mambavision_t` failed. It failed because mamba-ssm did not install. It is **not** an input-size result: MambaVision was never run at 1280×800, so its native-grid behaviour is still unmeasured.
+  - `reopen_no_resume`: false (resnet50 0.533 h ≤ 2 h).
+  - `epoch_cut_needed`: false. Step 4 planned 41.34 units ≤ 2/3 of the cap (94.0; cap 141).
+  - `reopen_step5_scope`: n/a (a Step 5 config failed).
+    - The other four configurations take 73.44 of the 142.25 Step 5 units over 15 runs, leaving 68.81 for 3 MambaVision runs.
+    - That is ≤ 1.857 h per run, or ≤ about 0.70 s per update, ignoring inference. On 12 runs the limit is about 0.90 s.
+- **The MambaVision failure, exactly** (`mamba_install.log`, lines 9–158; the part's error is `ImportError: … mamba_ssm`):
+  - mamba-ssm 2.3.2.post1 has no prebuilt wheel for this environment, so it built from source.
+  - Its `setup.py` hard-codes `-std=c++17`, and torch ≥ 2.14's ATen headers need C++20 (`std::strong_ordering`, `string_view::starts_with`).
+  - causal-conv1d was never reached.
+- **Found when reading the log (an environment bug in the notebook, not only the C++ standard):**
+  - The install cell's `uv pip install` ran against **Colab's system Python 3.13.16 at `/usr`** (torch 2.14.1+cu130), not the project venv. The spike ran in the venv: Python 3.11.18, torch 2.15.0, CUDA 13.2 (the part's `environment`).
+  - So even a successful build would have gone into the wrong interpreter, and the run could not have imported it.
+  - Any retry must install into the venv explicitly (`uv pip install --python .venv/bin/python …`) and build against the venv's torch 2.15.0.
+- **Also found:**
+  - The pinned MambaVision remote code imports only `mamba_ssm.ops.selective_scan_interface.selective_scan_fn` (its Conv1d is plain `F.conv1d`), so **causal-conv1d isn't needed for MambaVision**. causal-conv1d is optional inside mamba-ssm (`try`/`except ImportError`).
+  - Importing that module runs `mamba_ssm/__init__.py`, which imports Mamba-2 and Mamba-3. So triton, tilelang 0.1.8, quack-kernels and nvidia-cutlass-dsl must be importable. None of them pins torch.
+- **Upstream status (checked 2026-12-05):**
+  - The latest releases are mamba-ssm 2.3.2.post1 (2026-05-09) and causal-conv1d 1.7.0 (2026-08-20).
+  - mamba-ssm's prebuilt wheels stop at torch 2.10 (cu12/cu13), plus NGC 25.11–26.04 containers on cp312. There is none for torch 2.14 or 2.15.
+  - The C++20 fix is open and unmerged: state-spaces/mamba PRs #1000 (2026-07-24) and #1091 (2026-11-25), and issue #1088. vLLM patches the same flag at build time.
+  - `main`'s `setup.py` still says `-std=c++17` and hard-codes nine `-gencode` targets (sm_75 … sm_121), so `TORCH_CUDA_ARCH_LIST` alone doesn't narrow the build.
+- **Open for the human:** how MambaVision proceeds (a pinned, patched build saved to Drive; or reopening the input or Step 5 scope). The torch version is not changed. Nothing has been re-run.

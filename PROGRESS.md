@@ -385,7 +385,7 @@ Format:
   2. 4a: feasibility spike, with N and R_gpu recorded from the human's Colab page.
 - **Blockers:** none.
 
-## PR 4a — step-4a-spike — 2026-12-04
+## PR 4a — step-4a-spike — 2026-12-05
 - **Done:**
   - Plan `docs/plans/step-4a-plan.md` (approved by the human, with answers to Q-A and Q-B).
   - Model wrappers in `src/promptshield/models/`: frozen-statistics BN; ResNet-50, DeiT-S and MambaVision-T backbones at native 1280×800, each giving a 25×40 map (a wrong grid is a failure, never adapted); linear, MLP and KAN image heads ([4096 → 64 → 1]), patch head, fp32 heads under bf16 autocast; AdamW groups per the spec. efficient-kan vendored verbatim with its MIT licence and a README credit.
@@ -397,9 +397,15 @@ Format:
     - MambaVision-T is built from its pinned remote code with a strict state-dict load (252 tensors, zero missing and zero unexpected). It reproduces a committed transformers 4.57.6 reference fixture within 1e-4 (observed 4.8e-7). The xfail is removed.
     - Weight decay is off for every bias, every norm weight (BN, LayerNorm) and timm's `no_weight_decay()` names (DeiT `pos_embed`, `cls_token`). The spec's recipe is amended (applies to 4e).
     - DECISIONS entry for both.
+  - **Spike run (2026-12-05, RTX PRO 6000 Blackwell, N 283.25, R 12.35):**
+    - Results committed in `results/step-4/spike/`, with `mamba_install.log`; DECISIONS "Step 4a: spike result".
+    - ResNet-50, DeiT-S, KAN and MLP: all ok at 8 pairs, 0.39–0.53 h per run. Step 4 fits (41.3 of 94 units); no-resume holds.
+    - `mambavision_t` failed at build. mamba-ssm 2.3.2.post1 has no wheel for torch ≥ 2.14, its `setup.py` forces C++17, and the notebook installed it into Colab's system Python 3.13 instead of the project venv.
+    - `reopen_input` is set by that build failure, not by the input size.
 - **Next:**
-  1. 4e: `param_groups` also skips parameters marked `_no_weight_decay` (MambaVision `A_log`, `D`; DECISIONS 2026-12-04). Not needed for the spike.
-  2. The human builds `promptshield-4a.bundle`, puts it and `v1.zip` in `MyDrive/promptshield/`, and runs the notebook with N, R_gpu and the Colab text.
-  3. Commit `results/step-4/spike/`; DECISIONS "Step 4a: spike result"; any reopen goes to the human before 4b.
-  4. Codex review; the human runs `uv run pytest`, reads the diff and merges.
-- **Blockers:** none.
+  1. **The human decides how MambaVision proceeds.** Options and a recommendation were given in the session; nothing has run on Colab yet. Then fix the notebook (install into the venv) and re-run MambaVision only.
+  2. 4e: `param_groups` also skips parameters marked `_no_weight_decay` (MambaVision `A_log`, `D`; DECISIONS 2026-12-04). Not needed for the spike.
+  3. Codex review; the human runs `uv run pytest`, reads the diff and merges.
+- **Blockers:**
+  - The MambaVision decision above (`reopen_input`).
+  - Step 5's projection is n/a until MambaVision is measured.

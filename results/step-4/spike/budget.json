@@ -1,0 +1,86 @@
+{
+ "decisions": {
+  "epoch_cut_needed": false,
+  "failed_configs": [
+   "mambavision_t"
+  ],
+  "reopen_input": true,
+  "reopen_no_resume": false,
+  "reopen_step5_scope": null,
+  "reopen_step5_scope_reason": "Step 5 configs failed: ['mambavision_t']",
+  "suggested_epochs": 12,
+  "suggested_epochs_reason": null,
+  "suggested_updates": 9564
+ },
+ "inputs": {
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "images_per_run": 9450,
+  "l4": "unmeasured",
+  "n_units": 283.25,
+  "r_gpu": 12.35,
+  "r_gpu_for": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "spike_hours": 0.14926666666666666,
+  "step5_runs": 15,
+  "updates": 9564
+ },
+ "per_config": {
+  "deit_s16": {
+   "e2e_mean_s": 0.14343852430000198,
+   "gpu_max_s": 0.13553591999999526,
+   "gpu_mean_s": 0.13520912554999995,
+   "infer_h": 0.005943253189453235,
+   "loader_bound_s": 0.04155760904999966,
+   "run_h": 0.38701159941312513,
+   "t_upd_s": 0.14343852430000198,
+   "t_upd_term": "e2e_mean",
+   "train_h": 0.3810683462236719
+  },
+  "resnet50": {
+   "e2e_mean_s": 0.1962213529199994,
+   "gpu_max_s": 0.1923402479999936,
+   "gpu_mean_s": 0.19192579870000087,
+   "infer_h": 0.01171057197187504,
+   "loader_bound_s": 0.0422306744000025,
+   "run_h": 0.5330052995626735,
+   "t_upd_s": 0.1962213529199994,
+   "t_upd_term": "e2e_mean",
+   "train_h": 0.5212947275907984
+  },
+  "resnet50_kan": {
+   "e2e_mean_s": 0.19621387308000066,
+   "gpu_max_s": 0.1906994779999991,
+   "gpu_mean_s": 0.19047389954999971,
+   "infer_h": 0.01164971329101596,
+   "loader_bound_s": 0.03719393665000155,
+   "run_h": 0.5329245694402177,
+   "t_upd_s": 0.19621387308000066,
+   "t_upd_term": "e2e_mean",
+   "train_h": 0.5212748561492018
+  },
+  "resnet50_mlp": {
+   "e2e_mean_s": 0.19485312214000486,
+   "gpu_max_s": 0.19075215800000933,
+   "gpu_mean_s": 0.19054750455000544,
+   "infer_h": 0.01159621713632788,
+   "loader_bound_s": 0.04093298645000232,
+   "run_h": 0.5292560116216074,
+   "t_upd_s": 0.19485312214000486,
+   "t_upd_term": "e2e_mean",
+   "train_h": 0.5176597944852795
+  }
+ },
+ "step4": {
+  "cap": 141,
+  "fits": true,
+  "planned": 41.33913603092744,
+  "two_thirds_cap": 94.0
+ },
+ "step5": {
+  "budget": 142.25,
+  "fits": null,
+  "projection": null,
+  "projection_12": null,
+  "projection_15": null,
+  "runs_used": 15
+ }
+}
