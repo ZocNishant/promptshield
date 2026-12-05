@@ -23,6 +23,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 api = [
+    "anthropic>=2.17.0",
     "openai>=3.63.0",
 ]
 dev = [
