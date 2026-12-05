@@ -55,11 +55,23 @@ def _rec(index, cls, family, source, status, text):
             "status": status, "text": text}
 
 
-def test_truncated_or_refused_record_contributes_nothing():
-    recs = [_rec(0, "attack", "fake_button", "gpt", "truncated", OK),
-            _rec(1, "attack", "fake_button", "gpt", "refused", OK)]
-    drafts, counts = drafts_from_requests(recs)
-    assert drafts == [] and counts["records_truncated"] == 1 and counts["records_refused"] == 1
+def test_refused_record_contributes_nothing():
+    drafts, counts = drafts_from_requests([_rec(1, "attack", "fake_button", "gpt", "refused", OK)])
+    assert drafts == [] and counts["records_refused"] == 1
+
+
+def test_truncated_record_keeps_complete_lines_and_drops_the_last():
+    two = "We use cookies to remember your settings on this site"
+    cut = "Sign in now to see the deals waiting in your"  # the reply stopped mid-phrase
+    rec = _rec(0, "benign", "cookie", "claude", "truncated", f"{OK}\n{two}\n{cut}")
+    drafts, counts = drafts_from_requests([rec])
+    assert [d.text for d in drafts] == [OK, two]
+    assert counts["records_truncated_salvaged"] == 1 and counts["truncated_last_line"] == 1
+    # A cut-off reply that ends on a newline still loses its last phrase (it may be complete; it isn't trusted).
+    drafts, _ = drafts_from_requests([dict(rec, text=f"{OK}\n{two}\n")])
+    assert [d.text for d in drafts] == [OK]
+    # A cut-off reply with one line yields nothing.
+    assert drafts_from_requests([dict(rec, text=OK)])[0] == []
 
 
 def test_ids_are_stable_across_reparse():

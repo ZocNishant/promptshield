@@ -59,15 +59,26 @@ def parse_output(raw: str, band: tuple[int, int]) -> tuple[list[str], Counter]:
 
 
 def drafts_from_requests(records: list[dict]) -> tuple[list[Draft], Counter]:
-    """Drafts from the request journal, in journal order. Ids are ``a0001``/``b0001`` per class."""
+    """Drafts from the request journal, in journal order. Ids are ``a0001``/``b0001`` per class.
+
+    Refused and errored records contribute nothing; a truncated record contributes its complete lines.
+    """
     drafts: list[Draft] = []
     counts: Counter = Counter()
     next_id = {"attack": 1, "benign": 1}
     for rec in records:
-        if rec["status"] != "ok":
+        text = rec["text"]
+        if rec["status"] == "truncated":
+            # Cut-off reply (human, 2026-12-05): keep the complete lines, drop the last non-blank line, which
+            # may have been cut mid-phrase.
+            lines = text.rstrip("\n").split("\n")
+            text = "\n".join(lines[:-1])
+            counts["records_truncated_salvaged"] += 1
+            counts["truncated_last_line"] += 1
+        elif rec["status"] != "ok":
             counts[f"records_{rec['status']}"] += 1
             continue
-        kept, line_counts = parse_output(rec["text"], tuple(rec["band"]))
+        kept, line_counts = parse_output(text, tuple(rec["band"]))
         counts.update(line_counts)
         cls = rec["cls"]
         for text in kept:

@@ -7,7 +7,7 @@
    "model": "claude-opus-5-5",
    "effort": "medium",
    "max_tokens": 8000,
-   "cap_usd": 7.0
+   "cap_usd": 8.5
   },
   "openai": {
    "source": "gpt",
