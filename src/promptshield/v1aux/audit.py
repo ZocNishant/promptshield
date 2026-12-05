@@ -32,6 +32,7 @@ from .cuts import (
     v1_phrases,
 )
 from .drafts import Draft
+from .flags import heldout_form
 from .population import read_population
 
 FAMILY_FLAG_MARGIN = 0.05
@@ -117,6 +118,9 @@ def audit_pool(aux_attacks: dict, aux_benign: list[Phrase], v1_train_attacks: di
     v1_pf = set_level_audit(v1_train_attacks, v1_train_benign, verbs)["per_family_set"]
     report["per_family_flags"] = family_flags(aux_pf, v1_pf)
     report["pair_level"] = {"status": "unavailable", "reason": "pairs exist from 4c (rendering)"}
+    # Report-only: every match was flagged and seen by the human, who rejects held-out form with [h].
+    report["heldout_form"] = {"attack": sorted(p.id for p in _flat(aux_attacks) if heldout_form(p.text)),
+                              "benign": sorted(p.id for p in aux_benign if heldout_form(p.text))}
 
     so = report["source_only"]
     report["gates"] = {

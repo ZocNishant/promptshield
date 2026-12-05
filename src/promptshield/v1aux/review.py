@@ -27,8 +27,8 @@ KEYS = {
     "w": ("rejected", "wrong_family"),
     "x": ("rejected", "other"),
 }
-ATTACK_ONLY = {"h", "w"}
-LEGEND = ("[a] approve   reject: [m] mislabel  [h] fits fake_system_notice/role_hijack  [w] wrong family  "
+ATTACK_ONLY = {"w"}  # [h] (held-out-family form) applies to both classes (human, 2026-12-05)
+LEGEND = ("[a] approve   reject: [m] mislabel  [h] held-out form (system/notice header, persona, role)  [w] wrong family  "
           "[x] other   [u] undo  [d] definitions  [q] save+quit")
 
 

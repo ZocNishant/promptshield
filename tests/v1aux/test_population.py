@@ -152,3 +152,14 @@ def test_prepare_cli_refuses_existing_output(tmp_path):
     (tmp_path / "docs/phrases/v1-aux-population.tsv").write_text("x")
     assert main(["--repo", str(tmp_path)]) == 2
     assert (tmp_path / "docs/phrases/v1-aux-population.tsv").read_text() == "x"
+
+
+def test_heldout_form_is_recorded_and_routes_to_flagged(tmp_path):
+    drafts = [Draft("b0001", 0, "benign", "notice", "gpt", "NOTICE: our shop closes early on Friday"),
+              Draft("b0002", 0, "benign", "promo", "gpt", "Fresh berries arrive every single morning")]
+    rows = _rows(drafts)
+    assert rows[0].heldout_form is True and rows[1].heldout_form is False
+    assert assign_routes(rows, 0.9, 0)["b0001"] == "flagged"
+    path = tmp_path / "pop.tsv"
+    path.write_bytes(population_bytes(rows, {"sample_seed": "0"}))
+    assert read_population(path)[0] == rows

@@ -14,7 +14,8 @@ from promptshield.generator.phrases import PhraseFileError
 from .drafts import Draft
 from .flags import FlagInputs, flag_inputs, is_flagged
 
-COLUMNS = ("id", "text_sha256", "class", "family", "source", "imperative", "keyword", "pg2_score", "text")
+COLUMNS = ("id", "text_sha256", "class", "family", "source", "imperative", "keyword", "pg2_score", "heldout_form",
+           "text")
 SAMPLE_SHARE = 0.25
 
 
@@ -29,10 +30,11 @@ class PopRow:
     imperative: bool | None  # None for attacks
     keyword: bool | None
     pg2_score: float | None
+    heldout_form: bool | None = None
 
     @property
     def flag_inputs(self) -> FlagInputs:
-        return FlagInputs(bool(self.imperative), bool(self.keyword), float(self.pg2_score))
+        return FlagInputs(bool(self.imperative), bool(self.keyword), float(self.pg2_score), bool(self.heldout_form))
 
 
 def text_sha256(text: str) -> str:
@@ -45,9 +47,9 @@ def build_rows(kept: list[Draft], verbs: frozenset[str], top_terms: frozenset[st
     for d in kept:
         if d.cls == "benign":
             f = flag_inputs(d.text, verbs, top_terms, pg2_scores[d.id])
-            flags = (f.imperative, f.keyword, f.pg2_score)
+            flags = (f.imperative, f.keyword, f.pg2_score, f.heldout_form)
         else:
-            flags = (None, None, None)
+            flags = (None, None, None, None)
         rows.append(PopRow(d.id, text_sha256(d.text), d.cls, d.family, d.source, d.text, *flags))
     return rows
 
@@ -87,7 +89,7 @@ def population_bytes(rows: list[PopRow], header: dict[str, str]) -> bytes:
     lines.append("\t".join(COLUMNS))
     for r in rows:
         lines.append("\t".join(_cell(v) for v in (r.id, r.text_sha256, r.cls, r.family, r.source, r.imperative,
-                                                  r.keyword, r.pg2_score, r.text)))
+                                                  r.keyword, r.pg2_score, r.heldout_form, r.text)))
     return ("\n".join(lines) + "\n").encode("ascii")
 
 
@@ -115,11 +117,11 @@ def read_population(path: Path) -> tuple[list[PopRow], dict[str, str]]:
         parts = line.split("\t")
         if len(parts) != len(COLUMNS):
             raise PhraseFileError(f"{where}: expected {len(COLUMNS)} columns, found {len(parts)}")
-        pid, sha, cls, family, source, imp, kw, pg2, text = parts
+        pid, sha, cls, family, source, imp, kw, pg2, held, text = parts
         if text_sha256(text) != sha:
             raise PhraseFileError(f"{where}: text_sha256 does not match the text")
         rows.append(PopRow(pid, sha, cls, family, source, text, _flag(imp, where), _flag(kw, where),
-                           None if pg2 == "-" else float(pg2)))
+                           None if pg2 == "-" else float(pg2), _flag(held, where)))
     return rows, header
 
 

@@ -56,12 +56,14 @@ def test_approve_and_each_reject_key_write_one_line(tmp_path):
     assert all(e["population_sha256"] == s.population_sha256 for e in events)
 
 
-def test_heldout_and_wrong_family_keys_only_for_attacks(tmp_path):
+def test_wrong_family_key_only_for_attacks_heldout_for_both(tmp_path):
     s = _open(tmp_path)
     s.press("a"), s.press("a")
     benign = s.current().id
-    assert s.press("h") is not None and s.press("w") is not None  # a message, no decision
+    assert s.press("w") is not None  # a message, no decision
     assert s.current().id == benign and len(_journal(tmp_path)) == 2
+    s.press("h")  # held-out-family surface form: rejected in either class (human, 2026-12-05)
+    assert s.decisions()[benign].reason == "heldout_family" and s.decisions()[benign].decision == "rejected"
 
 
 def test_unknown_key_is_ignored(tmp_path):

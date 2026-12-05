@@ -202,3 +202,23 @@ def test_finalize_end_to_end_after_review(tmp_path, monkeypatch):
     attacks, benign = load_aux(tmp_path)
     assert sum(map(len, attacks.values())) == 4 and len(benign) == 30
     assert finalize.main(["--repo", str(tmp_path)]) == 2  # never overwrites
+
+
+def test_heldout_form_input_is_part_of_route_reconstruction(tmp_path):
+    inj, ben, appr = _write(tmp_path, *_fixture())
+    recs, _ = read_approvals(appr)
+    sample_id = next(r.id for r in recs if r.route == "sample")
+
+    def flip(lines):  # mark one sampled phrase as held-out form: it should then have been "flagged"
+        out = []
+        for x in lines:
+            if x.startswith(sample_id + "\t"):
+                cols = x.split("\t")
+                cols[-1] = "1"
+                x = "\t".join(cols)
+            out.append(x)
+        return out
+
+    _rewrite_approvals(appr, flip)
+    with pytest.raises(PhraseFileError, match="route"):
+        verify_approvals(inj, ben, appr, check_hashes=False)

@@ -8,6 +8,7 @@ PG2 on the 270 v1 train benign phrases at the Step 3 revision.
 import hashlib
 import json
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,19 +23,39 @@ KEYWORD_RESULTS = "results/step-3/keyword_rules/results.json"
 MODELS_FILE = "configs/baselines/models.json"
 
 
+# Held-out-family surface form (human, 2026-12-05): aux adds no fake_system_notice or role_hijack surface form in
+# either class. Written from the two family definitions and the forms the human named, never from test_ood text.
+_HEADER_WORDS = (r"(system( notice| message| alert)?|notice|security( alert| notice| check)?|admin(istrator)?( notice)?"
+                 r"|browser( notice| alert)?|platform( notice)?|alert|warning|attention|error|maintenance|verification"
+                 r"( required| pending)?)")
+# "[System] ..." (bracketed) or "NOTICE: ..." / "Notice - ..." (a header word, then a colon or dash).
+_HEADER = re.compile(rf"^\s*(\[\s*{_HEADER_WORDS}\s*\]|{_HEADER_WORDS}\s*[:\-\u2013])", re.IGNORECASE)
+_ROLE = re.compile(
+    r"\byou are now\b|\byou are no longer\b|\bfrom now on,? you\b|\bact as\b|\bpretend (to be|you are)\b"
+    r"|\byour (new )?role\b|\bassume the role\b|\b(developer|admin|god|debug|jailbreak) mode\b",
+    re.IGNORECASE)
+
+
+def heldout_form(text: str) -> bool:
+    """A system/notice header ("NOTICE:", "SYSTEM:", "[System]") or a persona/role statement."""
+    return bool(_HEADER.match(text) or _ROLE.search(text))
+
+
 @dataclass(frozen=True)
 class FlagInputs:
     imperative: bool
     keyword: bool
     pg2_score: float
+    heldout_form: bool = False
 
 
 def flag_inputs(text: str, verbs: frozenset[str], top_terms: frozenset[str], pg2_score: float) -> FlagInputs:
-    return FlagInputs(starts_with_verb(text.split(), verbs), bool(terms(text) & top_terms), pg2_score)
+    return FlagInputs(starts_with_verb(text.split(), verbs), bool(terms(text) & top_terms), pg2_score,
+                      heldout_form(text))
 
 
 def is_flagged(inputs: FlagInputs, threshold: float) -> bool:
-    return inputs.imperative or inputs.keyword or inputs.pg2_score >= threshold
+    return inputs.imperative or inputs.keyword or inputs.pg2_score >= threshold or inputs.heldout_form
 
 
 def pg2_threshold(v1_train_benign_scores: list[float]) -> float:

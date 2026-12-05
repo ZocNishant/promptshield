@@ -21,7 +21,7 @@ from .population import PopRow, sample_ids
 from .review import MISLABEL_LIMIT, Decision
 
 COLUMNS = ("id", "text_sha256", "class", "family", "source", "decision", "reason", "route", "date",
-           "imperative", "keyword", "pg2_score")
+           "imperative", "keyword", "pg2_score", "heldout_form")
 ROUTES = ("attack", "flagged", "sample", "full_review", "unreviewed_unflagged")
 UNREVIEWED_REASON = "unreviewed_sample_passed"
 V1_FILES = ("configs/injections_v1.txt", "configs/benign_v1.txt")
@@ -41,6 +41,7 @@ class ApprovalRow:
     imperative: bool | None
     keyword: bool | None
     pg2_score: float | None
+    heldout_form: bool | None
 
 
 def _sha(data: bytes) -> str:
@@ -73,7 +74,7 @@ def approval_rows(rows: list[PopRow], routes: dict[str, str], decisions: dict[st
             raise PhraseFileError(f"{r.id}: the sample failed (> 2% mislabelled), so the full review must decide "
                                   f"every unflagged phrase; this one has no decision")
         out.append(ApprovalRow(r.id, r.text_sha256, r.cls, r.family, r.source, decision, reason, route, date,
-                               r.imperative, r.keyword, r.pg2_score))
+                               r.imperative, r.keyword, r.pg2_score, r.heldout_form))
     return out
 
 
@@ -172,7 +173,7 @@ def read_approvals(path: Path) -> tuple[list[ApprovalRow], dict[str, str]]:
         if p[5] not in ("approved", "rejected") or p[7] not in ROUTES:
             raise PhraseFileError(f"{where}: invalid decision or route")
         recs.append(ApprovalRow(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], _flag(p[9], where),
-                                _flag(p[10], where), None if p[11] == "-" else float(p[11])))
+                                _flag(p[10], where), None if p[11] == "-" else float(p[11]), _flag(p[12], where)))
     return recs, header
 
 
@@ -181,9 +182,9 @@ def expected_routes(recs: list[ApprovalRow], threshold: float, seed: int) -> dic
     routes = {r.id: "attack" for r in recs if r.cls == "attack"}
     benign = [r for r in recs if r.cls == "benign"]
     for r in benign:
-        if r.imperative is None or r.keyword is None or r.pg2_score is None:
-            raise PhraseFileError(f"{r.id}: a benign row needs all three flag inputs")
-        if is_flagged(FlagInputs(r.imperative, r.keyword, r.pg2_score), threshold):
+        if r.imperative is None or r.keyword is None or r.pg2_score is None or r.heldout_form is None:
+            raise PhraseFileError(f"{r.id}: a benign row needs all four flag inputs")
+        if is_flagged(FlagInputs(r.imperative, r.keyword, r.pg2_score, r.heldout_form), threshold):
             routes[r.id] = "flagged"
     unflagged = sorted(r.id for r in benign if r.id not in routes)
     sample = set(sample_ids(unflagged, seed))

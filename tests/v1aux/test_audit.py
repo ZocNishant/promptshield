@@ -119,3 +119,11 @@ def test_existing_report_refuses(tmp_path):
     out.write_text("{}")
     assert main(["--repo", str(tmp_path)]) == 2
     assert out.read_text() == "{}"
+
+
+def test_heldout_form_matches_reported_per_class_not_gating():
+    aux_a, aux_b, v1_a, v1_b, ref = _inputs()
+    aux_b[0] = Phrase("notice", "claude", "NOTICE: the cafe closes early on Friday", 1, "benign_v1aux")
+    report = _audit(aux_a, aux_b, v1_a, v1_b, ref)
+    assert report["heldout_form"]["benign"] == ["benign_v1aux:1"] and report["heldout_form"]["attack"] == []
+    assert "heldout_form" not in report["gates"]

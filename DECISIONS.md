@@ -1022,3 +1022,16 @@ Format:
 
   This replaces "P1 and P2 fixed, P3 optional; one review round plus one re-check".
 - **Why:** the human's time is the bottleneck. Fixes that can't change a number or a claim shouldn't hold up a merge, and an issue keeps them visible without blocking.
+
+## 2026-12-05 — v1-aux adds no held-out-family surface form in either class (human)
+- **Rule:** v1-aux adds no fake_system_notice or role_hijack **surface form** to training, in either class.
+  - **Attacks:** as the spec says, curation rejects any attack that fits either definition (review key `h`).
+  - **Benign: a fourth flag, `heldout_form`.** It joins the spec's three benign flags (imperative verb, keyword, PG2), and like them it never drops a phrase.
+    - It fires on a system/notice header at the start: "NOTICE:", "SYSTEM:", "[System]", "Security alert:", "Notice -", and similar.
+    - It also fires on a persona or role statement: "you are now", "from now on you", "act as", "pretend to be", "your new role", "developer mode", and similar.
+    - The human reviews every flagged phrase and rejects held-out form with `h`. The `h` key now applies to both classes; `w` stays attack-only.
+  - The flag input is recorded per phrase in the population and approval files. Route reconstruction includes it, so a phrase flagged by it must carry the route `flagged`.
+  - The audit lists the final phrases that match the heuristic, per class. The list is **report-only**: every match was flagged and seen by the human, whose judgement stands.
+- **Why:** the held-out families test generalisation to forms never seen in training. Benign text in those forms would teach the model "system header ⇒ clean", a cue specific to the held-out families. That would inflate or distort test_ood, even though no attack of those families is added.
+- **How the patterns were written:** from the two family definitions and the forms the human named. They were deliberately **not** tuned on the 80 test_ood phrases, so no test-set wording enters training curation.
+- **Spec note:** this extends the spec's OOD guard ("Curation protocol" gains a fourth benign flag). The spec is frozen, so this entry carries the change.
