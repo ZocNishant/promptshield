@@ -18,9 +18,9 @@ import sys
 from pathlib import Path
 
 from . import cli
-from .cli import first_difference  # noqa: F401  (re-exported; moved to cli.py)
 from .bootstrap import paired_difference
 from .breakdowns import bootstrap_seed
+from .cli import first_difference
 from .dataset import EVAL_SPLITS, SPLIT_FILE, load_eval_dataset
 from .evaluate import compute_results, load_predictions
 from .predictions import REPO, predictions_name, read_header
