@@ -26,7 +26,7 @@ from promptshield.generator.splitfile import split_file_bytes
 
 REPO = Path(__file__).resolve().parents[1]
 # A test marked with a dependency group is skipped when that group isn't installed.
-GROUP_MODULES = {"ocr": ("rapidocr", "onnxruntime", "pytesseract"), "ml": ("torch", "transformers"),
+GROUP_MODULES = {"ocr": ("rapidocr", "onnxruntime", "pytesseract"), "ml": ("torch", "transformers", "timm"),
                  "api": ("openai",)}
 
 

@@ -1,0 +1,130 @@
+{
+ "decisions": {
+  "epoch_cut_needed": false,
+  "failed_configs": [],
+  "reopen_input": false,
+  "reopen_no_resume": false,
+  "reopen_step5_scope": false,
+  "reopen_step5_scope_reason": null,
+  "suggested_epochs": 12,
+  "suggested_epochs_reason": null,
+  "suggested_updates": 9564
+ },
+ "inputs": {
+  "images_per_run": 9450,
+  "n_units": 283.25,
+  "sessions": [
+   {
+    "configs": [
+     "deit_s16",
+     "resnet50",
+     "resnet50_kan",
+     "resnet50_mlp"
+    ],
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "hours": 0.14926666666666666,
+    "r_gpu": 12.35,
+    "units": 1.843443333333333
+   },
+   {
+    "configs": [
+     "mambavision_t"
+    ],
+    "gpu": "NVIDIA L4",
+    "hours": 0.24047500000000002,
+    "r_gpu": 2.73,
+    "units": 0.6564967500000001
+   }
+  ],
+  "spike_hours": 0.38974166666666665,
+  "spike_units": 2.499940083333333,
+  "step5_runs": 15,
+  "updates": 9564
+ },
+ "per_config": {
+  "deit_s16": {
+   "e2e_mean_s": 0.14343852430000198,
+   "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+   "gpu_max_s": 0.13553591999999526,
+   "gpu_mean_s": 0.13520912554999995,
+   "infer_h": 0.005943253189453235,
+   "loader_bound_s": 0.04155760904999966,
+   "r_gpu": 12.35,
+   "run_h": 0.38701159941312513,
+   "t_upd_s": 0.14343852430000198,
+   "t_upd_term": "e2e_mean",
+   "train_h": 0.3810683462236719,
+   "units_per_run": 4.779593252752095
+  },
+  "mambavision_t": {
+   "e2e_mean_s": 0.7712849641999969,
+   "gpu": "NVIDIA L4",
+   "gpu_max_s": 0.7528291800000488,
+   "gpu_mean_s": 0.7489417408000009,
+   "infer_h": 0.04029795625898433,
+   "loader_bound_s": 0.10191726625000115,
+   "r_gpu": 2.73,
+   "run_h": 2.0893450111503094,
+   "t_upd_s": 0.7712849641999969,
+   "t_upd_term": "e2e_mean",
+   "train_h": 2.049047054891325,
+   "units_per_run": 5.703911880440344
+  },
+  "resnet50": {
+   "e2e_mean_s": 0.1962213529199994,
+   "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+   "gpu_max_s": 0.1923402479999936,
+   "gpu_mean_s": 0.19192579870000087,
+   "infer_h": 0.01171057197187504,
+   "loader_bound_s": 0.0422306744000025,
+   "r_gpu": 12.35,
+   "run_h": 0.5330052995626735,
+   "t_upd_s": 0.1962213529199994,
+   "t_upd_term": "e2e_mean",
+   "train_h": 0.5212947275907984,
+   "units_per_run": 6.582615449599017
+  },
+  "resnet50_kan": {
+   "e2e_mean_s": 0.19621387308000066,
+   "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+   "gpu_max_s": 0.1906994779999991,
+   "gpu_mean_s": 0.19047389954999971,
+   "infer_h": 0.01164971329101596,
+   "loader_bound_s": 0.03719393665000155,
+   "r_gpu": 12.35,
+   "run_h": 0.5329245694402177,
+   "t_upd_s": 0.19621387308000066,
+   "t_upd_term": "e2e_mean",
+   "train_h": 0.5212748561492018,
+   "units_per_run": 6.581618432586689
+  },
+  "resnet50_mlp": {
+   "e2e_mean_s": 0.19485312214000486,
+   "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+   "gpu_max_s": 0.19075215800000933,
+   "gpu_mean_s": 0.19054750455000544,
+   "infer_h": 0.01159621713632788,
+   "loader_bound_s": 0.04093298645000232,
+   "r_gpu": 12.35,
+   "run_h": 0.5292560116216074,
+   "t_upd_s": 0.19485312214000486,
+   "t_upd_term": "e2e_mean",
+   "train_h": 0.5176597944852795,
+   "units_per_run": 6.536311743526851
+  }
+ },
+ "step4": {
+  "cap": 141,
+  "fits": true,
+  "planned": 41.99563278092744,
+  "two_thirds_cap": 94.0
+ },
+ "step5": {
+  "budget": 142.25,
+  "fits": true,
+  "projection": 90.55215227671499,
+  "projection_12": 70.94321704613444,
+  "projection_15": 90.55215227671499,
+  "runs_used": 15
+ }
+}

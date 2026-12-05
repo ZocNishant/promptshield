@@ -43,7 +43,7 @@ These outputs are used later:
    - On whatever Colab GPU it gets, measure **repeated complete optimizer updates** at 1280×800: the effective batch of 8 pairs (accumulated if needed), forward + backward, AdamW step with its state allocated, bf16 autocast, frozen-statistics BN.
      - Configurations: ResNet-50, ViT-S/16 (interpolated position embeddings, sdpa), MambaVision-T, and the KAN head on one backbone.
      - Report peak memory after optimizer-state allocation, mean and max time per update over 20 updates (after 5 warm-up updates), the micro-batch size used, and whether the mamba-ssm kernels install and run.
-     - **L4 is measured only if an L4 is available** during 4a. Otherwise the spec's L4 fallback stays **"unmeasured"**, and no confirmatory run may use an L4 until a spike run on an L4 has been recorded.
+     - Each configuration records the GPU it ran on and that GPU's rate. Configurations measured in different sessions on different supported GPUs may be merged into one report; there is no separate full spike per GPU type. *(Amended 2026-12-05, human, for GPU availability: this replaces "L4 measured only if available; no confirmatory run on an L4 until a spike run on an L4".)*
    - Compute the Step 4 cap and the Step 5 projection from the measured update times and that GPU's unit rate.
    - **Reopen rules:**
      - any backbone fails at 1280×800 → the input decision is reopened before Step 4 code;
@@ -310,6 +310,8 @@ L = (1/I)·Σᵢ ℓᵢᵐᵍ + λ·(1/I)·Σᵢ ℓᵢᵖᵃᵗ + μ·(1/P)·Σ
 - Each micro-batch's loss is its **sum** of per-example terms divided by the **whole update's** I and P, as in the update loss above, not by its own size. The accumulated gradient then equals the full-update gradient up to float order, for regular and short updates alike.
 - **Gradient clipping** (global norm 1.0) is applied **once**, after the last micro-batch, then the AdamW step.
 - Frozen-statistics BN means no other cross-sample term exists.
+- **Stochastic layers** *(added 2026-12-05, Codex P3; for 4e and Step 5)*: the equivalence above is exact (up to float order) only for a deterministic forward pass. MambaVision-T's pinned constructor keeps stochastic depth (drop-path 0.2) on in train mode; with it, a split update draws its random masks per micro-batch, so the accumulated update equals the unsplit one **in expectation, not sample for sample**. The loss weighting is unchanged. 4e records the drop-path rate per run (the backbone info has it) and states this beside any MambaVision run whose micro-batch is under 8 pairs; ResNet-50 and DeiT-S (no drop-path in their pinned configs) are unaffected.
+- **Sizing the micro-batch** (8, 4, 2, 1 pairs) uses disposable state: each candidate runs one full update on a fresh optimizer, and the model's weights are restored afterwards, so the run's weights and optimizer start untouched by the probe.
 - Micro-batch size and accumulation count are recorded per run.
 
 ### Augmentation (training only)
@@ -333,9 +335,9 @@ L = (1/I)·Σᵢ ℓᵢᵐᵍ + λ·(1/I)·Σᵢ ℓᵢᵖᵃᵗ + μ·(1/P)·Σ
 
 - **Optimizer:** AdamW.
   - Learning rate 1e-4 for the backbone, 1e-3 for the heads.
-  - Weight decay 0.05, except none on biases, BN γ/β and head biases.
+  - Weight decay 0.05, except none on every bias (head biases included), every norm layer's weights (BN γ/β, LayerNorm), the parameters a model lists in timm's `no_weight_decay()` (DeiT: `pos_embed`, `cls_token`), and parameters a model marks `_no_weight_decay = True` (MambaVision's Mamba `A_log` and `D`). *(Amended 2026-12-04 in PR 4a, human; applies to 4e and Step 5. Implemented in `param_groups` in PR 4a after Codex review, 2026-12-05; a test asserts zero decay on both.)*
   - Linear warmup over 500 updates, then cosine decay to 0 at the run's last update.
-  - Gradient clipping at a global norm of 1.0, once per update.
+  - Gradient clipping at a global norm of 1.0, once per update. Before every optimizer step the update loss and the global gradient norm must be finite; otherwise the update raises with no step taken (a train-side failure). *(Added 2026-12-05, Codex P2.)*
   - bf16 autocast, with the heads in fp32.
 - **Aux arm:**
   - **Epoch:** 5,400 aux pairs + 972 v1 pairs = 6,372 pairs. That is 796 full updates of 8 pairs plus 1 short update of 4 pairs = **797 updates**.
@@ -408,10 +410,13 @@ L = (1/I)·Σᵢ ℓᵢᵐᵍ + λ·(1/I)·Σᵢ ℓᵢᵖᵃᵗ + μ·(1/P)·Σ
 | Machine | Work |
 | --- | --- |
 | Mac (M3) | drafting tooling, the v1-aux and probe renders, every audit, the oracle refits, the harness, `compare` and the summary, all fast tests, and a **training smoke test** (20 pairs, 10 updates, CPU or MPS: the loop runs and the loss is finite). No full training run. |
-| Colab G4 | the spike and the 6 training runs: aux and no-aux × seeds 0, 1, 2 |
+| Colab GPU: G4, A100, H100 or L4 | the spike and the 6 training runs: aux and no-aux × seeds 0, 1, 2 |
 
-- **L4 fallback (24 GB):** if no G4 is available, a run may use an L4 with gradient accumulation as defined under Labels and loss (same effective update, clip once after accumulation).
-  - **Status: unmeasured** until 4a (or a later spike run) records repeated complete accumulated updates on an L4. No confirmatory run may use an L4 before that.
+- **Supported GPUs** *(amended 2026-12-05, human, for GPU availability: runs use whichever supported GPU Colab gives; this replaces "G4, with an L4 fallback only after it is measured")*:
+  - **G4** (RTX PRO 6000 Blackwell, sm_120), **A100** (sm_80), **H100** (sm_90) and **L4** (sm_89), checked by compute capability (`python -m promptshield.gpu`). Every entry point resolves **one** CUDA device (`cuda` or `cuda:N`), checks that device, makes it current, and uses it for allocation, synchronisation, memory counters and the recorded GPU (index and UUID) *(2026-12-05, Codex P2)*. Devices come from an explicit allow-list: the checked CUDA forms, and `cpu` or `mps` for tests; an unknown accelerator (`xpu:0`) or a malformed CUDA string (`cuda:x`) gets the same controlled refusal *(2026-12-05, Codex re-check P2)*.
+  - **Refused** with the reason, before anything runs: the **T4** (no native bf16), **TPU** runtimes (not CUDA), and any other GPU.
+  - Runs in one comparison (aux vs no-aux, Step 5's backbones) **need not use the same GPU type.** The GPU type is recorded per run and shown in **every results table** (a GPU column: `spike.md`, the per-run tables and the summary). Cross-GPU agreement relies on the tier-2 tolerance (see Reproducibility); this is a threat to validity in `paper/notes.md`.
+- **Micro-batch on a smaller GPU:** every run picks, at its start, the largest micro-batch of 8, 4, 2 or 1 pairs whose complete accumulated update fits on its GPU, with gradient accumulation as defined under Labels and loss. The **effective update is identical on every GPU** (8 pairs, losses normalised by the whole update, clip once after accumulation). That micro-batch is the run's locked micro-batch; if not even 1 pair fits, the run doesn't start and is infrastructure, re-run on a larger GPU.
   - The GPU type, micro-batch size and accumulation count are recorded per run.
 - **Data on Colab:**
   - `v1.zip` and `v1-aux.zip` are copied from Drive, SHA-256-checked, and unpacked to the VM's local disk. Training never reads images through the Drive mount.
@@ -419,11 +424,12 @@ L = (1/I)·Σᵢ ℓᵢᵐᵍ + λ·(1/I)·Σᵢ ℓᵢᵖᵃᵗ + μ·(1/P)·Σ
 - **Seeds:** the seed controls head init, the v1 sampling plan, batch order and augmentation. `torch.use_deterministic_algorithms(True)` is used where supported, and its fallbacks are listed in `environment.json`.
 - **No resume.** A run that stops is re-run from the start. This is reopened if the spike projects a single run over 2 h.
 - **Budget, in Colab compute units:**
-  - **N** = the human's remaining units and **R_gpu** = each GPU type's rate in units per hour. Both are recorded in 4a from the human's Colab page (a screenshot or the exact text, in DECISIONS) before any run.
+  - **N** = the human's remaining units and **R_gpu** = each GPU type's rate in units per hour. N is recorded in 4a, and R_gpu in every session, from the human's Colab page (a screenshot or the exact text, in DECISIONS) before any run.
+  - **Spend is tracked from the units actually spent per run** *(amended 2026-12-05)*: each session's VM hours × the rate of the GPU it got, recorded in `environment.json` (and, for the spike, per session in `spike.json`). The cap applies to the sum of actual units.
   - **Step 4 cap = ⌊N/2⌋ units.** It covers the spike, the 6 runs, inference and re-runs. Step 5 gets the rest.
   - **U** is the update count per run: 9,564 canonically, or the post-cut value after the one allowed budget change.
-  - **Planned Step 4 spend** = R_gpu × (spike hours + 6 × U × the measured time per update + inference hours), using the measured GPU. It must be ≤ **2/3 of the cap**, so a third stays for re-runs. Otherwise epochs are cut once, before Lock 1 (see Training recipe).
-  - **Step 5 projection,** in 4a: R_gpu × (Σ over 12 runs of that configuration's measured time per update × U, plus inference). The 12 runs are ResNet-50, ViT-S/16 and MambaVision-T × 3 seeds, plus the KAN head × 3 seeds on one backbone. It must be ≤ N − ⌊N/2⌋, or Step 5's scope is reopened before Step 4 training.
+  - **Planned Step 4 spend** = the spike's actual units + R_gpu × 6 × (U × the measured time per update + inference hours), using the GPU each configuration was measured on and its rate. It must be ≤ **2/3 of the cap**, so a third stays for re-runs. Otherwise epochs are cut once, before Lock 1 (see Training recipe).
+  - **Step 5 projection,** in 4a: Σ over 15 runs of that configuration's R_gpu × (measured time per update × U, plus inference), each at the rate of the GPU it was measured on. The 15 runs are ResNet-50, ViT-S/16 (DeiT-S) and MambaVision-T × 3 seeds, plus the KAN head and its MLP-head partner × 3 seeds each on ResNet-50. It must be ≤ N − ⌊N/2⌋, or Step 5's scope is reopened before Step 4 training. The 12-run figure (without the MLP partner) is also shown, **for reference only: the reopen decision is always on 15 runs** (the budget tool has no 12-run switch). *(Amended 2026-12-04 in PR 4a, human Q-B: 12 → 15 runs; 2026-12-05, Codex P2.)*
   - **After a cut,** both projections are recomputed with the new U and rechecked before Lock 1, and U is recorded in Lock 1.
 
 ### Evaluation and statistics
@@ -706,8 +712,8 @@ checkpoints/step-4/                                        # git-ignored; SHA-25
 - **Identical (tier 1):**
   - the v1-aux phrase files and approvals, the exposure-balancing plan, the `sampling_plan.json` files, augmentation parameters, patch labels, fold assignments, and all audit outputs, given the same commit and inputs, on any machine;
   - every harness statistic, given the same predictions files.
-- **Tier 2 (±0.005 AUROC):** training and inference re-run on the **same GPU type** with the same software versions. GPU kernels and bf16 make bit-identity unrealistic; deterministic-op fallbacks are listed in `environment.json`.
-- **Not guaranteed:** identity across GPU types (G4 vs L4) beyond tier 2; the rendered PNG bytes across Chromium versions (as in v1, recorded per dataset).
+- **Tier 2 (±0.005 AUROC):** training and inference re-run with the same software versions on **any supported GPU type** (G4, A100, H100, L4). GPU kernels and bf16 make bit-identity unrealistic; deterministic-op fallbacks are listed in `environment.json`. *(Amended 2026-12-05, human, for GPU availability: was "on the same GPU type". Agreement across GPU types within tier 2 is assumed, not measured; see `paper/notes.md`.)*
+- **Not guaranteed:** bit-identity across GPU types or micro-batch sizes; the rendered PNG bytes across Chromium versions (as in v1, recorded per dataset).
 - **Recorded:**
   - git commit and dirty flag (training refuses a dirty tree);
   - run arguments and the config hash;
@@ -773,8 +779,8 @@ checkpoints/step-4/                                        # git-ignored; SHA-25
 ## Supported platforms (required)
 
 - **macOS (M3) and Linux (Colab)** only, as before. Windows paths are out of scope.
-- **GPU training:** CUDA on a Colab G4. An L4 only after it has been measured (see Compute). CPU or MPS on the Mac is only for the smoke test.
-- **mamba-ssm** (Step 5) must work on the Colab GPU type. The spike checks this. It isn't required on the Mac.
+- **GPU training:** CUDA on a Colab G4, A100, H100 or L4 (see Compute); T4 and TPU are refused. CPU or MPS on the Mac is only for the smoke test.
+- **mamba-ssm** (Step 5) must work on the session's GPU. Its wheel is built per GPU arch (sm_80, sm_89, sm_90, sm_120) with `third_party/mamba-ssm/c++20.patch` and kept on Drive keyed by arch. The kernel check (forward and backward against the reference scan, 64 comparisons including a 48-window batch per stage) runs **in every session on that session's GPU** and gates MambaVision's use. *(Amended 2026-12-05, Codex P1/P2:)* the wheel's compiled CUDA targets must be exactly the session's arch; it is installed replacing any installed mamba-ssm, and the installed extension's SHA-256 must be the wheel's; a run uses MambaVision only with a passing, complete install record of **its own session, VM and device for the extension installed now**, and repeats the check in its own process. *(Amended 2026-12-05, Codex re-check P2/P3:)* the ELF and PTX listings are read in separate `cuobjdump` calls with target suffixes kept (`sm_90a` is not `sm_90`); the ELF targets must be exactly the session's arch and there must be no PTX. The install verdict requires the checker's reported device and exactly the distinct set of 64 (case, dtype, tensor) comparisons. It isn't required on the Mac.
 
 ## Destructive operations (required)
 
@@ -919,7 +925,7 @@ v1-aux and the probes are generated data. The v1 generator's target-vs-decoy gua
 
 20. **Probe renders:** 20 pages each; scale-probe skips are counted.
 21. **Smoke test:** 20 pairs, 10 updates on CPU or MPS; finite loss; predictions (score and logit) written in the contract format.
-22. **Spike:** run on Colab, with `spike.json` complete for all four configurations on the GPU it got, and L4 marked measured or unmeasured.
+22. **Spike:** run on Colab, with `spike.json` complete for all configurations, each with the GPU and rate it was measured on. Every Colab run writes into a new session folder (`promptshield.spike.session`), every part carries its session id and workload, and the export to Drive refuses unless the session's steps succeeded *(2026-12-05, Codex P1/P2)*. The dataset archive is verified and unpacked into a new, session-specific folder by the recorded `data` step; its success is a prerequisite of every measurement and of the export. Every recorded step first checks the session is this VM's. The export is staged beside its destination, checked file by file and promoted last *(2026-12-05, Codex re-check P1/P2)*.
 23. **End to end:** `evaluate` and `compare` in Step 4 mode on one real seed's predictions.
 
 **By the human, by eye:**
@@ -937,6 +943,9 @@ v1-aux and the probes are generated data. The v1 generator's target-vs-decoy gua
   - Holm families 1 and 2;
   - KAN scope (one backbone or each) fixed before its Lock 1;
   - ViT-S/16 at 4,000 tokens with interpolated position embeddings is recorded as a threat (outside its pretraining regime);
+  - ViT-S/16 is DeiT-S (`deit_small_patch16_224`, ImageNet-1k only), so all three backbones share ImageNet-1k-only pretraining (DECISIONS 2026-12-04, 4a);
+  - the KAN head's comparison partner (family 2) is an MLP head of the same shape [4096 → 64 → 1], not the linear head, with parameter counts reported for both (DECISIONS 2026-12-04, 4a);
+  - **edge-window padding is a threat:** at 1280×800 MambaVision-T's own code zero-pads its attention stages' maps to whole windows (stage 2, 50×80 at window 14: +6 rows, +4 columns; stage 3, 25×40 at window 7: +3 rows, +2 columns), so the bottom and right edge windows attend over zero padding. This is recorded as a fact, not changed (human, 2026-12-04, Q-A);
   - scope reopened if the 4a projection doesn't fit N − ⌊N/2⌋.
 - **Step 6:** external screenshots are normalised to **device-scale-factor 1** before scoring, by downscaling by their known or estimated DPR. The rule (including how DPR is estimated) is fixed in the Step 6 spec **before any external data is scored**.
 - **Step 7:** the patch head and slot selection are the starting point for XAI-vs-true-box comparisons.

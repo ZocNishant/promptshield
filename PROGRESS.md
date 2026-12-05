@@ -384,3 +384,61 @@ Format:
   1. The human reads the diff and merges.
   2. 4a: feasibility spike, with N and R_gpu recorded from the human's Colab page.
 - **Blockers:** none.
+
+## PR 4a — step-4a-spike — 2026-12-05
+- **Done:**
+  - Plan `docs/plans/step-4a-plan.md` (approved by the human, with answers to Q-A and Q-B).
+  - Model wrappers in `src/promptshield/models/`: frozen-statistics BN; ResNet-50, DeiT-S and MambaVision-T backbones at native 1280×800, each giving a 25×40 map (a wrong grid is a failure, never adapted); linear, MLP and KAN image heads ([4096 → 64 → 1]), patch head, fp32 heads under bf16 autocast; AdamW groups per the spec. efficient-kan vendored verbatim with its MIT licence and a README credit.
+  - Spike in `src/promptshield/spike/`: config pins (`configs/step4/spike.json`); one complete accumulated update with micro-batch fallback and once-only clipping; update, inference, loader and end-to-end timing; the per-config run CLI (a failure is a result); the report merge (N, R_gpu, Colab text, VM uptime); the budget formulas and the four decisions (`budget.json`, `spike.md`).
+  - Notebook `notebooks/step4a_spike_colab.ipynb`.
+  - Tests: `tests/models/`, `tests/spike/` (pure-Python ones run in CI; torch ones need `uv sync --group ml`). Local run: `uv run pytest` → 1213 passed, 2 skipped (after the review fixes).
+  - DECISIONS: "Step 4a: spike choices". Spec amended: Step 5 projection on 15 runs; Step 5 notes (DeiT-S, MLP partner, edge-window padding threat).
+  - **After the human's review (2026-12-04):**
+    - MambaVision-T is built from its pinned remote code with a strict state-dict load (252 tensors, zero missing and zero unexpected). It reproduces a committed transformers 4.57.6 reference fixture within 1e-4 (observed 4.8e-7). The xfail is removed.
+    - Weight decay is off for every bias, every norm weight (BN, LayerNorm) and timm's `no_weight_decay()` names (DeiT `pos_embed`, `cls_token`). The spec's recipe is amended (applies to 4e).
+    - DECISIONS entry for both.
+  - **Spike run (2026-12-05, RTX PRO 6000 Blackwell, N 283.25, R 12.35):**
+    - Results committed in `results/step-4/spike/`, with `mamba_install.log`; DECISIONS "Step 4a: spike result".
+    - ResNet-50, DeiT-S, KAN and MLP: all ok at 8 pairs, 0.39–0.53 h per run. Step 4 fits (41.3 of 94 units); no-resume holds.
+    - `mambavision_t` failed at build. mamba-ssm 2.3.2.post1 has no wheel for torch ≥ 2.14, its `setup.py` forces C++17, and the notebook installed it into Colab's system Python 3.13 instead of the project venv.
+    - `reopen_input` is set by that build failure, not by the input size.
+  - **MambaVision re-run path (human chose option 2; DECISIONS 2026-12-05):**
+    - `third_party/mamba-ssm/c++20.patch` (C++20 per upstream PR #1000; sm_89 and sm_120 only) with mamba's Apache-2.0 `LICENSE`; pins in `configs/step4/mamba_build.json`.
+    - `promptshield.spike.mamba_install` installs into the venv with locked packages pinned; it builds and installs from the patched sdist, or later installs the recorded wheel from Drive. No causal-conv1d. The main notebook's install cell now uses it.
+    - `promptshield.spike.mamba_check`: forward and backward against the reference scan, at upstream's tolerances. It gates the wheel's save to Drive and the `mambavision_t` run (new stage `kernel_check`).
+    - `promptshield.spike.ref_scan_timing`: the reference-scan update time, as a data point only. The reference scan moved to `src/promptshield/models/mamba_reference.py`.
+    - Notebook `notebooks/step4a_mamba_rerun_colab.ipynb` (MambaVision only, outputs in `results/step-4/spike-rerun/`).
+  - **Any supported Colab GPU (human, 2026-12-05; DECISIONS):**
+    - `promptshield.gpu` supports G4, A100, H100 and L4, and refuses T4, TPU and other GPUs. The run, install and timing CLIs and both notebooks check it.
+    - The patch builds one arch per wheel (80, 89, 90 or 120). Wheels are keyed by arch on Drive and in `mamba_build.json`, and the kernel check runs every session on that GPU.
+    - Report schema `step4a-spike/2`: sessions with their own GPU and rate, `--prior-report`, and parts from different GPUs merge. The budget is costed per config at its own rate, with spike units actually spent; `spike.md` has GPU columns.
+    - Spec, paper threats line, and tests updated. Local run: `uv run pytest` → 1260 passed, 2 skipped; `uv run ruff check` clean.
+  - **MambaVision re-run (2026-12-05, L4; DECISIONS "Step 4a: re-run result"):**
+    - Results committed in `results/step-4/spike-rerun/`. The kernel check passed on sm_89, and later on sm_120 in a G4 session. Both wheels are recorded in `configs/step4/mamba_build.json`.
+    - MambaVision-T: 0.771 s per update on the L4, 2.05 h and 5.7 units per run.
+    - All reopen flags are false. Step 4 planned 42.0 of 94 units; Step 5's 15-run projection is 90.6 of 142.25.
+    - The reference scan takes 9.3 s per update (about 12× slower), so it is not viable and the kernel is required.
+  - **Codex review fixes (head 4aa5a9b; DECISIONS "Codex review of PR #33"):**
+    - All P1, P2 and P3 findings are fixed, with no Colab re-run. DECISIONS confirms from the committed logs and parts that the committed measurements were unaffected.
+    - New `promptshield.spike.session`: a fresh session folder, recorded steps, and a gated export. Both notebooks are rewritten around it.
+    - Install record bound to session, VM, device and extension hash; wheel-target check with `cuobjdump`; `--reinstall-package`; the in-run kernel check.
+    - `gpu.resolve(cuda:N)`. `_no_weight_decay` is honoured, so the 4e item is done.
+    - Finite loss and gradient-norm check before every step; disposable sizing probe.
+    - Part provenance and the merger's session checks; the Step 5 decision always on 15 runs.
+    - Drop-path scope note; kernel check with 48-window batches, dtype checks and `worst_ratio`.
+  - **Codex final re-check (head 3c6b5a8; DECISIONS "Codex final re-check … spike tooling frozen"):**
+    - CI on 3c6b5a8 failed in tests only: hand-written sessions with `boot_id: None` were refused on Linux, which has a real boot id. One torch test wasn't marked `ml`. Fixed with `tests/spike/conftest.py` and the marker.
+    - P1: the recorded `session data` step verifies and unpacks into `data/sessions/<id>/`. `run` and export require it.
+    - P2 fixes:
+      - separate ELF and PTX `cuobjdump` listings with suffixes kept, exact native target and no PTX;
+      - a device allow-list;
+      - a staged Drive export promoted last, and a VM check before each recorded step;
+      - the probe restores the RNG state and module modes;
+      - qualified DECISIONS claims, and 384 windows per stage.
+    - P3: the install verdict needs the distinct 64 cases and the checker's device.
+    - Frozen (spike-only): prior-report provenance and same-VM uptime, in issue #34. Both spike notebooks raise in their first cell.
+    - The review is closed after the re-check. Code reused by 4e is re-reviewed in 4e.
+- **Next:**
+  1. The human runs `uv run pytest`, reads the diff and merges.
+  2. 4e: record the drop-path rate per run and state the in-expectation equivalence beside any MambaVision run under 8 pairs per micro-batch.
+- **Blockers:** none for 4a. Open for Step 5's plan: a MambaVision run on an L4 trains for 2.05 h, just over the 2 h no-resume line, which applies to Step 4 runs only.

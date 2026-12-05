@@ -756,3 +756,259 @@ Format:
 
 ## 2026-12-04 — Step 4 spec frozen
 - Step 4 spec frozen after the review + re-check round; further gaps are fixed in the implementing PRs, each with its own review.
+
+## 2026-12-04 — Step 4a: spike choices (human, answering the 4a questions; plan `docs/plans/step-4a-plan.md`)
+- **KAN:** `efficient-kan` (Blealtan), `KANLinear`/`KAN` vendored **verbatim** at commit `7b6ce1c87f18c8bc90c208f6b494042344216b11` into `src/promptshield/models/kan.py`, with an attribution header, its MIT licence (`LICENSE-efficient-kan`) and a README Credits line. B-splines, grid 5, order 3 (the defaults). Lint exceptions for that file are in `pyproject.toml`, so it stays diffable against upstream.
+  - KAN image head: [GAP; GMP] 4096 → KAN[4096 → 64 → 1] on ResNet-50, 2,622,080 parameters. Patch head unchanged.
+  - **Step 5's KAN comparison partner is an MLP head of the same shape** [4096 → 64 → 1] (Linear, GELU, Linear; 262,273 parameters), not the linear head (4,097). Parameter counts are reported for both. The spike measures the MLP head too (`resnet50_mlp`).
+- **MambaVision-T:** `nvidia/MambaVision-T-1K` through transformers `trust_remote_code`, revision `b1de77e17599566d98efb701c0231b1095dc3a67`. The report records the SHA-256 of the downloaded remote-code `.py` files. If it fails, or our wrapper would need padding or resizing at 1280×800, the spike reports a failure with the exact error; any workaround is the human's decision after the report. The map used is the last stage's output through the model's own final BatchNorm (frozen), as in pretraining.
+  - **The model's own window padding is a recorded fact, not a failure (Q-A):** at 1280×800 its attention stages zero-pad to whole windows: stage 2 (50×80, window 14): +6 rows, +4 columns; stage 3 (25×40, window 7): +3 rows, +2 columns. Padding our wrapper adds would be a failure. Edge-window padding is noted as a Step 5 threat (spec, Notes for later steps).
+- **ViT-S/16 is DeiT-S:** timm `deit_small_patch16_224` (non-distilled, ImageNet-1k only), weights `timm/deit_small_patch16_224.fb_in1k` at revision `91327a9c99f98fe6b524cd4d397b7226b80e1365`. Built at img_size (800, 1280) with interpolated position embeddings (14×14 → 50×80), sdpa required (`fused_attn`). The 50×80 token map is 2×2 average-pooled to 25×40, then the same heads. **Why:** all three backbones then have ImageNet-1k-only pretraining, so Step 5 compares architectures, not pretraining data. timm 1.0.31 (and einops, which MambaVision's remote code imports) added to the `ml` group.
+- **Budget inputs:** per configuration, time per update = max(GPU mean update time over 20 timed updates, 16 ÷ loader images/s, end-to-end mean over 50 updates); the report shows all three and names the term used. The loader runs with the planned `num_workers` = min(8, CPU count), reading from the VM's local disk. Inference hours = 9,450 images per run (val 1,350, test_id 1,350, test_ood 1,500, novelty probe 1,200, scale probe ≤ 4,050) ÷ the measured forward-only images/s. The max update time is reported, not used in the formulas.
+- **Step 5 projection uses 15 runs (Q-B; spec amended):** 3 seeds × ResNet-50, DeiT-S, MambaVision-T, KAN head and MLP head. Go/reopen is decided on 15; the 12-run figure is also shown.
+- **Approved plan decisions 5–12:**
+  - mamba-ssm `2.3.2.post1` and causal-conv1d `1.7.0` are installed on Colab only, outside `uv.lock` (`uv pip install --no-build-isolation`); the notebook then uses `uv run --no-sync` so they aren't removed. A failed install fails only `mambavision_t`, with the log tail and a kernel check recorded;
+  - pins and counts in `configs/step4/spike.json`;
+  - GPU update timing on synthetic tensors (seeded); data cost from the loader and end-to-end timings;
+  - the loss and augmentation are cost proxies with the spec's shapes, normalisation and parameter ranges, not 4e's tested implementations (the proxy blurs before the brightness/contrast step, a cost-neutral reordering);
+  - spike hours = the VM's uptime when `spike.json` is merged; N is read before the spike;
+  - L4 "measured" only if the GPU name is an L4;
+  - torch tests are marked `ml` and skip in CI (which doesn't install the `ml` group); the budget, report, config, geometry, augmentation-proxy and notebook tests run in CI.
+- **Found while building (for the human's decision, not worked around):** the pinned MambaVision remote code **fails to load under transformers 5.25.1**: `AttributeError: 'MambaVisionModel' object has no attribute 'all_tied_weights_keys'` (the 2024 remote code predates transformers 5). Reproduced on the Mac on CPU, with mamba-ssm's reference scan standing in for the CUDA kernel; pinned by a strict xfail (`tests/models/test_backbones.py::test_mambavision_pinned_loads_on_cpu_with_reference_scan`). As built, the spike will record `mambavision_t` as failed with this error, which sets `reopen_input`.
+
+## 2026-12-04 — Step 4a: MambaVision loaded from its pinned code with a strict state-dict load; weight-decay correction (human)
+- **MambaVision-T loader (option (a), replacing the failing transformers 5 path):** transformers only imports the pinned remote code (`get_class_from_dynamic_module`). We build its plain `MambaVision` module with the config's arguments, exactly as its `MambaVisionModel` wrapper does, and load the pinned `model.safetensors` with the `model.` prefix removed (`load_mambavision` in `src/promptshield/models/backbones.py`). The 2024 wrapper itself is never instantiated.
+  - **Strict load (human requirement 1):** all 252 checkpoint tensors, with zero missing and zero unexpected keys. Any mismatch is a `BackboneFailure` naming the keys. Tested (`test_mambavision_strict_state_dict_load`), and the counts go in the report.
+  - **Output equivalence (human requirement 2):** `tests/fixtures/mambavision_reference/reference.json` holds ImageNet logits from transformers **4.57.6**'s own loader (`AutoModelForImageClassification`, `trust_remote_code`). It was produced in a throwaway environment (torch 2.15.0, timm 1.0.31) on CPU, fp32, eval mode, with mamba-ssm's pure-torch reference scan. The pinned revision is `b1de77e1…`. The inputs are `torch.manual_seed(s); torch.rand(*shape)` for seed 0 at 1×3×224×224 (no window padding) and seed 1 at 1×3×160×256 (padded windows), and their SHA-256s are checked. That loader reported no missing, unexpected or mismatched keys. The generator is committed beside the fixture (`make_reference.py`).
+  - **Tolerance:** 1e-4 absolute; observed maximum difference 4.8e-7 on both inputs. `test_mambavision_matches_transformers4_reference` asserts it, and the strict xfail is removed.
+  - The backbone drops the ImageNet classifier (`head` → Identity) and freezes the 11 BatchNorms.
+  - **Not changed:** the model's default stochastic depth (drop-path rate 0.2, active only in train mode), as in the HF wrapper. Recorded for Step 5.
+- **Weight-decay correction (human; applies to 4e; spec Training recipe amended):** no weight decay on:
+  - every bias;
+  - every norm layer's parameters (frozen BN γ/β, BatchNorm, LayerNorm including timm's LayerNorm2d, GroupNorm);
+  - the names a module lists in timm's `no_weight_decay()` (DeiT-S: `pos_embed`, `cls_token`).
+
+  Everything else decays at 0.05 (`no_decay_names` / `param_groups` in `src/promptshield/models/heads.py`).
+  - **Open for the human (Step 5):** MambaVision's Mamba mixers flag `A_log` and `D` with `_no_weight_decay = True` (the Mamba convention). The rule above doesn't cover these flags, so they currently decay. Its `no_weight_decay_keywords()` (`rpb`) matches no parameter.
+
+## 2026-12-04 — Weight decay: MambaVision's own no-decay marking is honoured (human; for 4e and Step 5)
+- **Decision:** parameters a model marks `_no_weight_decay = True` get no weight decay. In MambaVision-T these are each Mamba mixer's `A_log` and `D` (the Mamba convention). This adds to the 2026-12-04 weight-decay correction (biases, norm weights, timm's `no_weight_decay()` names); the spec's training recipe is amended.
+- **Why:** it is the model's own declaration, treated like DeiT's `no_weight_decay()` list.
+- **When:** implemented in 4e's `param_groups`. There is no code change in 4a: weight decay doesn't change the spike's memory or timing (same parameters, same AdamW state), so the spike runs as is.
+
+## 2026-12-05 — Step 4a: spike result (human's Colab run; results in `results/step-4/spike/`)
+- **Inputs (read before the spike):** GPU **NVIDIA RTX PRO 6000 Blackwell Server Edition** (Colab G4, 96 GB). **L4: unmeasured**: no confirmatory run may use an L4. **N = 283.25** units, **R_gpu = 12.35** units/h for this GPU. Colab page text, exactly: "You are subscribed to Colab Pro. Available: 283.25 compute units. Usage rate: approximately 12.35 per hour. You have 1 active session." Spike hours 0.149 (VM uptime at merge).
+- **Per configuration** (micro-batch in pairs; t_upd = the max term, here always end-to-end; single-run hours at U = 9,564):
+
+  | config | status | micro | peak alloc GiB | t_upd s | run h |
+  | --- | --- | --- | --- | --- | --- |
+  | resnet50 | ok | 8 | 15.0 | 0.196 | 0.533 |
+  | deit_s16 | ok | 8 | 11.0 | 0.143 | 0.387 |
+  | resnet50_kan | ok | 8 | 15.1 | 0.196 | 0.533 |
+  | resnet50_mlp | ok | 8 | 15.0 | 0.195 | 0.529 |
+  | mambavision_t | **failed at build** | | | | |
+
+- **Decisions (from `budget.json`):**
+  - `reopen_input`: **true**, because `mambavision_t` failed. It failed because mamba-ssm did not install. It is **not** an input-size result: MambaVision was never run at 1280×800, so its native-grid behaviour is still unmeasured.
+  - `reopen_no_resume`: false (resnet50 0.533 h ≤ 2 h).
+  - `epoch_cut_needed`: false. Step 4 planned 41.34 units ≤ 2/3 of the cap (94.0; cap 141).
+  - `reopen_step5_scope`: n/a (a Step 5 config failed).
+    - The other four configurations take 73.44 of the 142.25 Step 5 units over 15 runs, leaving 68.81 for 3 MambaVision runs.
+    - That is ≤ 1.857 h per run, or ≤ about 0.70 s per update, ignoring inference. On 12 runs the limit is about 0.90 s.
+- **The MambaVision failure, exactly** (`mamba_install.log`, lines 9–158; the part's error is `ImportError: … mamba_ssm`):
+  - mamba-ssm 2.3.2.post1 has no prebuilt wheel for this environment, so it built from source.
+  - Its `setup.py` hard-codes `-std=c++17`, and torch ≥ 2.14's ATen headers need C++20 (`std::strong_ordering`, `string_view::starts_with`).
+  - causal-conv1d was never reached.
+- **Found when reading the log (an environment bug in the notebook, not only the C++ standard):**
+  - The install cell's `uv pip install` ran against **Colab's system Python 3.13.16 at `/usr`** (torch 2.14.1+cu130), not the project venv. The spike ran in the venv: Python 3.11.18, torch 2.15.0, CUDA 13.2 (the part's `environment`).
+  - So even a successful build would have gone into the wrong interpreter, and the run could not have imported it.
+  - Any retry must install into the venv explicitly (`uv pip install --python .venv/bin/python …`) and build against the venv's torch 2.15.0.
+- **Also found:**
+  - The pinned MambaVision remote code imports only `mamba_ssm.ops.selective_scan_interface.selective_scan_fn` (its Conv1d is plain `F.conv1d`), so **causal-conv1d isn't needed for MambaVision**. causal-conv1d is optional inside mamba-ssm (`try`/`except ImportError`).
+  - Importing that module runs `mamba_ssm/__init__.py`, which imports Mamba-2 and Mamba-3. So triton, tilelang 0.1.8, quack-kernels and nvidia-cutlass-dsl must be importable. None of them pins torch.
+- **Upstream status (checked 2026-12-05):**
+  - The latest releases are mamba-ssm 2.3.2.post1 (2026-05-09) and causal-conv1d 1.7.0 (2026-08-20).
+  - mamba-ssm's prebuilt wheels stop at torch 2.10 (cu12/cu13), plus NGC 25.11–26.04 containers on cp312. There is none for torch 2.14 or 2.15.
+  - The C++20 fix is open and unmerged: state-spaces/mamba PRs #1000 (2026-07-24) and #1091 (2026-11-25), and issue #1088. vLLM patches the same flag at build time.
+  - `main`'s `setup.py` still says `-std=c++17` and hard-codes nine `-gencode` targets (sm_75 … sm_121), so `TORCH_CUDA_ARCH_LIST` alone doesn't narrow the build.
+- **Open for the human:** how MambaVision proceeds (a pinned, patched build saved to Drive; or reopening the input or Step 5 scope). The torch version is not changed. Nothing has been re-run.
+
+## 2026-12-05 — Step 4a: MambaVision re-run with a patched mamba-ssm build (human: option 2, plus a reference-scan data point)
+- **Diagnosis corrected (recorded at the human's request):**
+  - The human's first diagnosis was that mamba-ssm failed to build against torch 2.14.1+cu130 on Python 3.13, because of C++17. The agent corrected it from the log.
+  - That build ran in **Colab's system Python** (`Using Python 3.13.16 environment at: /usr`), not the project venv. The spike itself ran in the venv: Python 3.11, torch 2.15.0, CUDA 13.2.
+  - The C++17/C++20 clash is real, but a successful build would also have been installed where the run couldn't import it. See "Step 4a: spike result" above.
+- **Decision (human):** build mamba-ssm 2.3.2.post1 once on Colab with a pinned patch, save the wheel to Drive, and install from Drive afterwards. **torch is not changed.** The reference scan is timed as a data point only, not as a plan.
+- **The patch:** `third_party/mamba-ssm/c++20.patch` (SHA-256 `2f16d9c3…`), applied with `patch -p1`; nothing is patched inline.
+  - Its header credits the C++ standard change to state-spaces/mamba **PR #1000** (`-std=c++17` → `-std=c++20`, 4 places; open and unmerged). It names the upstream sdist and its SHA-256 (`104cc47e…`, checked against PyPI), and mamba-ssm's Apache-2.0 licence, copied beside it as `third_party/mamba-ssm/LICENSE`.
+  - **Our own change in the same patch:** the nine hard-coded GPU targets become **sm_89 (L4) and sm_120 (the G4)**, to shorten the build. `TORCH_CUDA_ARCH_LIST` can't do this, because `setup.py` passes its own `-gencode` flags.
+  - Checked on the Mac: it applies cleanly to the verified sdist, and the patched `setup.py` (SHA-256 `59406860…`) compiles.
+- **Pins:** `configs/step4/mamba_build.json` holds the sdist URL and SHA-256, the patch and patched-`setup.py` SHA-256s, the GPU targets, and `"wheel": null` until the build.
+  - After a passing build, the log prints a `WHEEL_CONFIG_ENTRY` (file, SHA-256, torch, CUDA, Python), which is committed there.
+  - Later sessions then install that wheel from `MyDrive/promptshield/wheels/` with a SHA-256 check, and refuse it if torch, CUDA or Python differ.
+  - These pins live in their own file, not `configs/step4/spike.json`: changing that file would change the `spike_config` embedded in the new part, and the merge refuses parts with different spike configs. So `causal_conv1d_version` stays in `spike.json`, unused.
+- **Install (`python -m promptshield.spike.mamba_install`, run with `uv run --no-sync`):**
+  - It installs into the venv's own interpreter, with every installed package pinned through a constraints file from `uv pip freeze`; any change to a locked package is a failure.
+  - It checks that nvcc's CUDA major version equals torch's, and builds with `MAMBA_FORCE_BUILD=TRUE` without build isolation. The build's wall time is logged as `BUILD_SECONDS`.
+  - **causal-conv1d is no longer installed.** MambaVision's remote code imports only `selective_scan_fn`, and mamba-ssm imports causal-conv1d optionally.
+  - The main spike notebook's install cell now calls the same module.
+- **Kernel check, which gates both the wheel and the run (human condition 2):** `python -m promptshield.spike.mamba_check` compares the CUDA `selective_scan_fn` with the pure-torch reference scan. It checks the output and all seven gradients (u, delta, A, B, C, D, delta_bias).
+  - Cases: MambaVision-T's two scan shapes at 1280×800 (320 channels × 196 tokens; 640 × 49), state size 8, with D, delta_bias and softplus as MambaVision calls it, in fp32 and bf16. That is 32 comparisons, seed 0.
+  - **Tolerances** are those of mamba-ssm's own test (`tests/ops/test_selective_scan.py` at 2.3.2.post1), `torch.allclose` element-wise:
+    - fp32: out, dB, dC rtol 6e-4 / atol 2e-3; du ×2; ddelta rtol ×5 / atol ×10; dA rtol 1e-3 / atol 5e-3; dD and ddelta_bias 1e-3 / 1e-3.
+    - bf16: the output tolerance is 3e-2 / 5e-2.
+  - **Our choice:** the bf16 weight-gradient tolerances are widened to the bf16 output tolerance. Upstream widens them this way only when `z` is passed, and its default test runs fp32 only.
+  - On failure the wheel is **not** saved to Drive. `mambavision_t` is then recorded as failed at a new stage, `kernel_check`, with the check's result and failing comparisons in its error, and the model is never built. A missing log fails the same way.
+- **The reference scan** moved from `tests/helpers/mamba_stub.py` to `src/promptshield/models/mamba_reference.py`, as a reduced copy of mamba-ssm's `selective_scan_ref` with Apache-2.0 attribution. The check, the Mac tests and the timing all use this one copy.
+- **The re-run** (`notebooks/step4a_mamba_rerun_colab.ipynb`) runs `mambavision_t` only, and stops unless the GPU name and the rate equal the first run's.
+  - Its outputs go to a new folder, `results/step-4/spike-rerun/`, beside copies of the four committed parts; `results/step-4/spike/` is not touched.
+  - The merged report keeps the first run's N (read before any Step 4 spend), R_gpu and Colab text. This session's page text is saved as `colab-text-rerun.txt`.
+  - **Spike hours = the first run's 0.149 h + this VM's uptime** (new `report --prior-spike-hours`), so both sessions' spend is in the Step 4 plan.
+- **The reference-scan timing** (`python -m promptshield.spike.ref_scan_timing`, written to `ref-scan-timing.json`) is a data point only: no spike configuration, and the budget doesn't read it.
+  - It uses the same model, optimizer, synthetic batch, micro-batch choice and 5 + 20 update timing as the GPU update timing, with every `MambaVisionMixer` pointed at the reference scan.
+  - A call counter proves the reference scan ran. For context: on 15 runs, MambaVision's share of the Step 5 budget allows about 0.70 s per update.
+
+## 2026-12-05 — Any supported Colab GPU (human; reason: GPU availability)
+- **Decision (human):** the code runs on whichever good GPU Colab gives; waiting for one GPU type isn't workable. Decided after G4 was repeatedly unavailable on Colab (2026-12-05). This replaces the spec's "G4, L4 only after it is measured".
+- **Supported GPUs:** G4 (RTX PRO 6000 Blackwell, sm_120), A100 (sm_80), H100 (sm_90; added by the human the same day) and L4 (sm_89), told apart by CUDA compute capability in `python -m promptshield.gpu`.
+  - **Refused with the reason**, exit 2 before anything runs: T4 (sm_75, no native bf16), TPU or CPU runtimes (not CUDA), any other GPU.
+  - The spike run, the mamba-ssm install and the reference-scan timing refuse on an unsupported GPU. Both notebooks stop at a GPU-check cell.
+  - The check goes by compute capability, not name: torch's `is_bf16_supported()` can report emulated bf16 on a T4.
+- **mamba-ssm, one wheel per GPU arch:** the patch's GPU-target change now builds **one target per build**, named by `PROMPTSHIELD_MAMBA_ARCH` and limited to 80, 89, 90 and 120; any other value stops the build.
+  - Patch SHA-256 `a3e1dbf4…`, patched `setup.py` `956444c0…`. It still applies cleanly to the verified sdist, and the patched `setup.py` compiles. The C++20 change (PR #1000) is unchanged.
+  - We build per arch, not one wheel for all four, so that each wheel is built on the GPU it runs on. It also takes a quarter of a four-target compile.
+  - `configs/step4/mamba_build.json` has `archs` and `wheels: {sm_120, sm_80, sm_90, sm_89}`, each null until that arch's wheel is built. Wheels live in `MyDrive/promptshield/wheels/<arch>/`. Each entry also records the GPU it was built and checked on.
+  - **The kernel check runs in every session on that session's GPU**, whether the wheel was built or taken from Drive, and gates use as before. The install log records `GPU_ARCH`, and `mambavision_t` refuses a check that ran on another arch.
+- **No same-GPU requirement within a comparison:**
+  - The spike report (schema `step4a-spike/2`) is a list of **sessions**, each with its GPU, rate, Colab text, VM hours and the configs it measured. Parts from different GPU types merge, and each configuration is costed at its own GPU's rate.
+  - `report --prior-report` carries the earlier report's parts with their sessions. It replaces `--prior-spike-hours`, which was added in this PR and never used.
+  - The first spike's `step4a-spike/1` report is still read, as one session.
+  - The parts measured in one session must still come from that VM's one GPU; that is a check on the data, not a comparison rule.
+  - The GPU type is recorded per run and shown in every results table: `spike.md` gains GPU, R_gpu and units-per-run columns; the per-run tables and the summary will have the same when they are built.
+  - Cross-GPU agreement relies on the existing tier-2 tolerance (±0.005 AUROC), now stated for any supported GPU type. This is a threat line in `paper/notes.md`.
+- **The MambaVision re-run notebook runs on any supported GPU.** Its timing is reported with that GPU's name and rate: the report session, and `ref_scan_timing --r-gpu` with units per update. There is no separate full spike per GPU, and the same-GPU and same-rate stop is removed.
+- **Budget from actual units:** spike units = Σ over sessions of hours × that session's rate. Planned Step 4 = spike units + 6 × ResNet-50's run at its measured GPU's rate. The Step 5 projection sums each configuration at its own rate. For training runs, `environment.json` records the units used (VM hours × rate), and the cap applies to the sum.
+- **Smaller GPUs:** the micro-batch fallback (8, 4, 2, 1 pairs) with accumulation keeps the effective update identical, at 8 pairs, normalised by the whole update, and clipped once. The accumulation test now also covers 1 pair. If not even 1 pair fits, that is an infrastructure failure, and the run is redone on a larger GPU.
+- **Spec amended:** 4a, Compute (supported GPUs, micro-batch, budget), Reproducibility tier 2, Supported platforms, and test 22.
+
+## 2026-12-05 — Step 4a: re-run result (human's Colab runs; results in `results/step-4/spike-rerun/`)
+- **Where the results come from:** `results/step-4/spike-rerun/` is from **one L4 session**: the `mambavision_t` part, the reference-scan timing, `mamba_install.log`, and the merged `spike.json`, `budget.json` and `spike.md`. The human verified it.
+  - The four other parts are byte-identical copies of the first G4 run's parts. The merged report keeps them in that G4 session (12.35/h).
+  - The L4 session's Colab text reads: "Available: 280.19 compute units. Usage rate: approximately 2.73 per hour." Its VM time was 0.240 h, or 0.66 units.
+- **mamba-ssm on the L4 (sm_89):**
+  - The build from the patched sdist took `BUILD_SECONDS 176`, and every one of the 32 `KERNEL_CHECK` comparisons passed.
+  - The wheel was saved to `wheels/sm_89/` with SHA-256 `4a7fe45d…`, built for torch 2.15.0+cu132, CUDA 13.2 and Python 3.11.
+- **mamba-ssm on a G4 (sm_120):** a later G4 session built and saved the sm_120 wheel (`BUILD_SECONDS 55`, `KERNEL_CHECK ok`, SHA-256 `ab76c386…`, as the human reported). That session's results copy did not reach the repo.
+  - Both wheel entries are now in `configs/step4/mamba_build.json`.
+  - For sm_120, the torch, CUDA and Python fields come from the locked environment, which is the same in every session, not from that session's log. The `.json` beside the wheel on Drive is the record. If any field were wrong, the Drive install would refuse the wheel rather than use it.
+  - sm_80 and sm_90 have no wheel yet; the first session on an A100 or H100 builds one.
+- **Kernel check semantics (confirmed):** each comparison is `torch.allclose(a, b, rtol, atol)`, element-wise |a − b| ≤ atol + rtol·|b|, where b is the reference scan. It also requires the same shape and all-finite kernel output.
+  - The logged `max_abs_diff` is the largest absolute difference, without the scale of b. So "stage3 float32 dA: max_abs_diff 0.344 (rtol 0.001, atol 0.005) ok" is correct: dA is summed over batch and tokens.
+  - On the check's own inputs, the reference |dA| reaches about 111,000 in stage 3 (median 55) and 5,400 in stage 4 (computed on the Mac). The allowed difference at the largest element is about 111.
+  - The same holds for stage3 float32 `ddelta_bias` (0.00177 against atol 0.001), which passed through its rtol term.
+- **Decisions from the merged budget (U = 9,564; N = 283.25):**
+  - Every reopen flag is false: `reopen_input`, `reopen_no_resume`, `reopen_step5_scope` and `epoch_cut_needed`. No configuration failed, and no epoch cut is needed (12 epochs).
+  - **Step 4 planned = 42.0 units** of the 94 allowed (2/3 of the cap of 141). That is the spike's 2.50 units actually spent (G4 0.149 h at 12.35, plus L4 0.240 h at 2.73), plus 6 ResNet-50 runs at 6.58 units each on the G4.
+  - **Step 5's 15-run projection = 90.6 units** of its 142.25, so it fits. The 12-run figure is 70.9.
+- **MambaVision-T on the L4:**
+  - It fits 8 pairs per micro-batch, so there is no accumulation, with 12.0 GiB peak allocated.
+  - It takes **0.771 s per update**, the end-to-end mean (the GPU-only mean is 0.749 s).
+  - Training takes **2.05 h per run** (2.09 h with inference), which is **5.7 units per run** at 2.73/h.
+  - Each configuration is costed on the GPU it was measured on. If MambaVision runs on a G4 instead, it costs that GPU's rate and speed.
+- **Open, not decided:** a MambaVision run on an L4 trains for 2.05 h, just over the 2 h no-resume line. That line is defined for Step 4 runs (ResNet-50, 0.52 h on the G4), so no flag fires. Whether Step 5 MambaVision runs need resume, or a faster GPU, is for Step 5's plan.
+- **Reference scan, a data point only:**
+  - On the L4 it takes **9.30 s per update**, with 8 pairs, 6 mixers and one scan call each. That is about **12× slower** than the kernel's 0.749 s GPU mean, so about **25 h per run** (9,564 updates).
+  - **Not viable: MambaVision-T requires the mamba-ssm kernel.**
+- **Today's sessions outside this report.** Their units count against Step 4's spend; these are approximate, because their exact page readings weren't recorded.
+  - **An A100 session of about 10 min.** Its rate is not recorded. The page balance fell from 283.25 (first G4 session) to 280.19 (L4 session), 3.06 units. The first G4 session's uptime explains 1.84 of that. The remaining **~1.2 units** fit a 10-minute A100 session, if it ran between the two.
+  - **The G4 build session.** Its length is not recorded. With setup, a 55 s build and the check, it was probably about 10 min, so **~2 units** at 12.35/h.
+  - With these, Step 4's spend so far is about **5.7 units actually spent** (2.50 in the report, plus ~1.2, plus ~2). Planned Step 4 is about 45 of 94 allowed. The human can correct the two estimates from the Colab page.
+
+## 2026-12-05 — Step 4a: Codex review of PR #33 (head 4aa5a9b), all findings fixed; committed measurements unaffected
+- **The human's instruction:** fix every P1 and P2 and both P3s in this PR, with no Colab re-run. First confirm, from the committed logs and parts, that none of the findings affected the committed measurements.
+- **Confirmation, with evidence:**
+  - **The outputs were fresh, so no export could carry an old artifact.**
+    - `results/step-4/spike/` did not exist in the repo before commit 445455b, and `results/step-4/spike-rerun/` not before 4aa5a9b. Any bundle the human ran therefore had empty output paths.
+    - No passing `mambavision_t` part existed anywhere before the L4 run; the first run's part was a failure.
+    - The install log was opened with mode `x` by one process.
+  - **Fresh VMs, with nothing installed in the venv beforehand.**
+    - The L4 log starts with the venv's own interpreter, `/content/promptshield/.venv/bin/python` (3.11.18).
+    - Its pre-install `uv pip freeze` (log lines 4–81, 77 packages) contains no mamba-ssm, so no same-version extension was already installed.
+  - **Install exit 0 and a complete kernel check, in the same VM, in one log.** That log shows, in order:
+    - `GPU_ARCH sm_89 NVIDIA L4`;
+    - "building for sm_89 only", with every nvcc target `arch=compute_89,code=sm_89` (9 lines, no other target);
+    - the wheel's SHA-256 `4a7fe45d…`;
+    - `EXIT 0` (line 7700);
+    - all 32 `KERNEL_CHECK_DETAIL` lines `ok`, then `KERNEL_CHECK ok` (line 7735).
+  - **The run used that install.**
+    - The `mambavision_t` part's `mamba_install.tail` equals the log's last 30 lines.
+    - The part ran on an NVIDIA L4 with capability 8.9 and mamba_ssm 2.3.2.post1.
+    - The only extension in that venv came from this log's install. The notebook passed `--device cuda` on a one-GPU VM.
+  - **Carried parts unchanged:** the four G4 parts in `spike-rerun/` are byte-identical to `results/step-4/spike/` (equal SHA-256).
+  - **Updates.**
+    - All five parts used 8 pairs per micro-batch with no accumulation, so the drop-path scope (P3) doesn't apply to them.
+    - All 70 recorded losses (20 GPU-timed and 50 end-to-end updates) are finite in every part.
+    - *(Qualified after the re-check.)* The stored losses are pre-step values, and no gradient norms were recorded, so they cannot establish that every update had a finite gradient norm. They show only that each recorded forward pass was finite.
+    - *(Qualified after the re-check.)* The historical timings and memory are those of the code that produced them. Under the new code they are not claimed to be identical: the final optimizer step is inside each measured update, the new finite checks add work and host/device synchronisation, and the decay-group change can change optimizer work.
+  - **Step 5:** `budget.json` decided on 15 runs (`step5_runs` 15), giving 90.55 of 142.25 units. The 12-run figure (70.9) decided nothing.
+  - **Not covered by committed evidence:**
+    - The committed L4 kernel check used 2-window batches only. The 48-window batch and dtype checks run from the next session on; the full model's updates ran on real 384-window batches per scan stage (8 pairs per micro-batch × 48 windows per pair) but prove only finiteness of the losses.
+    - The sm_120 wheel's compiled targets are not in the repo, because its session's log wasn't copied. It is used by no committed measurement, and the next G4 install checks its targets before use.
+- **Fixes:**
+  - **P1, notebooks:** both notebooks were rewritten around a new module, `promptshield.spike.session`.
+    - `start` creates a new, empty `results/step-4/sessions/<id>/` and writes `session.json` (id, boot id, resolved device, git commit).
+    - Every command is a recorded `step` with its exit code. A configuration that failed is a written result (exit 0, or 1 for the install); a command that refused exits 2 and writes nothing.
+    - `export` copies to Drive only if this is the same VM, every required step has an allowed exit code, every required file exists, and every part is this session's.
+    - Committed results are read only through `report --prior-report`. Nothing is copied into the output folder.
+  - **P1, kernel approval:**
+    - `mamba_install` writes `mamba_install.json`: session id, boot id, resolved device (index, UUID), wheel, installed extension SHA-256, install exit code, check verdict and comparison count. "ok" requires all 64 comparisons, and this exposed a bug that is now fixed: "ok" after too few comparisons is no longer a pass.
+    - The wheel is installed with `--reinstall-package mamba-ssm`, and the installed extension's SHA-256 must equal the one in the wheel.
+    - `mambavision_t` requires that record to show exit 0 and a complete passing check, for its own session, VM and device and the extension installed now. It then repeats the check in its own process.
+  - **P2, device:** `promptshield.gpu.resolve` resolves `cuda` or `cuda:N`, checks that device, and makes it current.
+    - It is used by run, install, check, timing and session, with explicit-device synchronisation and memory counters. Parts record the index and UUID.
+    - Tested with an L4 at index 0 and a T4 at index 1.
+  - **P2, wheel arch:** before installing, `cuobjdump --list-elf --list-ptx` on the wheel's extension must show exactly the session's arch. A test pins an sm_80 wheel under sm_89 with a matching digest and checks it is refused.
+  - **P2, no-decay:** `no_decay_names` now includes parameters flagged `_no_weight_decay`. Tests assert zero decay on MambaVision's `A_log` and `D` (pinned model) and on a flagged toy parameter. This also clears the 4e item in PROGRESS.
+  - **P2, gradients:**
+    - `accumulated_update` raises `FloatingPointError`, with no step and gradients dropped, on a non-finite loss or global gradient norm.
+    - `choose_micro_pairs` takes an optimizer factory: each candidate gets a fresh optimizer, and the weights are restored from a CPU snapshot afterwards.
+    - Tests cover a NaN-gradient hook with a finite loss, and a partial step before an OOM.
+  - **P2, provenance:** parts carry `session` (id, boot id) and `workload` (git commit and dirty flag, dataset manifest SHA-256, spike-config SHA-256).
+    - The merger requires every part in the session folder to carry this session's id and GPU and one workload, at the session's starting commit.
+    - Parts without a session id enter only from `--prior-report`, as the explicit legacy exception. That report's SHA-256 is recorded, and its sessions keep their hours and rates.
+  - **P2, Step 5:** `reopen_step5_scope` is always decided on 15 runs; the `--step5-runs` switch is removed. The 12-run figure is shown as reference only, and a test covers the case where only 12 fit.
+  - **P3, drop-path:**
+    - The `update.py` docstring and the spec state that accumulation is equivalent in expectation only, not sample for sample, while MambaVision's stochastic depth (0.2) is on.
+    - The backbone info records `drop_path_rate`.
+    - **For 4e:** record it per run, and state it beside any MambaVision run with fewer than 8 pairs per micro-batch.
+  - **P3, kernel check:**
+    - It adds a 48-window batch per stage (2 images × 24 windows: one native pair), giving 64 comparisons. *(Corrected after the re-check:)* the measured 8-pair micro-batch puts 384 windows into each scan stage, so the 48-window case represents one pair, not the full-model batch.
+    - It requires each output and gradient to have its input's dtype, in both kernel and reference, before any cast.
+    - Each line logs `worst_ratio` = max |a − b| / (atol + rtol·|b|); a comparison passes when that is ≤ 1.
+- **Spec amended:** Training recipe (finite check, no-decay implemented), gradient accumulation (stochastic layers, sizing probe), Compute (device resolution), the 15-run decision, mamba-ssm on Colab, and test 22.
+- **For the next Colab session:** the notebooks now write to `results/step-4/sessions/<id>/` and export to `MyDrive/promptshield/results/step-4-sessions/<id>/`. The committed `results/step-4/spike/` and `spike-rerun/` stay as they are.
+
+## 2026-12-05 — PR #33: Codex final re-check (head 3c6b5a8) handled; spike tooling frozen (human)
+- **PR #33 review closed after the re-check; spike tooling frozen; reused code is re-reviewed in 4e.**
+- **CI on 3c6b5a8 (both jobs) failed for two test-only reasons.**
+  - Hand-written test sessions record `"boot_id": None`, as on the Mac. On Linux, `/proc/sys/kernel/random/boot_id` exists, so every same-VM check refused them.
+  - One test imported torch, which CI doesn't install (the `ml` group).
+  - Fixes: `tests/spike/conftest.py` pins the boot id to None for the spike tests, and that test is marked `ml`. No production code was involved.
+- **Fixed (code reused by 4e):**
+  - **P1, dataset setup:**
+    - `session data` is a recorded step. It verifies the archive's SHA-256 and unpacks it into a new `data/sessions/<session id>/`, refused if that exists.
+    - `run` refuses (exit 2) unless that step exited 0 and `--dataset` is inside its folder. A stale `data/generated/v1` is never measured.
+    - Export always requires `data:0`. Tests cover the refusal with a stale tree present.
+  - **P2, cuobjdump:**
+    - ELF and PTX are listed in separate calls, with suffixes kept (`sm_90a`, `sm_120f`). An unreadable line is a failure, and absent PTX is an empty listing.
+    - The ELF targets must be exactly the session's arch. Any PTX is an extra, since each build compiles `code=sm_XX` only.
+  - **P2, device:** `gpu.describe` allows only `cuda`, `cuda:N` (checked), and `cpu` or `mps` (tests). Anything else is `UnsupportedGPU`, raised before torch is touched.
+  - **P2, Drive export:**
+    - The copy goes to a hidden `.<id>.partial-*` folder beside the destination. It is SHA-256-checked file by file and promoted by one rename, last.
+    - Every recorded step checks the VM before launching, so a foreign session runs nothing and gets no ledger line.
+  - **P2, sizing probe:** after every candidate (success, partial OOM or error), the probe restores the CPU RNG state, the device's CUDA RNG state and every module's train/eval mode, as well as the weights.
+  - **P2, DECISIONS:** the 2026-12-05 review entry's gradient and timing claims are qualified as Codex wrote. The window count is corrected: 384 windows per scan stage for an 8-pair micro-batch.
+  - **P3, install verdict:** it requires the checker's `KERNEL_CHECK_DEVICE` line to name the session's device exactly once. The detail lines must be exactly the distinct 64 (case, dtype, tensor) set, each once.
+- **Frozen, not fixed (spike-only):** prior-report provenance comparison and same-VM uptime accounting, in [issue #34](https://github.com/ZocNishant/promptshield/issues/34).
+  - Both spike notebooks are historical: their first cell raises and points to the issue.
+  - Their later cells are kept as run. They predate the `data` step, so they would be refused by `run` anyway.

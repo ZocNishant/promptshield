@@ -1,0 +1,89 @@
+promptshield build patch for mamba-ssm 2.3.2.post1 (setup.py only). Applied with `patch -p1` in the
+unpacked upstream source by `python -m promptshield.spike.mamba_install`; nothing is patched inline.
+
+Upstream source: mamba-ssm 2.3.2.post1, the PyPI sdist
+  https://files.pythonhosted.org/packages/af/48/aa7bec0efc7453fa0512276c0069c854bf684219050294266534bfef34bb/mamba_ssm-2.3.2.post1.tar.gz
+  SHA-256 104cc47e9101e5401a675fa2b784f2952b9b037f3b1dd83b5ac544394e95d028
+mamba-ssm is Copyright 2023 Tri Dao, Albert Gu, licensed under the Apache License 2.0; the licence
+is in LICENSE beside this file (copied from that sdist). This patch is a modification of setup.py
+under that licence.
+
+Change 1, from upstream: -std=c++17 -> -std=c++20 (4 places), exactly as in state-spaces/mamba
+PR #1000 by atalman ("Build C++/CUDA extensions with -std=c++20 (torch 2.14 ATen requires C++20)",
+https://github.com/state-spaces/mamba/pull/1000; open and unmerged on 2026-12-05; see also #1091
+and issue #1088). torch >= 2.14's ATen headers need C++20; upstream's hard-coded c++17 overrides
+torch's own default.
+
+Change 2, ours (not in PR #1000): the nine hard-coded -gencode targets (sm_75 ... sm_121) are
+replaced by one target per build, named by the environment variable PROMPTSHIELD_MAMBA_ARCH and
+limited to the four Colab GPUs this project supports: 80 (A100), 89 (L4), 90 (H100), 120 (the Colab
+G4, RTX PRO 6000 Blackwell); any other value stops the build. One wheel per GPU architecture, built
+on that GPU (DECISIONS 2026-12-05, any supported Colab GPU), and a quarter of the compile work of
+four targets.
+TORCH_CUDA_ARCH_LIST can't do this: setup.py passes its own -gencode flags, so torch adds none.
+
+--- a/setup.py
++++ b/setup.py
+@@ -178,27 +178,15 @@
+         if bare_metal_version.major != torch_cuda_version.major:
+             os.environ["TORCH_CUDA_ARCH_LIST"] = ""
+ 
++        # promptshield: one GPU target per build, named by PROMPTSHIELD_MAMBA_ARCH and limited to the
++        # Colab GPUs this project supports: A100 = sm_80, L4 = sm_89, H100 = sm_90,
++        # G4 (RTX PRO 6000 Blackwell) = sm_120.
++        # Replaces the nine upstream targets. Not part of upstream PR #1000.
++        _promptshield_arch = os.environ.get("PROMPTSHIELD_MAMBA_ARCH", "")
++        if _promptshield_arch not in ("80", "89", "90", "120"):
++            raise RuntimeError("PROMPTSHIELD_MAMBA_ARCH must be 80, 89, 90 or 120, got " + repr(_promptshield_arch))
+         cc_flag.append("-gencode")
+-        cc_flag.append("arch=compute_75,code=sm_75")
+-        cc_flag.append("-gencode")
+-        cc_flag.append("arch=compute_80,code=sm_80")
+-        cc_flag.append("-gencode")
+-        cc_flag.append("arch=compute_87,code=sm_87")
+-        if bare_metal_version >= Version("11.8"):
+-            cc_flag.append("-gencode")
+-            cc_flag.append("arch=compute_90,code=sm_90")
+-        if bare_metal_version >= Version("12.8"):
+-            cc_flag.append("-gencode")
+-            cc_flag.append("arch=compute_100,code=sm_100")
+-            cc_flag.append("-gencode")
+-            cc_flag.append("arch=compute_120,code=sm_120")
+-        if bare_metal_version >= Version("13.0"):
+-            cc_flag.append("-gencode")
+-            cc_flag.append("arch=compute_103,code=sm_103")
+-            cc_flag.append("-gencode")
+-            cc_flag.append("arch=compute_110,code=sm_110")
+-            cc_flag.append("-gencode")
+-            cc_flag.append("arch=compute_121,code=sm_121")
++        cc_flag.append("arch=compute_" + _promptshield_arch + ",code=sm_" + _promptshield_arch)
+ 
+ 
+     # HACK: The compiler flag -D_GLIBCXX_USE_CXX11_ABI is set to be the same as
+@@ -210,10 +198,10 @@
+     if HIP_BUILD:
+ 
+         extra_compile_args = {
+-            "cxx": ["-O3", "-std=c++17"],
++            "cxx": ["-O3", "-std=c++20"],
+             "nvcc": [
+                 "-O3",
+-                "-std=c++17",
++                "-std=c++20",
+                 f"--offload-arch={os.getenv('HIP_ARCHITECTURES', 'native')}",
+                 "-U__CUDA_NO_HALF_OPERATORS__",
+                 "-U__CUDA_NO_HALF_CONVERSIONS__",
+@@ -223,11 +211,11 @@
+         }
+     else:
+         extra_compile_args = {
+-            "cxx": ["-O3", "-std=c++17"],
++            "cxx": ["-O3", "-std=c++20"],
+             "nvcc": append_nvcc_threads(
+                 [
+                     "-O3",
+-                    "-std=c++17",
++                    "-std=c++20",
+                     "-U__CUDA_NO_HALF_OPERATORS__",
+                     "-U__CUDA_NO_HALF_CONVERSIONS__",
+                     "-U__CUDA_NO_BFLOAT16_OPERATORS__",
