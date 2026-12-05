@@ -459,4 +459,6 @@ Format:
   3. **4d-locks** (required before Lock 1): Lock 1/Lock 2 files and checks, the `compare`/summary chain check (family 3 confirmatory), and the real incremental-value binding.
   4. **4d-oracle** (after 4c, required before Lock 1): the v1 + aux oracle refit with its own record.
   5. 4e: write `logit`, `slot_logits` (via `eval.slots.slot_logits`), `extra.threshold_rule` and the patch-grid npz hash in the predictions; copy the grids to Drive with the staged export.
+- **Codex review (head d82b724):** the P1 and six P2s are fixed in this PR (DECISIONS "Step 4d: Codex review of PR #35"). The Step 3 rows are regenerated. The P3s are issues #36 and #37.
+  - 4d-locks must supply: the frozen family definition (`compare.FrozenFamily`), the aux arm's valid seeds for H (`aux_valid_seeds`), the identity-and-digest binding for incremental value, and #37.
 - **Blockers:** none for 4d. Lock 1 is blocked on 4d-locks and 4d-oracle.

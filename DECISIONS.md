@@ -1047,3 +1047,17 @@ Format:
 
   Their test_ood AUROCs equal the Step 3 headlines (0.341, 0.470, 0.491, 0.593, DistilBERT ensemble 0.469 and per-seed mean 0.478, 0.691, 0.685). DistilBERT's test_ood clean FPR at its frozen t is 0.581 (val 0.047): the drift headline.
 - **Why:** the human's answers to the 4d questions; the implementation choices keep Step 3 artifacts and the legacy path byte-identical (a snapshot test against `main`'s code) and refuse rather than guess.
+
+## 2026-12-05 — Step 4d: Codex review of PR #35 (human: fix the P1 and all six P2s; P3s to issues)
+- **P1, one run per model:** `arm.load_model` refuses a model whose three split files differ in `extra.frozen` or in their seed sets. A `seed-N/` folder's `extra.frozen` must declare `"seed": N`. The frozen Step 3 inputs pass both checks unchanged; none is an arm.
+- **P2, Holm hook:**
+  - the chain check now returns the locks' frozen family definition (comparisons, B, each model's valid seeds; `compare.FrozenFamily`), or None for an unregistered family;
+  - a confirmatory family needs that definition: pairs and B equal to the frozen ones (otherwise refused), and seeds 0, 1 and 2 valid in both arms;
+  - only seeds 0–2 enter the contrast, and the seeds actually loaded and used must be exactly 0, 1, 2 in every split;
+  - "Beats" is shown on the test_ood row only.
+- **P2, v1.1 trigger:** H is computed for any seeded model but is **descriptive**. The v1.1 decision is made only from the aux arm's verified valid seeds (`aux_valid_seeds`, supplied by 4d-locks); until then it is "unavailable". This supersedes "the H trigger uses the seeds present" in the entry above.
+- **P2, post-hoc rows in compare:** `compare --predictions-root` reads predictions separately from `--results-root` (records and results), and the models table keeps the post-hoc label. The committed rows are loaded with `--predictions-root results/step-3`.
+- **P2, tied pairs:** Step 4 results carry `tied_pairs` (a seed mean for multi-seed models) and `pair_accuracy_ties_wrong` next to `pair_accuracy` (ties ½). The Step 3 rows were regenerated: thresholds and AUROCs are unchanged. gpt-6-luna has 312 tied pairs of 750 on test_ood, with pair accuracy 0.705 at ties ½ and 0.497 at ties wrong.
+- **P2, incremental binding:** `binding(path, role, arm, seed, split, sha256)`, with `incremental_value(..., arm=..., binding=...)`. Each file is read once, and the approved bytes are the ones parsed. The same content can't serve twice.
+- **P2, Spearman:** reported within each attack family as well as over the whole split.
+- **P3s → issues:** #36 (probe resample availability, duplicate probe indices) and #37 (preflight every arm record before publishing any).
