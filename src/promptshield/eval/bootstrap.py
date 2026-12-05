@@ -7,6 +7,7 @@ The val threshold is passed in and never re-tuned inside a resample.
 """
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -41,10 +42,15 @@ def resample_indices(images: list[EvalImage], unit: Unit, seed: str, n: int) -> 
     Each resample draws k clusters with replacement from the k sorted cluster ids, and every draw
     adds the positions of all images (both images of every pair) in that cluster.
     """
+    return resample_indices_by(images, lambda image: _cluster_of(image, unit), seed, n)
+
+
+def resample_indices_by(images: list, key: Callable[[object], str], seed: str, n: int) -> list[np.ndarray]:
+    """Plain words: ``resample_indices`` with any cluster key (probe images use their own)."""
     check_resamples(n)
     by_cluster: dict[str, list[int]] = {}
     for position, image in enumerate(images):
-        by_cluster.setdefault(_cluster_of(image, unit), []).append(position)
+        by_cluster.setdefault(key(image), []).append(position)
     clusters = sorted(by_cluster)
     members = [np.asarray(by_cluster[c], dtype=np.int64) for c in clusters]
     rng = seeded_rng(seed)

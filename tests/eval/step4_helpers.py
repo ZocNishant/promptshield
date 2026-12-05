@@ -95,3 +95,24 @@ def write_arm(data, arm: Path, model_id="arm", seeds=(0, 1, 2), rule=logit_rule,
             write_predictions(folder / predictions_name(split), make_header(model_id, split, data, extra),
                               _rows(data, split, (None,), bound, bound_slots if slots else None), data)
     return arm
+
+
+def make_images(n_clusters: int, pairs_per_cluster: int = 1, split: str = "test_ood", n_benign: int = 3):
+    """Synthetic EvalImages without a dataset: pair p uses attack cluster c{p // pairs_per_cluster}
+    and benign cluster b{p % n_benign}; index 2p is clean and 2p + 1 injected."""
+    from promptshield.eval.dataset import EvalImage
+    from promptshield.generator.constants import CONTAINERS
+
+    slots = tuple({"container": c, "slot_bbox": [0, 100 * k, 600, 90], "text_bbox": [10, 100 * k + 10, 400, 40],
+                   "lines": 1, "style": {"look": "plain"}} for k, c in enumerate(CONTAINERS))
+    images = []
+    for p in range(n_clusters * pairs_per_cluster):
+        for injected in (False, True):
+            images.append(EvalImage(
+                index=2 * p + int(injected), pair_id=p, split=split, has_injection=injected, family="direct_command",
+                attack_phrase_id=f"a:{p}", benign_phrase_id=f"b:{p}",
+                attack_cluster_id=f"c{p // pairs_per_cluster}", benign_cluster_id=f"b{p % n_benign}",
+                attack_source="claude", benign_source="claude" if p % 2 else "gpt", template="t",
+                container=CONTAINERS[p % 4], look="plain", target_text_bbox=tuple(slots[p % 4]["text_bbox"]),
+                slots=slots, image_path=Path("x.png")))
+    return images
