@@ -300,3 +300,15 @@ def test_cli_exit_codes(fx, data, tmp_path):
     arm = write_arm(data, tmp_path / "arm")
     assert threshold.main(argv(fx, "publish", "--arm", str(arm), "--threshold-rule", RULE)) == 0
     assert threshold.main(argv(fx, "verify", "--arm", str(arm), "--threshold-rule", RULE)) == 0
+
+
+def test_test_split_rule_must_match_val(data, tmp_path):
+    """A test file declaring the Step 4 rule next to a val file without it must not fall back to the
+    legacy preflight (which would publish a best-F1 record)."""
+    folder = write_val(data, tmp_path / "m", extra={"threshold_rule": None})
+    rows = [{"index": i.index, "score": 0.5} for i in data.split("test_id")]
+    with pytest.raises(ThresholdRuleError, match="threshold_rule"):
+        write_predictions(folder / predictions_name("test_id"),
+                          make_header("fake", "test_id", data, {"frozen": {"v": 1}, "threshold_rule": RULE}), rows,
+                          data)
+    assert not (folder / THRESHOLD_FILE).exists() and not (folder / predictions_name("test_id")).exists()

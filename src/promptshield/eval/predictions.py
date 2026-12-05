@@ -330,6 +330,14 @@ def write_predictions(path: Path, header: dict, rows: list[dict], dataset: EvalD
     if header["split"] != "val":
         if "frozen" not in header["extra"]:
             raise PredictionsError(f"{path}: a test split's header needs extra.frozen")
+        val_path = path.parent / predictions_name("val")
+        if val_path.exists():
+            val_rule = read_header(val_path)["extra"].get("threshold_rule")
+            if header["extra"].get("threshold_rule") != val_rule:
+                from .threshold_rule import ThresholdRuleError
+
+                raise ThresholdRuleError(f"{path}: extra.threshold_rule {header['extra'].get('threshold_rule')!r} "
+                                         f"differs from the val file's {val_rule!r}")
         freeze_preflight(path.parent, header["extra"]["frozen"], dataset, header["model_id"])
     bad = [r.get("index") for r in rows if not _is_int(r.get("index")) or not _is_finite_number(r.get("score"))]
     if bad:
