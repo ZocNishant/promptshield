@@ -16,6 +16,7 @@ import datetime as dt
 import json
 import sys
 from pathlib import Path
+from typing import Protocol
 
 from . import cli
 from .bootstrap import paired_difference
@@ -44,6 +45,13 @@ def _pair_arg(text: str) -> tuple[str, str]:
     if not sep or not a or not b or ":" in b:
         raise cli.InputError(f"--pair must look like a:b, got {text!r}")
     return a, b
+
+
+def _family_arg(text: str) -> tuple[str, list[tuple[str, str]]]:
+    name, sep, rest = text.partition("=")
+    if not sep or not name or not rest:
+        raise cli.InputError(f"--family must look like NAME=a:b[,c:d...], got {text!r}")
+    return name, [_pair_arg(part) for part in rest.split(",")]
 
 
 def _check_headers(root: Path, models: list[str]) -> tuple[str, str]:
@@ -115,19 +123,171 @@ def build_summary(args) -> dict:
             "created_at": dt.datetime.now(dt.UTC).isoformat()}
 
 
+class ChainCheck(Protocol):
+    def __call__(self, model: str) -> set[int]:
+        """The model's valid seeds per a verified Lock 2 chain; raise if the chain doesn't verify."""
+
+
+STEP4_CHECKED = ("threshold_rule", "post_hoc_note", "headline_point", "seed_points", "records_sha256",
+                 "predictions_sha256", "resamples")
+NO_CHAIN = "Lock 2 chain not verified (lock checks: PR 4d-locks); no Holm p and no 'beats'"
+
+
+def _stored_step4(root: Path, name: str, recomputed: dict) -> None:
+    """Refuse a model whose results.json is under another rule or differs from the recomputation."""
+    path = root / name / "results.json"
+    try:
+        stored = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise cli.InputError(f"{path}: missing; run evaluate --threshold-rule on {name} first") from None
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise cli.InputError(f"{path}: unreadable: {exc}") from None
+    if not isinstance(stored, dict) or stored.get("threshold_rule") != recomputed["threshold_rule"]:
+        rule = stored.get("threshold_rule") if isinstance(stored, dict) else None
+        raise cli.InputError(f"{path}: threshold rule {rule!r} (None = legacy best F1), not "
+                             f"{recomputed['threshold_rule']!r}; compare refuses rows under different threshold rules")
+    keep = {k: stored.get(k) for k in STEP4_CHECKED}
+    keep["splits"] = {s: {k: v for k, v in (stored.get("splits") or {}).get(s, {}).items()
+                          if k in ("per_seed_mean", "ensemble")} for s in EVAL_SPLITS}
+    want = {k: recomputed[k] for k in STEP4_CHECKED}
+    want["splits"] = {s: {k: v for k, v in recomputed["splits"][s].items() if k in ("per_seed_mean", "ensemble")}
+                      for s in EVAL_SPLITS}
+    diff = first_difference(keep, json.loads(json.dumps(want)))
+    if diff:
+        raise cli.InputError(f"model {name}: {path} differs from the recomputation at {diff}; re-run evaluate")
+
+
+def _seeded(model, split: str, seeds: set[int] | None = None) -> dict:
+    scores = model.scores[split]
+    if not model.seeds:
+        return {None: scores[None]}
+    return {s: scores[s] for s in model.seeds if seeds is None or s in seeds}
+
+
+def build_step4_summary(args, chain_check: ChainCheck | None) -> dict:
+    """Plain words: verify every model's records and results, then the Holm families and the
+    descriptive pairs. Without a chain check every family is exploratory: no Holm p, no 'beats'."""
+    from .arm import load_model
+    from .stats import beats, family3_status, family_resamples, holm, paired_seed_mean
+    from .step4_results import compute_step4_results
+
+    dataset = load_eval_dataset(args.dataset, split_file=args.split_file, repo=args.repo)
+    root = Path(args.results_root)
+    n = args.resamples or 2000
+    models, summary_models = {}, {}
+    for name in args.models:
+        folder = root / name
+        if not folder.is_dir():
+            raise cli.InputError(f"{folder}: no such model folder")
+        model = load_model(folder, dataset)
+        stored = json.loads((folder / "results.json").read_text(encoding="utf-8")) if (
+            folder / "results.json").is_file() else {}
+        recomputed = compute_step4_results(dataset, model, n, oracle=None,
+                                           post_hoc=bool(isinstance(stored, dict) and stored.get("post_hoc_note")))
+        _stored_step4(root, name, recomputed)
+        models[name] = model
+        summary_models[name] = {"kind": model.kind, "seeds": list(model.seeds),
+                                "splits": {s: {k: v for k, v in recomputed["splits"][s].items()
+                                               if k in ("per_seed_mean", "ensemble")} for s in EVAL_SPLITS}}
+    known = set(args.models)
+    for fam_name, comps in args.family:
+        for a, b in comps:
+            if a not in known or b not in known:
+                raise cli.InputError(f"--family {fam_name} names a model not in --models: {a}:{b}")
+    for a, b in args.pair:
+        if a not in known or b not in known:
+            raise cli.InputError(f"--pair names a model not in --models: {a}:{b}")
+
+    families = {}
+    for fam_name, comps in args.family:
+        b_family = args.resamples or family_resamples(len(comps))
+        statuses = []
+        rows = []
+        for a, b in comps:
+            seeds = None
+            if chain_check is not None:
+                status = family3_status(chain_check(a), chain_check(b))
+                statuses.append(status["status"])
+                seeds = set(status["matched_seeds"])
+            splits = {split: paired_seed_mean(_seeded(models[a], split, seeds), _seeded(models[b], split, seeds),
+                                              dataset.split(split), bootstrap_seed(split, "overall"), b_family)
+                      for split in EVAL_SPLITS}
+            rows.append({"a": a, "b": b, "metric": "auroc", "splits": splits})
+        confirmatory = chain_check is not None and statuses and all(s == "confirmatory" for s in statuses)
+        fam = {"n_comparisons": len(comps), "n_resamples": b_family, "endpoint": "test_ood auroc (per-seed mean)",
+               "status": "confirmatory" if confirmatory else ("unavailable" if "unavailable" in statuses
+                                                              else "exploratory"),
+               "reason": None if confirmatory else (NO_CHAIN if chain_check is None
+                                                    else "not every matched seed 0, 1, 2 is valid in both arms"),
+               "comparisons": rows}
+        if confirmatory:
+            pvals = {}
+            for k, row in enumerate(rows):
+                t = row["splits"]["test_ood"]
+                pvals[str(k)] = None if t["status"] != "ok" or t["zero_bootstrap_spread"] else t["p"]
+            adjusted = holm(pvals)
+            for k, row in enumerate(rows):
+                row["holm_p"] = adjusted[str(k)]
+                d = row["splits"]["test_ood"].get("d_hat", 0.0)
+                row["beats"] = (row["a"] if beats(row["holm_p"], d, +1)
+                                else row["b"] if beats(row["holm_p"], d, -1) else None)
+        else:
+            for row in rows:
+                row["holm_p"] = None
+        families[fam_name] = fam
+    pairs = []
+    for a, b in args.pair:
+        pairs.append({"a": a, "b": b, "metric": "auroc", "note": "descriptive: in no Holm family",
+                      "splits": {split: paired_seed_mean(_seeded(models[a], split), _seeded(models[b], split),
+                                                         dataset.split(split), bootstrap_seed(split, "overall"), n)
+                                 for split in EVAL_SPLITS}})
+    return {"threshold_rule": args.threshold_rule, "dataset_fingerprint": dataset.fingerprint,
+            "split_file_sha256": dataset.split_file_sha256, "resamples": n, "models": summary_models,
+            "families": families, "pairs": pairs, "created_at": dt.datetime.now(dt.UTC).isoformat()}
+
+
+def _step4(args) -> None:
+    from .report import render_step4_summary
+    from .threshold_rule import check_rule
+
+    check_rule(args.threshold_rule)
+    cli.check_out_folder(args.out, SUMMARY_NAMES)
+    with exclusive_lock(args.out):
+        cli.check_out_folder(args.out, SUMMARY_NAMES)
+        summary = build_step4_summary(args, chain_check=None)  # the Lock 2 chain check arrives with PR 4d-locks
+        md = render_step4_summary(summary).encode("utf-8")
+        payload = (json.dumps(summary, indent=1, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
+        publish_no_clobber(args.out / "summary.md", md)
+        publish_no_clobber(args.out / "summary.json", payload)
+    print(f"wrote {args.out / 'summary.md'} and {args.out / 'summary.json'}")
+
+
 def main(argv: list[str] | None = None) -> int:
     def body() -> None:
         p = cli.parser("python -m promptshield.eval.compare", "Cross-model table and paired differences.")
         p.add_argument("--dataset", type=Path, required=True)
         p.add_argument("--results-root", type=Path, default=REPO / "results" / "step-3")
         p.add_argument("--models", type=_models_arg, required=True, help="comma-separated model ids")
-        p.add_argument("--reference", default="oracle_surface", help="every model is compared with it")
+        p.add_argument("--reference", default=None, help="every model is compared with it (legacy; default "
+                                                          "oracle_surface)")
         p.add_argument("--pair", type=_pair_arg, action="append", default=[], help="extra pair a:b (repeatable)")
         p.add_argument("--out", type=Path, required=True, help="folder for summary.md and summary.json")
-        p.add_argument("--resamples", type=cli.resamples_arg, default=2000)
+        p.add_argument("--resamples", type=cli.resamples_arg, default=None,
+                       help="bootstrap resamples (2000; Step 4 families default to 2000, or 10000 above 10 "
+                            "comparisons)")
         p.add_argument("--split-file", type=Path, default=Path(SPLIT_FILE))
         p.add_argument("--repo", type=Path, default=REPO)
+        p.add_argument("--threshold-rule", help="Step 4 mode: val_clean_fpr<=0.05 (default: legacy best F1)")
+        p.add_argument("--family", type=_family_arg, action="append", default=[],
+                       help="Step 4 mode: a Holm family NAME=a:b[,c:d...] (repeatable)")
         args = p.parse_args(argv)
+        if args.threshold_rule is not None:
+            _step4(args)
+            return
+        if args.family:
+            raise cli.InputError("--family needs --threshold-rule val_clean_fpr<=0.05")
+        args.reference = args.reference or "oracle_surface"
+        args.resamples = args.resamples or 2000
         if args.reference not in args.models:
             raise cli.InputError(f"--reference {args.reference} is not among --models")
         unknown = sorted({m for pair in args.pair for m in pair} - set(args.models))

@@ -177,3 +177,40 @@ def render_step4_results(r: dict) -> str:
             f"{s} {h[s]['H'] if isinstance(h[s]['H'], str) else format(h[s]['H'], '.3f')}" for s in EVAL_SPLITS)
             + f"; v1.1 triggered (H_test_ood > {h['threshold']}): {h['v1_1_triggered']}.")
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _diff(r: dict) -> str:
+    if r["status"] != "ok":
+        return f"unavailable ({r['reason']})"
+    flag = " — zero bootstrap spread" if r["zero_bootstrap_spread"] else ""
+    return f"{r['d_hat']:+.3f} [{r['ci'][0]:+.3f}, {r['ci'][1]:+.3f}], p = {r['p']:.4f}{flag}"
+
+
+def render_step4_summary(s: dict) -> str:
+    """Plain words: summary.md for a Step 4-mode compare."""
+    lines = ["# Step 4 comparison", "", f"Threshold rule `{s['threshold_rule']}`. Differences are A − B of the "
+             "per-seed-mean AUROC on matched seeds; CIs are unadjusted 95% percentile intervals; p is the "
+             "approximate centred bootstrap p.", "", "## Models (test_ood AUROC)", "",
+             "| Model | Kind | Seeds | Per-seed mean [95% CI] | Ensemble [95% CI] |", "| --- | --- | --- | --- | --- |"]
+    for name, m in s["models"].items():
+        t = m["splits"]["test_ood"]
+        ens = _with_ci(t["ensemble"]["metrics"]["auroc"]) if "ensemble" in t else "—"
+        lines.append(f"| {name} | {m['kind']} | {', '.join(map(str, m['seeds'])) or '—'} | "
+                     f"{_with_ci(t['per_seed_mean']['metrics']['auroc'])} | {ens} |")
+    for fam_name, fam in s["families"].items():
+        lines += ["", f"## Family {fam_name} ({fam['status']})", ""]
+        if fam["reason"]:
+            lines += [f"**{fam['status']}:** {fam['reason']}.", ""]
+        lines += ["| A | B | Split | Seeds | A − B [95% CI], p | Holm p | Beats |", "| --- | --- | --- | --- | --- | --- | --- |"]
+        for row in fam["comparisons"]:
+            for split, r in row["splits"].items():
+                holm_p = row["holm_p"] if split == "test_ood" else None
+                lines.append(f"| {row['a']} | {row['b']} | {split} | {', '.join(map(str, r.get('seeds_used', [])))} | "
+                             f"{_diff(r)} | {_num(holm_p)} | {row.get('beats') or '—'} |")
+    if s["pairs"]:
+        lines += ["", "## Descriptive pairs (in no Holm family)", "", "| A | B | Split | A − B [95% CI], p |",
+                  "| --- | --- | --- | --- |"]
+        for row in s["pairs"]:
+            for split, r in row["splits"].items():
+                lines.append(f"| {row['a']} | {row['b']} | {split} | {_diff(r)} |")
+    return "\n".join(lines) + "\n"
