@@ -109,11 +109,12 @@ def _journal(tmp_path, records):
 
 
 def _rec(index, cls, family, text, current_prompt=True):
+    from promptshield.v1aux.draft import template_sha256
     from promptshield.v1aux.prompts import Cell, prompt_sha256, render_prompt
 
     sha = prompt_sha256(render_prompt(Cell(cls, family, "gpt", (5, 9)), 40)) if current_prompt else "0" * 64
     return {"index": index, "provider": "openai", "source": "gpt", "cls": cls, "family": family, "band": [5, 9],
-            "n": 40, "prompt_sha256": sha, "status": "ok", "text": text, "usd": 0.0}
+            "n": 40, "prompt_sha256": sha, "template_sha256": template_sha256(), "status": "ok", "text": text, "usd": 0.0}
 
 
 def test_prepare_refuses_short_population(tmp_path):

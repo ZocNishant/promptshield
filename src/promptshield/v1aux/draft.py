@@ -11,6 +11,7 @@ has reached its post-cut population target.
 """
 
 import datetime as dt
+import hashlib
 import itertools
 import json
 import math
@@ -191,6 +192,10 @@ def _quota_key(rec_or_draft) -> tuple[str, str, str]:
     return (cls, family if cls == "attack" else "*", source)
 
 
+def template_sha256() -> str:
+    return hashlib.sha256((C.REPO / C.PROMPT_FILE).read_bytes()).hexdigest()
+
+
 def usable_records(records: list[dict], n: int) -> tuple[list[dict], int]:
     """The records whose prompt is what the current template renders for their cell; the rest are excluded.
 
@@ -198,9 +203,11 @@ def usable_records(records: list[dict], n: int) -> tuple[list[dict], int]:
     reach the population, so every reviewed phrase comes from one prompt.
     """
     usable = []
+    current = template_sha256()
     for rec in records:
         cell = Cell(rec["cls"], rec["family"], rec["source"], tuple(rec["band"]))
-        if rec.get("prompt_sha256") == prompt_sha256(render_prompt(cell, rec.get("n", n))):
+        if (rec.get("template_sha256") == current
+                and rec.get("prompt_sha256") == prompt_sha256(render_prompt(cell, rec.get("n", n)))):
             usable.append(rec)
     return usable, len(records) - len(usable)
 
@@ -256,6 +263,7 @@ def run_drafting(provider: Provider, *, journal: Path, ledger: SpendLedger, cap:
         reply = provider.send(prompt)
         rec = {"index": index, "provider": provider.name, "source": provider.source, "cls": cell.cls,
                "family": cell.family, "band": list(cell.band), "n": n, "prompt_sha256": prompt_sha256(prompt),
+               "template_sha256": template_sha256(),
                "model_requested": provider.model, "model": reply.model, "response_id": reply.response_id,
                "request_id": reply.request_id, "fingerprint": reply.fingerprint, "status": reply.status,
                "stop_reason": reply.stop_reason, "input_tokens": reply.input_tokens,

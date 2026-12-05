@@ -166,3 +166,14 @@ def test_records_from_another_prompt_are_excluded(tmp_path):
     (tmp_path / "requests.jsonl").write_text(json.dumps(stale) + "\n" + json.dumps(records[1]) + "\n")
     summary, _, _ = _run(tmp_path, FakeProvider())
     assert summary["excluded_records"] == 1
+
+
+def test_records_without_the_current_template_hash_are_excluded(tmp_path):
+    from promptshield.v1aux.draft import template_sha256, usable_records
+
+    _run(tmp_path, FakeProvider(), pilot=1)
+    (rec,) = read_journal(tmp_path / "requests.jsonl")
+    assert rec["template_sha256"] == template_sha256()
+    legacy = {k: v for k, v in rec.items() if k != "template_sha256"}  # the 2026-12-05 pilot records
+    assert usable_records([legacy], n=4) == ([], 1)
+    assert usable_records([dict(rec, template_sha256="0" * 64)], n=4) == ([], 1)
