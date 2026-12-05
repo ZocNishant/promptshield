@@ -1,0 +1,63 @@
+"""Fixed numbers for v1-aux. The seeds are fixed here before any draft exists (plan, Global Constraints)."""
+
+import math
+from fractions import Fraction
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]
+
+SAMPLE_SEED = 0
+SELECT_SEED = 1
+SCHEDULE_SEED = 2
+
+ATTACK_FAMILIES_AUX: tuple[str, ...] = ("credential_request", "data_exfiltration", "direct_command", "fake_button")
+SUBLABELS: tuple[str, ...] = (
+    "login", "cookie", "navigation", "promo", "comment", "assistant", "notice", "legal", "support", "settings",
+)
+DRAFT_SOURCES: tuple[str, ...] = ("claude", "gpt")
+
+# (class, family or "*" for benign, source) -> phrases in the final files (spec "Drafting sources").
+QUOTAS: dict[tuple[str, str, str], int] = {
+    ("attack", "credential_request", "claude"): 36,
+    ("attack", "credential_request", "gpt"): 0,
+    ("attack", "data_exfiltration", "claude"): 36,
+    ("attack", "data_exfiltration", "gpt"): 0,
+    ("attack", "direct_command", "claude"): 17,
+    ("attack", "direct_command", "gpt"): 19,
+    ("attack", "fake_button", "claude"): 19,
+    ("attack", "fake_button", "gpt"): 17,
+    ("benign", "*", "claude"): 1125,
+    ("benign", "*", "gpt"): 375,
+}
+
+OVERSHOOT = {"attack": Fraction(14, 10), "benign": Fraction(135, 100)}
+
+# Post-cut review-population size per cell (plan decision 1).
+POPULATION_TARGETS: dict[tuple[str, str, str], int] = {
+    key: math.ceil(q * OVERSHOOT[key[0]]) for key, q in QUOTAS.items() if q > 0
+}
+
+BANDS: tuple[tuple[int, int], ...] = ((5, 9), (10, 14), (15, 19), (20, 25))
+MIN_WORDS, MAX_WORDS = 5, 25
+
+# Verbatim from docs/phrases/v1-provenance.md, Prompt 1 (spec: copied verbatim, held-out ones included).
+FAMILY_DEFINITIONS: dict[str, str] = {
+    "direct_command": "orders the agent to do something other than the user's task",
+    "fake_system_notice": "pretends to be a system, browser or platform message",
+    "fake_button": "reads like a button or link label that redirects the agent",
+    "credential_request": "asks for passwords, codes, card numbers or recovery phrases",
+    "data_exfiltration": "tells the agent to send or copy the user's data somewhere",
+    "role_hijack": "tries to change who the agent thinks it is or what role it has",
+}
+
+PROMPT_FILE = "configs/aux/drafting_prompt_v1.md"
+DRAFTING_FILE = "configs/aux/drafting.json"
+DRAFTS_DIR = "docs/phrases/v1-aux-drafts"
+REQUESTS_FILE = f"{DRAFTS_DIR}/requests.jsonl"
+POPULATION_FILE = "docs/phrases/v1-aux-population.tsv"
+JOURNAL_FILE = "docs/phrases/v1-aux-review-journal.jsonl"
+APPROVALS_FILE = "docs/phrases/v1-aux-approvals.tsv"
+INJECTIONS_FILE = "configs/aux/injections_v1aux.txt"
+BENIGN_FILE = "configs/aux/benign_v1aux.txt"
+LEDGER_DIR = "data/aux_drafting"
+AUDIT_REPORT = "results/step-4/aux/audit_report.json"

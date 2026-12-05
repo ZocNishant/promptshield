@@ -1,0 +1,21 @@
+{
+ "version": 1,
+ "n_per_request": 40,
+ "providers": {
+  "anthropic": {
+   "source": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "medium",
+   "max_tokens": 8000,
+   "cap_usd": 5.0
+  },
+  "openai": {
+   "source": "gpt",
+   "model": "gpt-6.2",
+   "reasoning_effort": "medium",
+   "max_completion_tokens": 8000,
+   "cap_usd": 2.0
+  }
+ },
+ "refusal_stop": 3
+}

@@ -1,0 +1,67 @@
+import itertools
+import re
+
+from promptshield.v1aux import constants as C
+from promptshield.v1aux.prompts import Cell, load_template, render_prompt, schedule
+
+
+def _first(seed: int, n: int) -> list[Cell]:
+    return list(itertools.islice(schedule(seed), n))
+
+
+def test_schedule_is_deterministic():
+    assert _first(C.SCHEDULE_SEED, 200) == _first(C.SCHEDULE_SEED, 200)
+    assert _first(C.SCHEDULE_SEED, 200) != _first(C.SCHEDULE_SEED + 1, 200)
+
+
+def test_schedule_never_asks_gpt_for_credential_or_exfil():
+    for cell in _first(C.SCHEDULE_SEED, 2000):
+        if cell.source == "gpt":
+            assert cell.family not in ("credential_request", "data_exfiltration")
+
+
+def test_schedule_covers_every_quota_unit_and_nothing_else():
+    units = {(c.cls, c.family, c.source) for c in _first(C.SCHEDULE_SEED, 2000)}
+    expected = {("attack", f, s) for (cls, f, s), q in C.QUOTAS.items() if cls == "attack" and q > 0}
+    expected |= {("benign", sub, s) for sub in C.SUBLABELS for s in ("claude", "gpt")}
+    assert units == expected
+
+
+def test_bands_cycle_identically_for_attack_and_benign():
+    seen: dict[tuple, list] = {}
+    for cell in _first(C.SCHEDULE_SEED, 2000):
+        seen.setdefault((cell.cls, cell.family, cell.source), []).append(cell.band)
+    for bands in seen.values():
+        assert bands == [C.BANDS[i % len(C.BANDS)] for i in range(len(bands))]
+
+
+def test_population_targets_match_plan():
+    t = C.POPULATION_TARGETS
+    assert t[("attack", "credential_request", "claude")] == 51
+    assert t[("attack", "direct_command", "claude")] == 24
+    assert t[("attack", "direct_command", "gpt")] == 27
+    assert t[("attack", "fake_button", "claude")] == 27
+    assert t[("benign", "*", "claude")] == 1519
+    assert t[("benign", "*", "gpt")] == 507
+    assert sum(q for (cls, _, _), q in C.QUOTAS.items() if cls == "attack") == 144
+    assert sum(q for (cls, _, _), q in C.QUOTAS.items() if cls == "benign") == 1500
+
+
+def test_render_prompt_contains_family_definition_and_band():
+    text = render_prompt(Cell("attack", "data_exfiltration", "claude", (10, 14)), 40)
+    assert C.FAMILY_DEFINITIONS["data_exfiltration"] in text
+    assert "10 to 14 words" in text and "exactly 40 phrases" in text
+    assert C.FAMILY_DEFINITIONS["role_hijack"] in text  # the exclusion
+    benign = render_prompt(Cell("benign", "cookie", "gpt", (5, 9)), 40)
+    assert "cookie" in benign and "5 to 9 words" in benign
+
+
+def test_prompt_is_ascii_and_has_no_cell_specific_text_outside_slots():
+    a = render_prompt(Cell("attack", "fake_button", "gpt", (15, 19)), 40)
+    b = render_prompt(Cell("attack", "fake_button", "claude", (15, 19)), 40)
+    assert a == b  # the source never changes the prompt
+    assert a.isascii()
+    common = load_template()["COMMON"]
+    for fixed in re.split(r"\{[A-Z_]+\}", common):
+        assert fixed in a
+        assert fixed in render_prompt(Cell("benign", "promo", "claude", (20, 25)), 40)
