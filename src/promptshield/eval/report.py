@@ -147,8 +147,8 @@ def render_step4_results(r: dict) -> str:
         lines += ["", f"**{r['post_hoc_note']}.**"]
     for seed, p in r["seed_points"].items():
         lines.append(f"- seed {seed}: {_point(p)}")
-    lines += ["", f"Bootstrap: {r['resamples']} attack-cluster resamples; CIs are unadjusted 95% percentile intervals. "
-                  "The primary statistic is the mean of per-seed AUROCs.", ""]
+    lines += ["", (f"Bootstrap: {r['resamples']} attack-cluster resamples; CIs are unadjusted 95% percentile "
+                   "intervals. The primary statistic is the mean of per-seed AUROCs."), ""]
     for split, block in r["splits"].items():
         ens = block.get("ensemble")
         head = "| Metric | Per-seed mean [95% CI] | Min–max |" + (" Ensemble [95% CI] |" if ens else "")
