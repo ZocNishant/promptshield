@@ -452,7 +452,7 @@ Format:
   - Slot selection, the clean-image shortcut check and the slot baselines (`eval/slots.py`); the Spearman diagnostic (`eval/surface_tracking.py`); incremental value with a required binding check (`eval/incremental.py`); and probe metrics on `ProbeImage` (`eval/probes.py`).
   - `evaluate` and `compare --threshold-rule val_clean_fpr<=0.05`. Without the flag they behave exactly as before, pinned by a snapshot of `main`'s `compute_results`.
   - The Step 3 rows under the new rule, labelled post hoc (`scripts/step4_step3_rows.py` → `results/step-4/step3-rows/`). Step 3 files are unchanged.
-  - Local run: `uv run pytest` → 1398 passed, 73 skipped (dependency groups; after the Codex review fixes); `uv run ruff check` clean.
+  - Local run: `uv run pytest` → 1415 passed, 73 skipped (dependency groups; after the Codex final re-check fixes); `uv run ruff check` clean.
 - **Next:**
   1. The human runs `uv run pytest`, reads the diff and merges. There is one Codex review: P1s are fixed, and P2s only if they could change a measured result or a confirmatory claim; other findings become GitHub issues.
   2. **Chore PR, after both 4b and 4d are merged and before 4e starts:** sync `docs/specs/step-4-training.md` with the 4b and 4d DECISIONS entries.
