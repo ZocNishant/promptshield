@@ -228,6 +228,9 @@ def write_summary(result: dict, effects: list[str]) -> None:
                      + (f"{big[1]} {big[4]} {big[3]}: {big[5]} {big[7]['value']:.2f} vs {big[6]} {big[8]['value']:.2f}"
                         if big else "—") + " |")
     lines += ["", "## Strongest effects (exploratory)", ""] + [f"- {e}" for e in effects] + [""]
+    check = OUT / "slot_check.md"  # written by step4_attributes_slotcheck.py (needs the uncommitted patch grids)
+    if check.exists():
+        lines += check.read_text().splitlines() + [""]
     for split in SPLITS:
         lines += [f"## {split} ({result['splits'][split]['n_pairs']} pairs)", ""]
         for attr, strata in result["splits"][split]["attributes"].items():
