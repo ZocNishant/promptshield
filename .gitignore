@@ -1,6 +1,7 @@
 # Data and model weights (never committed)
 data/
 checkpoints/
+*.pt
 
 # Python environment
 .venv/

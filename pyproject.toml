@@ -25,6 +25,9 @@ build-backend = "uv_build"
 api = [
     "openai>=3.63.0",
 ]
+demo = [
+    "gradio>=6.33.0",
+]
 dev = [
     "pytest>=9.2.0",
     "ruff==0.17.6",

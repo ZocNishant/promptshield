@@ -26,6 +26,18 @@ The generator needs a clean git tree (or `--allow-dirty` for development) and ne
 
 CI (GitHub Actions) runs `ruff check` and the fast tests on every push, and the full suite with Chromium on pull requests. Locally: `uv run ruff check .` and `uv run pytest` (or `-m "not slow"`).
 
+## Demo (research prototype)
+
+A local Gradio app scores one screenshot with the lean ResNet-50 checkpoint (Step 4) and shows the injection score, the verdict at the frozen validation threshold (`results/step-4/lean/resnet50/val_threshold.json`) and the 25×40 patch-logit heatmap over the page. **Research prototype; weak on unseen attack types** (test AUROC 0.61 on seen attack families, 0.47 on held-out ones).
+
+```bash
+uv sync --group ml --group demo
+PROMPTSHIELD_CKPT=~/promptshield-runs/step-4-lean/resnet50-<timestamp>/checkpoints uv run python app/demo.py
+# or: uv run python app/demo.py --checkpoint path/to/model.pt --device cpu
+```
+
+Open http://127.0.0.1:7860. `--device` is `auto` (MPS if available, else CPU), `cpu` or `mps`. The checkpoint is never committed; if the run's `results/run.json` sits next to `checkpoints/`, the weights' SHA-256 must match it. Screenshots of any size are scaled (aspect ratio kept) to fit 1280×800 and padded white on the right and bottom; the v1 pages are native 1280×800 captures. With `data/generated/v1` present, four test-split images (both twins of the first pair of test_id and of test_ood: 2 injected, 2 clean) are one-click examples.
+
 ## Layout
 
 ```
