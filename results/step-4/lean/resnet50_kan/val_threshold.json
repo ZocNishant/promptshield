@@ -1,0 +1,12 @@
+{
+ "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
+ "headline": {
+  "achieved_val_clean_fpr": 0.04888888888888889,
+  "mode": "value",
+  "threshold": 0.8681477194983225
+ },
+ "model_id": "lean_resnet50_kan",
+ "rule": "val_clean_fpr<=0.05",
+ "seeds": {},
+ "val_predictions_sha256": "590c8499a101f43630dab9eca591f9bc2fdfb95ba1bcc2dfcfb4332d58d86ca3"
+}

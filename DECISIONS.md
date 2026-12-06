@@ -1125,3 +1125,16 @@ Format:
   - New `scripts/step4_lean_rescore.py` rewrites a lean folder's scores from its stored raw logits, on CPU. It refuses a file without declared logits. It also refuses a folder that already has a `val_threshold.json` or `results.json`, which were computed from the old scores.
   - The tests cover distinct strongly negative logits, the serialized scores, and the rescore script.
 - **P1 #1 (stale outputs exported) and P1 #2 (cached dataset skips the archive SHA-256), not fixed in code (human):** the procedure is to use a fresh Colab runtime per configuration (Disconnect and delete runtime between runs). This is stated at the top of the notebook. On a fresh VM, the local output, checkpoint and dataset folders don't exist yet. The output and checkpoint folders are created by the run itself. The dataset is created only by the SHA-256-checked unpack.
+
+## 2026-12-06 — Step 4 lean: results, compare and figures
+- **Which runs were used:** one folder per configuration in `~/promptshield-runs/step-4-lean/`: `resnet50-20261206T015443Z`, `deit_s16-20261206T023929Z`, `mambavision_t-20261206T073930Z`, `resnet50_mlp-20261206T080549Z`, `resnet50_kan-20261206T151400Z`.
+  - **`resnet50_kan-20261206T091425Z` is excluded.** It was a Colab disconnect (an infrastructure crash, not a result): it left an empty `train_log.jsonl` and no checkpoint, predictions or results. Per the lean procedure, it was re-run with the same seed and recipe as `resnet50_kan-20261206T151400Z`, and only that run is reported.
+- **What is committed:** `results/step-4/lean/<config>/` holds only `predictions-{val,test_id,test_ood}.jsonl`, `val_threshold.json` and `results.{json,md}` (the human's list; `run.json` stays on Drive). Checkpoints and `patch_grids-*.npz` are never committed.
+- **Compare:** `compare --threshold-rule val_clean_fpr<=0.05 --results-root results/step-4/lean` with the five lean models and the seven post-hoc Step 3 rows. Output: `results/step-4/lean/summary.{md,json}`.
+  - Two families, both **exploratory** (no Lock 2 chain check yet, so no Holm p and no "beats"): `backbone` = resnet50:deit_s16, resnet50:mambavision_t, deit_s16:mambavision_t; `head` = resnet50_kan:resnet50_mlp.
+  - Every lean model against every baseline is a descriptive `--pair` (35 pairs).
+- **Figures (`scripts/step4_figures.py`, output `paper/figures/step4_*.{pdf,png}`):**
+  - AUROC [95% CI] per split, five lean models plus all seven baselines (none dropped, to avoid choosing which to show).
+  - Slot-selection accuracy on **injected** images (the injected slot is the target) vs 0.25 chance; baselines have no patch grid, so none appear.
+  - Heatmaps: the ResNet-50 run's stored `patch_grids-*.npz` (no inference was needed). The four images are chosen by a fixed rule: the median-score image within each case (ID injected detected with the correct top slot; ID injected missed; OOD injected; ID clean). One shared colour scale; cells below logit −5 are transparent.
+  - matplotlib is not a project dependency; the script runs with `uv run --with matplotlib`, so `uv.lock` is unchanged.
