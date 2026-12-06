@@ -491,13 +491,14 @@ Format:
 - **Next:** Codex review; human reads the diff and runs `uv run pytest`.
 - **Blockers:** None. All lean models are near chance on test_ood AUROC (0.47–0.51).
 
-## PR (paper draft) — paper-draft — 2026-12-05
+## PR #39 — paper-draft — 2026-12-06
 - **Done:**
-  - `paper/main.tex` (IEEEtran conference, Overleaf-ready: pdfLaTeX + BibTeX) and `paper/refs.bib`.
-  - Written: Introduction, Related Work, Dataset & Methodology (generator, matched pairs, shortcut audits, splits, models, loss, recipe, evaluation protocol), Baselines (Table II from `results/step-3/summary.md`). Every number is copied from a committed file named in a comment beside it.
-  - Placeholders: Abstract, 5 Results, 6 Discussion/Future Work, 7 Conclusion, author block.
-  - Borrowed code credited in the text, the bib and the Acknowledgments: efficient-kan, mamba-ssm and its PR #1000 patch, timm, torchvision, MambaVision, Playwright.
-  - Compiled locally with tectonic: no errors, no overfull boxes, 5 pages.
-- **Citations:** `refs.bib` holds only references recorded in the repo. No research report was found in the repo. Papers the repo names without a citation (ResNet, DeiT, MambaVision, KAN, Mamba, DistilBERT, Mind2Web, WAInjectBench, VPI-Bench, Grad-CAM, the prompt-injection literature) are red `\todocite{}` markers. Monroe et al. 2008's title and venue are not recorded in the repo and are flagged TODO-verify in the bib.
-- **Next:** the human adds verified bib entries for every `\todocite`; fill Sections 5–7 once `results/step-4/lean/` exists.
+  - Rebased onto main (after #40); PROGRESS.md conflict resolved by keeping both entries.
+  - `paper/main.tex` (IEEEtran conference, Overleaf-ready: pdfLaTeX + BibTeX) and `paper/refs.bib`. Author: Nishant Joshi, University of South Dakota.
+  - All sections written: Abstract; Introduction; Related Work; Dataset & Methodology; Baselines; Results (Table II: five lean models and seven Step 3 baselines, AUROC [CI], pair accuracy and slot selection per split; Table III: operating point at the val threshold; Figs. 1–3 = `paper/figures/step4_{auroc,slot,heatmaps}`); Discussion and Future Work (with limitations); Conclusion. Every number is copied from `results/step-4/lean/` or `results/step-3/summary.md`; the v1-aux numbers come from the DECISIONS entry "v1-aux parked" on branch `step-4b-aux-phrases`.
+  - The old baseline-only table was merged into the main results table (no duplicated rows).
+  - `paper/research-report.md` (the literature review) committed; it is the only source for new citations.
+  - Compiled locally with tectonic: no errors, no overfull boxes, 8 pages (7 pages of text plus a page of references).
+- **Citations:** 17 new bib entries, all from sources listed in the research report, with titles, authors and venues checked on 2026-12-06 against arXiv, the ACL Anthology and the ICLR proceedings PDF. Monroe et al. 2008 verified via Crossref (DOI 10.1093/pan/mpn018) and fixed. RapidOCR now points to its PyPI page. **Still `\todocite`** (not in the report): ResNet, DeiT, MambaVision paper, Mamba paper, KAN (Liu et al.), DistilBERT paper, Grad-CAM.
+- **Next:** the human adds the seven remaining citations and the course title and instructor (`\todo` in Acknowledgments). The report lists four related papers it did not review (Repeat-After-Me, DIBench, PVDetector, RedVisor); check them before claiming novelty outside the course.
 - **Blockers:** none.

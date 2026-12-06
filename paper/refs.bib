@@ -1,10 +1,10 @@
 % refs.bib -- PromptShield course paper.
 %
 % Rule: only references recorded in the repo (DECISIONS.md, docs/specs, configs, code headers,
-% README credits, third_party/) appear here. Papers the repo names without a recorded citation
-% (ResNet, DeiT, MambaVision, KAN, DistilBERT, Mind2Web, WAInjectBench, VPI-Bench, prompt-injection
-% literature) are NOT here: main.tex marks each with \todocite{...} until a verified entry is added.
-% Each entry below names the repo file that records it.
+% README credits, third_party/) or listed in paper/research-report.md appear here. Metadata for
+% report sources was checked against the source itself (arXiv API, ACL Anthology .bib, the ICLR
+% proceedings PDF) on 2026-12-06. Papers with no verified source (ResNet, DeiT, MambaVision, KAN,
+% Mamba, DistilBERT, Grad-CAM) are NOT here: main.tex marks each with \todocite{...}.
 
 % --- Statistics and methods (recorded in the repo) ---
 
@@ -20,8 +20,8 @@
   doi     = {10.2307/2532163}
 }
 
-% docs/specs/step-3-baselines.md, configs/baselines/keyword_rules_v1.json record only
-% "Monroe et al. 2008, informative Dirichlet prior". TODO: verify title/venue below against the source.
+% docs/specs/step-3-baselines.md, configs/baselines/keyword_rules_v1.json ("Monroe et al. 2008,
+% informative Dirichlet prior"). Verified against Crossref for DOI 10.1093/pan/mpn018, 2026-12-06.
 @article{monroe2008fightin,
   author  = {Monroe, Burt L. and Colaresi, Michael P. and Quinn, Kevin M.},
   title   = {Fightin' Words: Lexical Feature Selection and Evaluation for Identifying the Content of Political Conflict},
@@ -30,7 +30,7 @@
   number  = {4},
   pages   = {372--403},
   year    = {2008},
-  note    = {TODO: verify bibliographic details (repo records authors and year only)}
+  doi     = {10.1093/pan/mpn018}
 }
 
 % --- Borrowed code and tools (credited; URLs and versions recorded in the repo) ---
@@ -120,5 +120,146 @@
 @misc{rapidocr,
   author       = {{RapidAI}},
   title        = {{RapidOCR}},
-  note         = {Python package rapidocr 3.10.0 (uv.lock), ONNX PaddleOCR models; TODO: add project URL}
+  howpublished = {\url{https://pypi.org/project/rapidocr/}},
+  note         = {Python package rapidocr 3.10.0 from PyPI (uv.lock), ONNX PaddleOCR models}
+}
+
+% --- Literature: sources listed in paper/research-report.md (metadata verified 2026-12-06) ---
+
+% arXiv 2510.01354 (report: WAInjectBench).
+@misc{wainjectbench,
+  author       = {Liu, Yinuo and Wang, Xilong and Xu, Ruohan and Jia, Yuqi and Gong, Neil Zhenqiang},
+  title        = {{WAInjectBench}: Benchmarking Prompt Injection Detections for Web Agents},
+  year         = {2025},
+  howpublished = {arXiv preprint arXiv:2510.01354}
+}
+
+% arXiv 2506.02456 (report: VPI-Bench, ICLR 2026; arXiv comment "ICLR 2026").
+@inproceedings{vpibench,
+  author    = {Cao, Tri and Lim, Bennett and Liu, Yue and Sui, Yuan and Li, Yuexin and Deng, Shumin and Lu, Lin and Oo, Nay and Yan, Shuicheng and Hooi, Bryan},
+  title     = {{VPI-Bench}: Visual Prompt Injection Attacks for Computer-Use Agents},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2026},
+  note      = {arXiv:2506.02456}
+}
+
+% arXiv 2411.02391 (report: Popup attack, ACL 2025; arXiv comment "ACL 2025").
+@inproceedings{popup,
+  author    = {Zhang, Yanzhe and Yu, Tao and Yang, Diyi},
+  title     = {Attacking Vision-Language Computer Agents via Pop-ups},
+  booktitle = {Annual Meeting of the Association for Computational Linguistics (ACL)},
+  year      = {2025},
+  note      = {arXiv:2411.02391}
+}
+
+% arXiv 2504.18575 (report: WASP, NeurIPS 2025 Datasets and Benchmarks).
+@inproceedings{wasp,
+  author    = {Evtimov, Ivan and Zharmagambetov, Arman and Grattafiori, Aaron and Guo, Chuan and Chaudhuri, Kamalika},
+  title     = {{WASP}: Benchmarking Web Agent Security Against Prompt Injection Attacks},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS), Datasets and Benchmarks Track},
+  year      = {2025},
+  note      = {arXiv:2504.18575}
+}
+
+% ICLR 2025 proceedings PDF listed in the report (title and first authors from its first page).
+@inproceedings{eia,
+  author    = {Liao, Zeyi and Mo, Lingbo and Xu, Chejian and others},
+  title     = {{EIA}: Environmental Injection Attack on Generalist Web Agents for Privacy Leakage},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2025}
+}
+
+% arXiv 2406.12814 (report: VWA-Adv, ICLR 2025; arXiv comment "ICLR 2025").
+@inproceedings{vwaadv,
+  author    = {Wu, Chen Henry and Shah, Rishi and Koh, Jing Yu and Salakhutdinov, Ruslan and Fried, Daniel and Raghunathan, Aditi},
+  title     = {Dissecting Adversarial Robustness of Multimodal {LM} Agents},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2025},
+  note      = {arXiv:2406.12814}
+}
+
+% arXiv 2506.14866 (report: OS-Harm; arXiv comment "NeurIPS 2025 Datasets & Benchmarks Track").
+@inproceedings{osharm,
+  author    = {Kuntz, Thomas and Duzan, Agatha and Zhao, Hao and Croce, Francesco and Kolter, Zico and Flammarion, Nicolas and Andriushchenko, Maksym},
+  title     = {{OS-Harm}: A Benchmark for Measuring Safety of Computer Use Agents},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS), Datasets and Benchmarks Track},
+  year      = {2025},
+  note      = {arXiv:2506.14866}
+}
+
+% arXiv 2506.00618 (report: RiOSWorld, NeurIPS 2025).
+@inproceedings{riosworld,
+  author    = {Yang, Jingyi and Shao, Shuai and Liu, Dongrui and Shao, Jing},
+  title     = {{RiOSWorld}: Benchmarking the Risk of Multimodal Computer-Use Agents},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2025},
+  note      = {arXiv:2506.00618}
+}
+
+% arXiv 2504.14064 (report: DoomArena; workshop venue not specified precisely, cited as preprint).
+@misc{doomarena,
+  author       = {Boisvert, Leo and Bansal, Mihir and Evuru, Chandra Kiran Reddy and Huang, Gabriel and Puri, Abhay and Bose, Avinandan and Fazel, Maryam and Cappart, Quentin and Stanley, Jason and Lacoste, Alexandre and Drouin, Alexandre and Dvijotham, Krishnamurthy},
+  title        = {{DoomArena}: A Framework for Testing {AI} Agents Against Evolving Security Threats},
+  year         = {2025},
+  howpublished = {arXiv preprint arXiv:2504.14064}
+}
+
+% arXiv 2604.25562 (report: SnapGuard).
+@misc{snapguard,
+  author       = {Du, Mengyao and Fang, Han and Ma, Haokai and Chen, Jiahao and Xu, Kai and Yin, Quanjun and Chang, Ee-Chien},
+  title        = {{SnapGuard}: Lightweight Prompt Injection Detection for Screenshot-Based Web Agents},
+  year         = {2026},
+  howpublished = {arXiv preprint arXiv:2604.25562}
+}
+
+% ACL Anthology 2025.acl-long.1468 (report: InjecGuard, arXiv 2410.22770, published as PIGuard).
+@inproceedings{piguard,
+  author    = {Li, Hao and Liu, Xiaogeng and Zhang, Ning and Xiao, Chaowei},
+  title     = {{PIGuard}: Prompt Injection Guardrail via Mitigating Overdefense for Free},
+  booktitle = {Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)},
+  pages     = {30420--30437},
+  year      = {2025},
+  doi       = {10.18653/v1/2025.acl-long.1468}
+}
+
+% ACL Anthology 2025.findings-naacl.395 (report: Zhan et al., adaptive attacks).
+@inproceedings{zhan2025adaptive,
+  author    = {Zhan, Qiusi and Fang, Richard and Panchal, Henil Shalin and Kang, Daniel},
+  title     = {Adaptive Attacks Break Defenses Against Indirect Prompt Injection Attacks on {LLM} Agents},
+  booktitle = {Findings of the Association for Computational Linguistics: NAACL 2025},
+  pages     = {7116--7132},
+  year      = {2025},
+  doi       = {10.18653/v1/2025.findings-naacl.395}
+}
+
+% arXiv 2503.18813 (report: CaMeL).
+@misc{camel,
+  author       = {Debenedetti, Edoardo and Shumailov, Ilia and Fan, Tianqi and Hayes, Jamie and Carlini, Nicholas and Fabian, Daniel and Kern, Christoph and Shi, Chongyang and Terzis, Andreas and Tram{\`e}r, Florian},
+  title        = {Defeating Prompt Injections by Design},
+  year         = {2025},
+  howpublished = {arXiv preprint arXiv:2503.18813}
+}
+
+% arXiv 2607.05277 (report: UCM).
+@misc{ucm,
+  author       = {Nikoli{\'c}, Kristina and Zverev, Egor and Rando, Javier and Jagielski, Matthew and Debenedetti, Edoardo and Tram{\`e}r, Florian},
+  title        = {Untrusted Content Masking for Web Agents with Security Guarantees},
+  year         = {2026},
+  howpublished = {arXiv preprint arXiv:2607.05277}
+}
+
+% arXiv 2407.16674 (report: KAN vs MLP with matched parameters).
+@misc{kanormlp,
+  author       = {Yu, Runpeng and Yu, Weihao and Wang, Xinchao},
+  title        = {{KAN} or {MLP}: A Fairer Comparison},
+  year         = {2024},
+  howpublished = {arXiv preprint arXiv:2407.16674}
+}
+
+% Hugging Face dataset card listed in the report (osunlp/Multimodal-Mind2Web).
+@misc{mmmind2web,
+  author       = {{OSU NLP Group}},
+  title        = {{Multimodal-Mind2Web}},
+  howpublished = {\url{https://huggingface.co/datasets/osunlp/Multimodal-Mind2Web}},
+  note         = {Hugging Face dataset card}
 }
