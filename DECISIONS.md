@@ -1130,3 +1130,12 @@ Format:
 - **Decision:** `promptshield.train.run --overfit-pairs N` trains on the first N v1 train pairs (by pair id, N a multiple of 8) with no augmentation, for 300 updates by default, with the real recipe otherwise: 8 pairs per update, AdamW groups, clip 1.0, and linear warmup then cosine. The warmup default is 20 updates, not 500, so the schedule fits in 300. It logs the image BCE, patch and ranking terms separately: per update in `train_log.jsonl`, and as 20-update means in `overfit.json`. It then scores the N pairs in eval mode without augmentation and reports image AUROC and pair accuracy. It writes no checkpoint and no val/test predictions.
 - **Why:** both the ResNet-50 and the DeiT-S lean runs plateau at total loss ≈1.36 from update ≈800. That value equals ln 2 (image BCE at chance) + 0.5 × 1 (hinge with equal twin logits) + ½·ln 2 / 2 ≈ 0.173 (patch head finding the slot, p ≈ 0.5, but not telling benign from injected text). So the models separate nothing. If 16 pairs can't be memorised, the pipeline has a bug; if they can, the plateau is about learning.
 - **Local run:** on MPS (16 GB) with `--micro 2` (fp32, no autocast off CUDA) and `--workers 0`. `update_batches`' dataset is a local class, which macOS spawn workers can't pickle; Linux and Colab fork and are unaffected.
+- **Result (human, 2026-12-05): overfit check: 16 pairs memorized by update 60 — loss/wiring sound; full-data plateau is task difficulty.** ResNet-50 on MPS, 20-update means of the loss terms:
+
+  | update | total | image BCE | patch | ranking |
+  |---|---|---|---|---|
+  | 20 | 1.428 | 0.603 | 0.608 | 0.435 |
+  | 40 | 0.503 | 0.231 | 0.270 | 0.006 |
+  | 60 | 0.121 | 0.041 | 0.080 | 0.000 |
+
+  The run was stopped at update 60 of 300 on the human's call, so it reported no final AUROC or pair accuracy. A ranking term of exactly 0 means every injected twin's logit beat its clean twin's by more than the margin of 1.
