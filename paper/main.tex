@@ -118,8 +118,8 @@ pages; its train split is the planned source of real page backgrounds in future 
 
 \textbf{Text-level detectors.} Dedicated prompt-injection classifiers such as Llama Prompt
 Guard~2 \cite{promptguard2}, PIGuard
-\cite{piguard} and fine-tuned encoders such as DistilBERT \todocite{DistilBERT
-paper}\cite{distilbertcard} score text. Applied to screenshots they need OCR; we use RapidOCR
+\cite{piguard} and fine-tuned encoders such as DistilBERT
+\cite{sanh2019distilbert,distilbertcard} score text. Applied to screenshots they need OCR; we use RapidOCR
 \cite{rapidocr}. Classical keyword baselines can be built from log-odds with an informative
 Dirichlet prior \cite{monroe2008fightin}.
 
@@ -129,16 +129,17 @@ contains injected instructions; GPT-4o used this way is a baseline in both WAInj
 \cite{qwen3vl4b} locally and a small API model; such judges read the attack text themselves, so
 they can in principle be hijacked by it, which we check for.
 
-\textbf{Vision backbones.} We compare a residual CNN, ResNet-50 \todocite{ResNet, He et al.};
-a data-efficient vision transformer, DeiT-S \todocite{DeiT, Touvron et al.}, via timm
-\cite{timm}; and MambaVision-T \todocite{MambaVision, Hatamizadeh and Kautz}
-\cite{mambavisionhf}, a hybrid of Mamba state-space mixers \todocite{Mamba, Gu and Dao}
-\cite{mambassm} and self-attention. For the classification head we compare an MLP with a
-Kolmogorov-Arnold network (KAN) \todocite{KAN, Liu et al.}, using the efficient-kan
+\textbf{Vision backbones.} We compare a residual CNN, ResNet-50 \cite{he2016resnet};
+a data-efficient vision transformer, DeiT-S \cite{touvron2021deit}, via timm
+\cite{timm}; and MambaVision-T \cite{hatamizadeh2025mambavision,mambavisionhf},
+a hybrid of Mamba state-space mixers \cite{gu2024mamba,mambassm} and self-attention. For the classification head we compare an MLP with a
+Kolmogorov-Arnold network (KAN) \cite{liu2025kan}, using the efficient-kan
 implementation \cite{efficientkan}.
 
-\textbf{Localization and explanation.} Our patch head gives a coarse localization map directly;
-post-hoc saliency (e.g., Grad-CAM \todocite{Grad-CAM}) is planned as a comparison.
+\textbf{Localization and explanation.} Our patch head outputs a coarse localization map
+directly, and the maps we show (Fig.~\ref{fig:heatmaps}) are its logits. They are not post-hoc
+saliency maps: gradient-based explanations such as Grad-CAM \cite{selvaraju2020gradcam} explain a
+trained classifier after the fact, and we do not use them here.
 
 % =====================================================================================
 \section{Dataset and Methodology}
@@ -591,7 +592,8 @@ and torchvision \cite{torchvision} for DeiT-S and ResNet-50; NVIDIA's MambaVisio
 \cite{mambavisionhf}; \texttt{mamba-ssm} by T.~Dao and A.~Gu \cite{mambassm} (Apache-2.0), built
 with the C++20 change from upstream pull request \#1000 \cite{mambapr1000}; and the efficient-kan
 KAN layer by H.~Cao \cite{efficientkan} (MIT), vendored verbatim. Models were trained on Google
-Colab GPUs. This work was the final project for CSC~761 \todo{course title and instructor}.
+Colab GPUs. This work was the final project for CSC~761: Advanced Artificial Intelligence at the University
+of South Dakota; we thank the instructor, Dr.~Rizk.
 \emph{Use of AI tools:} attack and benign phrases were drafted by GPT-6.2 and Claude Opus 5.5
 and curated by hand (Section~\ref{sec:data}); an AI assistant (Claude) helped write code and
 draft and edit this paper, and the author checked every reported number against the committed
