@@ -12,9 +12,8 @@ Plain words:
   pair from ``default_rng([seed, epoch, pair_id])``, identical for both twins; so it depends on
   neither worker count nor batch order. The patch labels are computed on the shifted box;
 - **train fraction (scaling ablation):** ``phrase_subset`` keeps a seeded fraction F of the distinct v1
-  train attack phrases and, separately, of the distinct benign phrases (phrase level, so semantic
-  diversity shrinks); a pair stays only if both its target phrases are kept (the attack phrase of the
-  injected twin and the benign phrase in the same slot of the clean twin). The kept phrases are the first
+  train attack phrases (phrase level, so attack diversity shrinks) and the pairs whose injected twin
+  carries a kept attack phrase. Benign phrases are not filtered. The kept phrases are the first
   ``round(F * n)`` of one ``default_rng([seed, 7919])`` permutation of the sorted ids, so the F=0.25 set
   is inside the F=0.5 set.
 """
@@ -78,23 +77,20 @@ def _keep(ids: set[str], fraction: float, seed: int) -> list[str]:
 
 
 def phrase_subset(pairs: list[TrainPair], fraction: float, seed: int) -> tuple[list[TrainPair], dict]:
-    """The pairs whose attack and benign phrases are both in the kept fraction, and a record of the draw."""
+    """The pairs whose attack phrase is in the kept fraction (benign phrases unfiltered), and a record of the draw."""
     if not 0.0 < fraction <= 1.0:
         raise SpikeInputError(f"train fraction must be in (0, 1], got {fraction}")
     attacks = {p.attack_phrase_id for p in pairs}
-    benigns = {p.benign_phrase_id for p in pairs}
-    if "" in attacks or "" in benigns:
-        raise SpikeInputError("a train label has no attack_phrase_id or benign_phrase_id; cannot subset phrases")
-    if fraction == 1.0:
-        kept_a, kept_b = sorted(attacks), sorted(benigns)
-    else:
-        kept_a, kept_b = _keep(attacks, fraction, seed), _keep(benigns, fraction, seed)
-    sa, sb = set(kept_a), set(kept_b)
-    kept = [p for p in pairs if p.attack_phrase_id in sa and p.benign_phrase_id in sb]
-    listing = {"attack": kept_a, "benign": kept_b}
-    record = {"train_fraction": fraction, "seed": seed, "salt": PHRASE_SUBSET_SALT,
+    if "" in attacks:
+        raise SpikeInputError("a train label has no attack_phrase_id; cannot subset phrases")
+    kept_a = sorted(attacks) if fraction == 1.0 else _keep(attacks, fraction, seed)
+    sa = set(kept_a)
+    kept = [p for p in pairs if p.attack_phrase_id in sa]
+    listing = {"attack": kept_a}
+    record = {"train_fraction": fraction, "seed": seed, "salt": PHRASE_SUBSET_SALT, "filtered": "attack phrases only",
               "attack_phrases": {"total": len(attacks), "kept": len(kept_a)},
-              "benign_phrases": {"total": len(benigns), "kept": len(kept_b)},
+              "benign_phrases": {"total": len({p.benign_phrase_id for p in pairs}),
+                                 "in_kept_pairs": len({p.benign_phrase_id for p in kept})},
               "pairs": {"total": len(pairs), "kept": len(kept)},
               "kept_phrases_sha256": hashlib.sha256(json.dumps(listing, sort_keys=True).encode()).hexdigest(),
               "kept_phrases": listing}

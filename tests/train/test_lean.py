@@ -248,13 +248,12 @@ def test_phrase_subset_keeps_seeded_phrase_fraction():
     half, rec_half = phrase_subset(pairs, 0.5, 0)
     quarter, rec_q = phrase_subset(pairs, 0.25, 0)
     assert rec_half["attack_phrases"] == {"total": 20, "kept": 10}
-    assert rec_half["benign_phrases"] == {"total": 40, "kept": 20}
-    assert rec_q["attack_phrases"]["kept"] == 5 and rec_q["benign_phrases"]["kept"] == 10
-    ka, kb = set(rec_half["kept_phrases"]["attack"]), set(rec_half["kept_phrases"]["benign"])
-    assert half and all(p.attack_phrase_id in ka and p.benign_phrase_id in kb for p in half)
-    assert len(half) == sum(p.attack_phrase_id in ka and p.benign_phrase_id in kb for p in pairs)
+    assert rec_half["benign_phrases"]["total"] == 40 and rec_q["attack_phrases"]["kept"] == 5
+    assert set(rec_half["kept_phrases"]) == {"attack"}  # benign phrases are never filtered
+    ka = set(rec_half["kept_phrases"]["attack"])
+    assert half == [p for p in pairs if p.attack_phrase_id in ka] and len(half) == 200  # 20 pairs per attack phrase
     # nested: the F=0.25 phrases are inside the F=0.5 phrases
-    assert set(rec_q["kept_phrases"]["attack"]) <= ka and set(rec_q["kept_phrases"]["benign"]) <= kb
+    assert set(rec_q["kept_phrases"]["attack"]) <= ka
     assert quarter and set(quarter) <= set(half)
     # seeded and recorded
     again, rec_again = phrase_subset(pairs, 0.5, 0)

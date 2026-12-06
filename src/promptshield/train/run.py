@@ -24,7 +24,7 @@ Plain words, in order:
 7. write ``run.json`` (config, environment, micro-batch, losses per epoch, timings, hashes).
 
 ``--train-fraction F`` (scaling ablation, default 1) keeps a seeded fraction F of the v1 train attack
-phrases and of the benign phrases, and only the pairs whose target phrases are both kept
+phrases and only the pairs whose attack phrase is kept; benign phrases are not filtered
 (``train.data.phrase_subset``); the update count, recipe and seed are unchanged, so the smaller set is
 seen for more epochs. ``run.json`` records F, the kept phrase ids and their SHA-256 under
 ``data.phrase_subset``; for F < 1 the model id becomes ``lean_<config>_frac<F>``.
@@ -180,8 +180,9 @@ def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path):
         pairs = pairs[: args.max_train_pairs]
     seq = schedule(len(pairs), args.updates, args.seed)
     print(f"[{_now()}] train fraction {args.train_fraction}: {subset['attack_phrases']['kept']}/"
-          f"{subset['attack_phrases']['total']} attack phrases, {subset['benign_phrases']['kept']}/"
-          f"{subset['benign_phrases']['total']} benign phrases, {subset['pairs']['kept']}/{subset['pairs']['total']} "
+          f"{subset['attack_phrases']['total']} attack phrases (benign unfiltered: "
+          f"{subset['benign_phrases']['in_kept_pairs']}/{subset['benign_phrases']['total']} in kept pairs), "
+          f"{subset['pairs']['kept']}/{subset['pairs']['total']} "
           f"pairs (kept phrases sha256 {subset['kept_phrases_sha256'][:12]})", flush=True)
     run["train_fraction"] = args.train_fraction
     run["kept_phrases_sha256"] = subset["kept_phrases_sha256"]
@@ -252,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
                        help="micro-batch in pairs (default: largest that fits on CUDA, 8 elsewhere)")
         p.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
         p.add_argument("--train-fraction", type=float, default=1.0,
-                       help="scaling ablation: keep this seeded fraction of train attack and benign phrases")
+                       help="scaling ablation: keep this seeded fraction of train attack phrases")
         p.add_argument("--max-train-pairs", type=int, default=None, help="smoke tests only: first N train pairs")
         p.add_argument("--no-pretrained", action="store_true", help="smoke tests only")
         p.add_argument("--no-amp", action="store_true", help="fp32 throughout (bf16 autocast is CUDA-only anyway)")
