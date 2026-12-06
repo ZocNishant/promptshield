@@ -1,4 +1,4 @@
-"""Step 4 exploratory late fusion: ``uv run python scripts/step4_fusion.py --dataset data/generated/v1``.
+"""Step 4 exploratory late fusion: ``uv run --with matplotlib python scripts/step4_fusion.py --dataset data/generated/v1``.
 
 EXPLORATORY. The fusions were chosen after the components' test results were seen, so nothing here is
 a confirmatory result.
@@ -15,7 +15,9 @@ standardized with val mean/sd; an L2 logistic regression (C = 1.0, lbfgs) is fit
 from val, and only then are test_id and test_ood scored, once. The existing harness evaluates each folder
 (``write_step4_results``: AUROC with attack-cluster CIs, pair accuracy, clean false alarms at t).
 
-Writes results/step-4/fusion/<fusion>/ and results/step-4/fusion/summary.{md,json}. No clobber: delete a
+Writes results/step-4/fusion/<fusion>/, results/step-4/fusion/summary.{md,json} and
+paper/figures/fusion_auroc.{pdf,png} (``--figure-only`` redraws just the figure). matplotlib is not a project dependency: run with
+``uv run --with matplotlib``, as scripts/step4_figures.py does. No clobber: delete a
 fusion folder to redo it.
 """
 
@@ -186,14 +188,59 @@ def summarize(models: dict) -> None:
     publish_no_clobber(OUT / "summary.md", ("\n".join(lines) + "\n").encode())
 
 
+def figure(out: Path = Path("paper/figures")) -> None:
+    """Plain words: AUROC [95% CI] per split, components (grey) above fusions (blue), from summary.json."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    text, muted, grid, fused, base = "#191919", "#666666", "#e6e6e6", "#257de0", "#8a8a8a"
+    plt.rcParams.update({"font.size": 8, "axes.edgecolor": muted, "axes.labelcolor": text, "xtick.color": muted,
+                         "ytick.color": text, "axes.spines.top": False, "axes.spines.right": False,
+                         "pdf.fonttype": 42})
+    rows = json.loads((OUT / "summary.json").read_text())["rows"]
+    names = list(COMPONENT_RESULTS) + [f"fusion: {f}" for f in FUSIONS]
+    labels = [n if n in COMPONENT_RESULTS else n.removeprefix("fusion: ").replace("_", " + ") for n in names]
+    labels = [lbl.replace("resnet + ", "resnet50 + ").replace("all + four", "all four") for lbl in labels]
+    fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.9), sharey=True)
+    y = np.arange(len(names))[::-1]
+    for ax, split in zip(axes, EVAL_SPLITS):
+        for yy, n in zip(y, names):
+            a = rows[n][split]["auroc"]
+            color = base if rows[n]["kind"] == "component" else fused
+            ax.plot(a["ci"], [yy, yy], color=color, lw=2, solid_capstyle="round")
+            ax.plot(a["value"], yy, "o", ms=5, color=color, mec="white", mew=1)
+        ax.axvline(0.5, color=muted, lw=1, ls="--")
+        ax.axhline(len(FUSIONS) - 0.5, color=grid, lw=1)
+        ax.set_xlim(0.3, 1.0)
+        ax.set_title(split, color=text)
+        ax.grid(axis="x", color=grid, lw=0.6)
+        ax.set_axisbelow(True)
+        ax.set_xlabel("AUROC (95% CI)")
+    axes[0].set_yticks(y, labels)
+    fig.text(0.01, -0.06, "EXPLORATORY. Grey: components. Blue: late fusions (L2 logistic regression on val, "
+             "fitted after component test results were seen). Dashed: chance.", color=muted, fontsize=7)
+    for ext in ("pdf", "png"):
+        fig.savefig(out / f"fusion_auroc.{ext}", dpi=200, bbox_inches="tight")
+    plt.close(fig)
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--dataset", type=Path, required=True)
+    p.add_argument("--dataset", type=Path)
+    p.add_argument("--figure-only", action="store_true", help="redraw the figure from summary.json")
     args = p.parse_args()
+    if args.figure_only:
+        figure()
+        return
+    if args.dataset is None:
+        p.error("--dataset is required")
     dataset = load_eval_dataset(args.dataset)
     feats = {n: component_logits(dataset, n) for n in COMPONENTS}
     models = {f: run_fusion(dataset, f, names, feats) for f, names in FUSIONS.items()}
     summarize(models)
+    figure()
     print((OUT / "summary.md").read_text())
 
 

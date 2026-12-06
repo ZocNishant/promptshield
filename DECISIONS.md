@@ -1138,3 +1138,11 @@ Format:
   - Slot-selection accuracy on **injected** images (the injected slot is the target) vs 0.25 chance; baselines have no patch grid, so none appear.
   - Heatmaps: the ResNet-50 run's stored `patch_grids-*.npz` (no inference was needed). The four images are chosen by a fixed rule: the median-score image within each case (ID injected detected with the correct top slot; ID injected missed; OOD injected; ID clean). One shared colour scale; cells below logit −5 are transparent.
   - matplotlib is not a project dependency; the script runs with `uv run --with matplotlib`, so `uv.lock` is unchanged.
+
+## 2026-12-06 — Step 4 exploratory late fusion (human request, deadline mode)
+- **What:** `scripts/step4_fusion.py` fuses committed predictions only (CPU; nothing trained or run): resnet50 (lean, raw image-head logit), distilbert (3-seed mean score), qwen3_vl_4b and gpt_6_luna_judge (judge scores). Fusions: resnet+distilbert, resnet+qwen, distilbert+qwen, all four (the human's list).
+- **Model:** features are component logits (judge/DistilBERT scores via logit, every logit clipped to ±16 because GPT scores reach exactly 1.0), standardized with val mean/sd. scikit-learn `LogisticRegression` (L2, C = 1.0 fixed, not tuned, lbfgs), fitted on **val only**, frozen to `fusion.json`.
+- **Discipline:** val predictions are published, the `val_clean_fpr<=0.05` record is frozen from val (`publish_folder`), then test_id and test_ood are scored once through `write_predictions` (which re-verifies the record). Evaluation is the existing `write_step4_results` (AUROC with attack-cluster CIs, pair accuracy, clean false alarms with benign-cluster CIs), 2000 resamples.
+- **Labelled exploratory everywhere** (headers' `extra.exploratory`, summary, figure): the fusions were chosen after the components' test results were seen.
+- **Component rows** come from the existing committed results: the lean resnet50 row and the post-hoc Step 3 rows in `results/step-4/step3-rows/`. DistilBERT uses its `ensemble` (seed-mean) block, the scores that were fused; that block has no benign-cluster clean-false-alarm CI, so its clean-FPR CI there is attack-cluster.
+- matplotlib via `uv run --with matplotlib`, as for `step4_figures.py`.

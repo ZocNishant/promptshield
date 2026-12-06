@@ -1,0 +1,12 @@
+{
+ "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
+ "headline": {
+  "achieved_val_clean_fpr": 0.04888888888888889,
+  "mode": "value",
+  "threshold": 0.7085540010625127
+ },
+ "model_id": "fusion_resnet_qwen",
+ "rule": "val_clean_fpr<=0.05",
+ "seeds": {},
+ "val_predictions_sha256": "ef90c79ed2d42b4836da8caa7954af65b0d3628dfac7a58ce3fee2c237b161e7"
+}
