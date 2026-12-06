@@ -45,6 +45,15 @@ class Batch:
     x: torch.Tensor  # (I, 3, H, W); twins in rows 2k (clean) and 2k+1 (injected)
     y_img: torch.Tensor  # (I,) float, 1 for the injected twin
     y_patch: torch.Tensor  # (I, 25, 40) float; all 0 on clean images
+    mask: torch.Tensor | None = None  # (I, 25, 40) bool, True = cell counts (the real loss; None in the spike)
+
+
+# loss_sum(img_logit, patch_logit, batch, rows) -> (image sum, patch sum, rank sum) over the rows' slice
+LossSum = Callable[[torch.Tensor, torch.Tensor, Batch, slice], tuple[torch.Tensor, torch.Tensor, torch.Tensor]]
+
+
+def _proxy(img_logit, patch_logit, batch: Batch, sl: slice):
+    return proxy_loss_sum(img_logit, patch_logit, batch.y_img[sl], batch.y_patch[sl])
 
 
 def synthetic_update_batch(pairs: int = 8, seed: int = 0, device: str = "cuda",
@@ -79,9 +88,12 @@ def split_pairs(n_pairs: int, micro: int | Sequence[int]) -> list[int]:
 
 
 def accumulated_update(model: nn.Module, opt: torch.optim.Optimizer, batch: Batch, micro: int | Sequence[int],
-                       device: str, amp_dtype: torch.dtype | None = torch.bfloat16) -> float:
+                       device: str, amp_dtype: torch.dtype | None = torch.bfloat16,
+                       loss_sum: LossSum | None = None) -> float:
     """One complete update; returns the update loss L (float). FloatingPointError, with no step taken,
-    if the loss or the global gradient norm is not finite."""
+    if the loss or the global gradient norm is not finite. ``loss_sum`` (default: the spike's proxy)
+    gives the three per-slice sums; the lean training run passes the real loss (``train.loss``)."""
+    loss_sum = loss_sum or _proxy
     model.train()
     n_images = batch.x.shape[0]
     n_pairs = n_images // 2
@@ -93,7 +105,7 @@ def accumulated_update(model: nn.Module, opt: torch.optim.Optimizer, batch: Batc
         with torch.autocast(device_type=torch.device(device).type, dtype=amp_dtype or torch.bfloat16,
                             enabled=amp_dtype is not None):
             img, patch = model(batch.x[sl])
-        img_sum, patch_sum, rank_sum = proxy_loss_sum(img, patch, batch.y_img[sl], batch.y_patch[sl])
+        img_sum, patch_sum, rank_sum = loss_sum(img, patch, batch, sl)
         loss = img_sum / n_images + LAMBDA_PATCH * patch_sum / n_images + MU_RANK * rank_sum / n_pairs
         if not torch.isfinite(loss.detach()):
             opt.zero_grad(set_to_none=True)
@@ -129,7 +141,8 @@ def _set_rng_state(state: tuple, device: str) -> None:
 
 
 def choose_micro_pairs(model: nn.Module, make_opt: Callable[[nn.Module], torch.optim.Optimizer], batch: Batch,
-                       candidates: Sequence[int], device: str, amp_dtype: torch.dtype | None = torch.bfloat16) -> int:
+                       candidates: Sequence[int], device: str, amp_dtype: torch.dtype | None = torch.bfloat16,
+                       loss_sum: LossSum | None = None) -> int:
     """The largest candidate whose complete update (optimizer state included) fits. Each candidate
     runs on a fresh optimizer from ``make_opt``, discarded after. After every candidate, whether it fit,
     ran out of memory part-way or raised, the probe restores (Codex P2 and re-check P2): the model's
@@ -144,7 +157,8 @@ def choose_micro_pairs(model: nn.Module, make_opt: Callable[[nn.Module], torch.o
         for micro in candidates:
             opt = make_opt(model)
             try:
-                accumulated_update(model, opt, batch, micro, device, amp_dtype=amp_dtype)
+                kw = {"loss_sum": loss_sum} if loss_sum is not None else {}  # the spike's call stays unchanged
+                accumulated_update(model, opt, batch, micro, device, amp_dtype=amp_dtype, **kw)
                 return micro
             except torch.cuda.OutOfMemoryError:
                 pass

@@ -7,7 +7,7 @@ pytestmark = pytest.mark.ml
 HW = (50, 80)
 
 
-def _tiny(seed=0):
+def _tiny(seed=0, dtype=None):
     import torch
     from torch import nn
 
@@ -17,7 +17,16 @@ def _tiny(seed=0):
     torch.manual_seed(seed)
     backbone = nn.Sequential(nn.Conv2d(3, 6, 3, stride=2, padding=1), nn.BatchNorm2d(6), nn.ReLU())
     freeze_batchnorm(backbone)
-    return TwoHeadModel(backbone, ImageHead(6), PatchHead(6))
+    model = TwoHeadModel(backbone, ImageHead(6), PatchHead(6))
+    if dtype is not None:  # float64 diagnosis: whole model in dtype, heads without the fp32 cast
+        model = model.to(dtype)
+
+        def forward(x):
+            feat = model.backbone(x)
+            return model.image_head(feat), model.patch_head(feat)
+
+        model.forward = forward
+    return model
 
 
 def _opt(model):
@@ -28,14 +37,16 @@ def _opt(model):
     return torch.optim.AdamW(param_groups(model))
 
 
-def _run(micro, monkeypatch):
+def _run(micro, monkeypatch, dtype=None):
     import torch
 
     from promptshield.spike import update
 
-    model = _tiny()
+    model = _tiny(dtype=dtype)
     opt = _opt(model)
     batch = update.synthetic_update_batch(pairs=8, seed=1, device="cpu", hw=HW)
+    if dtype is not None:
+        batch = update.Batch(batch.x.to(dtype), batch.y_img.to(dtype), batch.y_patch.to(dtype))
     grads = {}
 
     def record(params, max_norm):
@@ -49,17 +60,45 @@ def _run(micro, monkeypatch):
     return loss, grads, [p.detach().clone() for p in model.parameters()]
 
 
-def test_accumulation_matches_unsplit(monkeypatch):
+def _diff(a, b) -> str:
+    """Max abs and max rel difference, for the assertion message (CI float-order diagnosis)."""
+    d = (a - b).abs()
+    return f"max abs {d.max().item():.3e}, max rel {(d / b.abs().clamp(min=1e-12)).max().item():.3e}"
+
+
+SPLITS = (4, 2, 1, [3, 5])  # every fallback a smaller GPU may need, and an uneven split
+
+
+def _check_splits(monkeypatch, rtol, atol, dtype=None):
+    """Run every split against the unsplit update; collect all failures so the message shows every split."""
     import torch
 
-    ref_loss, ref_grads, ref_params = _run(8, monkeypatch)
-    for micro in (4, 2, 1, [3, 5]):  # every fallback a smaller GPU may need keeps the 8-pair update
-        loss, grads, params = _run(micro, monkeypatch)
-        assert loss == pytest.approx(ref_loss, abs=1e-6)
-        for a, b in zip(grads["g"], ref_grads["g"], strict=True):
-            assert torch.allclose(a, b, atol=1e-6)
-        for a, b in zip(params, ref_params, strict=True):
-            assert torch.allclose(a, b, atol=1e-6)
+    ref_loss, ref_grads, ref_params = _run(8, monkeypatch, dtype)
+    bad = []
+    for micro in SPLITS:
+        loss, grads, params = _run(micro, monkeypatch, dtype)
+        if loss != pytest.approx(ref_loss, rel=rtol, abs=atol):
+            bad.append(f"loss, micro {micro}: {loss!r} vs {ref_loss!r}")
+        for kind, got, ref in (("grad", grads["g"], ref_grads["g"]), ("param", params, ref_params)):
+            for a, b in zip(got, ref, strict=True):
+                if not torch.allclose(a, b, rtol=rtol, atol=atol):
+                    bad.append(f"{kind}, micro {micro}: {_diff(a, b)}")
+    assert not bad, "; ".join(bad)
+
+
+def test_accumulation_matches_unsplit(monkeypatch):
+    """float32, as trained. Summation order differs between splits and between CPUs: on the Mac the
+    largest gradient gap is ~2e-8 abs, on the GitHub CI CPU 1.66e-5 abs / 3.5e-5 rel (micro 4). The
+    tolerance keeps ~3x margin over that; the float64 test below is the weighting guard."""
+    _check_splits(monkeypatch, rtol=1e-4, atol=1e-5)
+
+
+def test_accumulation_matches_unsplit_float64(monkeypatch):
+    """The weighting guard: in float64 every split, the uneven 3+5 included, equals the unsplit update
+    to ~1e-16 abs / ~3e-14 rel (measured), so a wrong per-micro-batch weighting can't hide in rounding."""
+    import torch
+
+    _check_splits(monkeypatch, rtol=1e-10, atol=1e-12, dtype=torch.float64)
 
 
 def test_accumulation_mean_of_means_would_fail(monkeypatch):

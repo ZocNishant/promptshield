@@ -468,3 +468,20 @@ Format:
     - the v1-aux fingerprint check against Lock 1;
     - issue #37.
 - **Blockers:** none for 4d. Lock 1 is blocked on 4d-locks and 4d-oracle.
+
+## PR (lean) — step-4-lean-train — 2026-12-05
+- **Done:**
+  - Deadline-mode lean training pipeline (DECISIONS "Step 4 lean training pipeline"). It trains on v1 train only, with seed 0 and no locks, for the five configurations.
+  - `promptshield.train`: `labels` (patch labels with the ignore band), `loss` (balanced patch BCE, image BCE, pair ranking), `data` (seeded schedule, shared twin augmentation from the spike loader), `model` (ImageNet normalisation, plus a `smoke` stand-in) and `run` (the CLI: train, then val → threshold record → test_id and test_ood, patch grids, `run.json`).
+  - `spike.update` has an optional `loss_sum` hook. The spike's behaviour is unchanged.
+  - `notebooks/step4_lean_train_colab.ipynb`: pick a config, then Run all.
+  - A CPU smoke test plus a new CI job, `train-smoke`, with the `ml` group.
+  - Local run: `uv run pytest tests/train tests/spike tests/models` passes; `uv run ruff check` is clean.
+- **Next:**
+  1. The human makes the bundle (`git bundle create promptshield-lean.bundle step-4-lean-train`), copies it to `MyDrive/promptshield/`, and runs the notebook once per configuration.
+  2. Copy each `<dest>/results/` into `results/step-4/lean/<config>/`, then run `compare --threshold-rule` against the Step 3 rows (the command is at the end of the notebook). Commit the results.
+- **Codex P1s (head ca3bacc; DECISIONS "Step 4 lean: Codex P1s on PR #38"):**
+  - #3 is fixed: a stable float64 sigmoid, plus `scripts/step4_lean_rescore.py` to rewrite scores from the stored logits.
+  - #1 and #2 are handled by procedure: a fresh runtime per config, stated in the notebook's top note.
+  - No re-review.
+- **Blockers:** none. No GPU run has happened yet: the Colab path is untested end to end on a GPU (only the CPU smoke test has run).
