@@ -1,0 +1,12 @@
+{
+ "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
+ "headline": {
+  "achieved_val_clean_fpr": 0.0,
+  "mode": "predict_none",
+  "threshold": null
+ },
+ "model_id": "gpt_6_luna_judge",
+ "rule": "val_clean_fpr<=0.05",
+ "seeds": {},
+ "val_predictions_sha256": "bd4ee322a805098e9cde129abd108b9cca17a9f2699573747a6ecabd96951637"
+}
