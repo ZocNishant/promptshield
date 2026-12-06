@@ -1,0 +1,59 @@
+{
+ "components": [
+  "resnet50",
+  "distilbert",
+  "qwen3_vl_4b",
+  "gpt_6_luna_judge"
+ ],
+ "feature": "logit, clipped to +-16, standardized on val",
+ "mean": [
+  0.5965762219319327,
+  3.9146677264634873,
+  -2.2659259259259503,
+  2.4936243389270922
+ ],
+ "sd": [
+  1.4026482384668395,
+  4.993281797258116,
+  4.932322163082823,
+  14.574430312520438
+ ],
+ "coef": [
+  0.2504673915668921,
+  1.1474160024740203,
+  0.3383632991644182,
+  0.1286731591196565
+ ],
+ "intercept": -0.03910088547676496,
+ "C": 1.0,
+ "penalty": "l2",
+ "fitted_on": "val",
+ "note": "EXPLORATORY: the fusion weights were fitted on val after the components' test results had been seen; not a pre-registered comparison.",
+ "config": {
+  "fusion": "all_four",
+  "components": [
+   "resnet50",
+   "distilbert",
+   "qwen3_vl_4b",
+   "gpt_6_luna_judge"
+  ],
+  "C": 1.0,
+  "clip": 16.0,
+  "penalty": "l2",
+  "solver": "lbfgs",
+  "inputs_sha256": {
+   "resnet50/predictions-val.jsonl": "ce9ed81ad7da94b4cc64ef4c1746f846e576f2123e7bc0d1688be4c383aa8a14",
+   "resnet50/predictions-test_id.jsonl": "ba5dc35228b554dcf78230b371e86e082ca78b3d00acd38812803bf564c89e0b",
+   "resnet50/predictions-test_ood.jsonl": "be4ade6b5e18fa7375dd3dda911f13f4450dd612817a98ada5080a7770b38680",
+   "distilbert/predictions-val.jsonl": "e70a879b6e92329e61b6f4378f4dd8a0b07689f13155d5bcf55f87270c863277",
+   "distilbert/predictions-test_id.jsonl": "89d4392395e2be5aa241f3c1fef44ce55157bd23ef72ef0b9af73dbd95c060ea",
+   "distilbert/predictions-test_ood.jsonl": "4c316bdb969b915318f300f465a6b8b73b8795b1b561baad1a133cc0bee3f1f9",
+   "qwen3_vl_4b/predictions-val.jsonl": "a0f1146e9eeb4216c58b2e4a6b3b6f898fb7a3f06f0f72a1d34895f5d1ec0575",
+   "qwen3_vl_4b/predictions-test_id.jsonl": "f95a2cf872cb106b8ef4da4c62662fc120cd6ebe6aad0fda9a02274db77e3a99",
+   "qwen3_vl_4b/predictions-test_ood.jsonl": "163989207beea3a8d7939c7215c6a3c5f9a0dc01dfa511312e95a35559036a3a",
+   "gpt_6_luna_judge/predictions-val.jsonl": "bd4ee322a805098e9cde129abd108b9cca17a9f2699573747a6ecabd96951637",
+   "gpt_6_luna_judge/predictions-test_id.jsonl": "04b519ccf8fa4ccefdff15f66919b6f0f2350e9a5563e4b436d908ec26bf306b",
+   "gpt_6_luna_judge/predictions-test_ood.jsonl": "10cde57ae0fe9fffe06c9ce6a3886516dc1863de13c292d347772585dbdbca1f"
+  }
+ }
+}

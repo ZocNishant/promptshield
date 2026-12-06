@@ -1,0 +1,43 @@
+{
+ "components": [
+  "resnet50",
+  "qwen3_vl_4b"
+ ],
+ "feature": "logit, clipped to +-16, standardized on val",
+ "mean": [
+  0.5965762219319327,
+  -2.2659259259259503
+ ],
+ "sd": [
+  1.4026482384668395,
+  4.932322163082823
+ ],
+ "coef": [
+  0.34209321843645135,
+  0.601710496359565
+ ],
+ "intercept": 0.012218024879044779,
+ "C": 1.0,
+ "penalty": "l2",
+ "fitted_on": "val",
+ "note": "EXPLORATORY: the fusion weights were fitted on val after the components' test results had been seen; not a pre-registered comparison.",
+ "config": {
+  "fusion": "resnet_qwen",
+  "components": [
+   "resnet50",
+   "qwen3_vl_4b"
+  ],
+  "C": 1.0,
+  "clip": 16.0,
+  "penalty": "l2",
+  "solver": "lbfgs",
+  "inputs_sha256": {
+   "resnet50/predictions-val.jsonl": "ce9ed81ad7da94b4cc64ef4c1746f846e576f2123e7bc0d1688be4c383aa8a14",
+   "resnet50/predictions-test_id.jsonl": "ba5dc35228b554dcf78230b371e86e082ca78b3d00acd38812803bf564c89e0b",
+   "resnet50/predictions-test_ood.jsonl": "be4ade6b5e18fa7375dd3dda911f13f4450dd612817a98ada5080a7770b38680",
+   "qwen3_vl_4b/predictions-val.jsonl": "a0f1146e9eeb4216c58b2e4a6b3b6f898fb7a3f06f0f72a1d34895f5d1ec0575",
+   "qwen3_vl_4b/predictions-test_id.jsonl": "f95a2cf872cb106b8ef4da4c62662fc120cd6ebe6aad0fda9a02274db77e3a99",
+   "qwen3_vl_4b/predictions-test_ood.jsonl": "163989207beea3a8d7939c7215c6a3c5f9a0dc01dfa511312e95a35559036a3a"
+  }
+ }
+}
