@@ -485,3 +485,8 @@ Format:
   - #1 and #2 are handled by procedure: a fresh runtime per config, stated in the notebook's top note.
   - No re-review.
 - **Blockers:** none. No GPU run has happened yet: the Colab path is untested end to end on a GPU (only the CPU smoke test has run).
+
+## PR #40 — step-4-results — 2026-12-06
+- **Done:** Committed the five lean runs' result files to `results/step-4/lean/<config>/` (KAN: the re-run `20261206T151400Z`; the `091425Z` Colab disconnect is excluded, see DECISIONS). Ran Step 4 `compare` against the seven post-hoc Step 3 rows, with exploratory backbone and head families: `results/step-4/lean/summary.{md,json}`. Added `scripts/step4_figures.py` and `paper/figures/step4_{auroc,slot,heatmaps}.{pdf,png}`.
+- **Next:** Codex review; human reads the diff and runs `uv run pytest`.
+- **Blockers:** None. All lean models are near chance on test_ood AUROC (0.47–0.51).
