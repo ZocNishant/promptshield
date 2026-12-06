@@ -1,0 +1,20 @@
+{
+ "checkpoint_sha256": "f2717805b6f9b4629e5fc935aeb795126bd0d82927d7b8d9787188d3b5370ab6",
+ "config": "resnet50",
+ "dataset_fingerprint": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
+ "device": "mps",
+ "pairs_per_split": 300,
+ "precision": "fp32",
+ "run_dir": "resnet50-20261206T015443Z",
+ "seconds": {
+  "test_id/blur1.0": 402.1,
+  "test_id/clean": 473.9,
+  "test_id/down0.75": 360.2,
+  "test_id/jpeg50": 422.6,
+  "test_ood/blur1.0": 365.1,
+  "test_ood/clean": 343.4,
+  "test_ood/down0.75": 366.6,
+  "test_ood/jpeg50": 371.4
+ },
+ "subsample_seed": 0
+}
