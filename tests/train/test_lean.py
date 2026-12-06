@@ -212,3 +212,38 @@ def test_rescore_refuses_without_logits_and_writes_nothing(tmp_path):
     assert mod.main([str(bad)]) == 2
     (good / "val_threshold.json").write_text("{}")
     assert mod.main([str(good)]) == 2  # a record from the old scores must be deleted first
+
+
+def test_auroc_ranks_and_ties():
+    from promptshield.train.run import auroc
+
+    assert auroc([0.0, 1.0], [2.0, 3.0]) == 1.0
+    assert auroc([2.0, 3.0], [0.0, 1.0]) == 0.0
+    assert auroc([1.0], [1.0]) == 0.5
+
+
+@pytest.mark.ml
+def test_overfit_mode_logs_components_and_reports(fx, tmp_path):
+    from promptshield.train import run
+    from promptshield.train.data import load_train_pairs
+
+    _native_pages(fx)
+    out, ckpt = tmp_path / "out", tmp_path / "ckpt"
+    n = len(load_train_pairs(fx.root)) // 8 * 8
+    assert n >= 8
+    common = ["--config", "smoke", "--dataset", str(fx.root), "--out", str(out), "--checkpoint-dir", str(ckpt),
+              "--device", "cpu", "--updates", "4", "--print-every", "2", "--workers", "0", "--no-pretrained"]
+    args = [*common, "--overfit-pairs", str(n)]
+    assert run.main(args) == 0
+    rec = json.loads((out / "overfit.json").read_text())
+    assert rec["data"]["augmentation"] is False and len(rec["data"]["pair_ids"]) == n
+    assert [c["update"] for c in rec["curve"]] == [2, 4]
+    log = [json.loads(line) for line in (ckpt / "train_log.jsonl").read_text().splitlines()]
+    for r in log:  # the components add up to the update loss: L = img + 1.0 * patch + 0.5 * rank
+        assert r["loss"] == pytest.approx(r["img_bce"] + r["patch_bce"] + 0.5 * r["rank"], rel=1e-5)
+    final = rec["final"]
+    assert 0.0 <= final["image_auroc"] <= 1.0 and 0.0 <= final["pair_accuracy"] <= 1.0
+    assert len(final["clean_logits"]) == len(final["injected_logits"]) == n
+    assert not (out / "predictions-val.jsonl").exists() and not (ckpt / "model.pt").exists()
+    assert run.main(args) == 2  # never overwrites
+    assert run.main([*common, "--overfit-pairs", "12"]) == 2  # not a multiple of 8

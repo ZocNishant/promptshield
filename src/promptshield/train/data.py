@@ -10,7 +10,9 @@ Plain words:
 - **augmentation:** the spike's pipeline (``spike.loader``: shift 0-31 px with edge padding, JPEG 60-95
   at p 0.5, brightness/contrast +-10% at p 0.5, blur sigma 0.3-0.7 at p 0.2), one parameter draw per
   pair from ``default_rng([seed, epoch, pair_id])``, identical for both twins; so it depends on
-  neither worker count nor batch order. The patch labels are computed on the shifted box.
+  neither worker count nor batch order. The patch labels are computed on the shifted box. With
+  ``augment=False`` (the overfit check) every pair gets the identity parameters (no shift, no JPEG,
+  no brightness/contrast, no blur).
 """
 
 import json
@@ -21,10 +23,11 @@ from pathlib import Path
 import numpy as np
 
 from promptshield.spike.configs import SpikeInputError
-from promptshield.spike.loader import augment, decode, sample_aug_params, train_pairs
+from promptshield.spike.loader import AugParams, augment, decode, sample_aug_params, train_pairs
 from promptshield.train.labels import patch_labels
 
 PAIRS_PER_UPDATE = 8
+NO_AUG = AugParams(dx=0, dy=0, jpeg_quality=None, contrast=None, brightness=None, blur_sigma=None)
 
 
 @dataclass(frozen=True)
@@ -70,9 +73,10 @@ def schedule(n_pairs: int, updates: int, seed: int, pairs_per_update: int = PAIR
     return seq[: updates * pairs_per_update]
 
 
-def pair_example(pair: TrainPair, seed: int, epoch: int):
-    """Both twins augmented with one shared draw: x (2, 3, H, W) float32, y and mask (2, 25, 40)."""
-    params = sample_aug_params(np.random.default_rng([seed, epoch, pair.pair_id]))
+def pair_example(pair: TrainPair, seed: int, epoch: int, aug: bool = True):
+    """Both twins augmented with one shared draw (or none, ``aug=False``): x (2, 3, H, W) float32,
+    y and mask (2, 25, 40)."""
+    params = sample_aug_params(np.random.default_rng([seed, epoch, pair.pair_id])) if aug else NO_AUG
     x = np.stack([augment(decode(pair.clean), params), augment(decode(pair.injected), params)])
     y0, m0 = patch_labels(pair.bbox, False)
     y1, m1 = patch_labels(pair.bbox, True, params.dx, params.dy)
@@ -80,7 +84,7 @@ def pair_example(pair: TrainPair, seed: int, epoch: int):
 
 
 def update_batches(pairs: list[TrainPair], seq: list[tuple[int, int]], seed: int, device: str, num_workers: int,
-                   pairs_per_update: int = PAIRS_PER_UPDATE) -> Iterator:
+                   pairs_per_update: int = PAIRS_PER_UPDATE, aug: bool = True) -> Iterator:
     """The planned updates in order, as ``spike.update.Batch`` (with the mask) on ``device``."""
     import torch
     from torch.utils.data import DataLoader, Dataset
@@ -93,7 +97,7 @@ def update_batches(pairs: list[TrainPair], seq: list[tuple[int, int]], seed: int
 
         def __getitem__(self, i):
             epoch, k = seq[i]
-            x, y, m = pair_example(pairs[k], seed, epoch)
+            x, y, m = pair_example(pairs[k], seed, epoch, aug)
             return torch.from_numpy(x), torch.from_numpy(y), torch.from_numpy(m)
 
     def collate(items):

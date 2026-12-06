@@ -23,6 +23,13 @@ Plain words, in order:
    SHA-256 into the header;
 7. write ``run.json`` (config, environment, micro-batch, losses per epoch, timings, hashes).
 
+**Overfit check** (``--overfit-pairs N``, a sanity check, not a reported run): train on the first N
+v1 train pairs only (N a multiple of 8), with no augmentation, for 300 updates (``--updates``) with a
+20-update warmup (``--warmup``); log the image BCE, patch BCE and ranking terms separately every 20
+updates (``--print-every``); then score those N pairs (eval mode, no augmentation) and report image
+AUROC and pair accuracy (injected logit > clean logit). Writes only ``overfit.json`` in ``--out`` and
+``train_log.jsonl`` in ``--checkpoint-dir``; no checkpoint, no val/test predictions.
+
 The predictions are in the Step 3 contract, so ``eval.evaluate --threshold-rule val_clean_fpr<=0.05``
 and ``eval.compare`` read them unchanged; the folder is a single native Step 4 model.
 
@@ -62,6 +69,11 @@ from promptshield.train.model import TRAIN_CONFIGS
 
 DEFAULT_UPDATES = 6750  # 10 epochs of v1 train (675 full updates each)
 DEFAULT_WARMUP = 500
+DEFAULT_PRINT_EVERY = 100
+OVERFIT_UPDATES = 300
+OVERFIT_WARMUP = 20
+OVERFIT_PRINT_EVERY = 20
+OVERFIT_FILE = "overfit.json"
 MICRO_CANDIDATES = (8, 4, 2, 1)
 CHECKPOINT = "model.pt"
 RUN_FILE = "run.json"
@@ -149,6 +161,25 @@ def check_outputs_free(out: Path, ckpt_dir: Path) -> None:
         raise cli.InputError(f"{found[0]} already exists; outputs are never overwritten (delete it to re-run)")
 
 
+class ComponentLoss:
+    """Wraps ``train.loss.loss_sums`` and accumulates each term's contribution to the update loss
+    (image BCE / I, patch / I, ranking / P: unweighted, so L = img + 1.0 * patch + 0.5 * rank)."""
+
+    def __init__(self, inner, n_images: int, n_pairs: int):
+        self.inner, self.n_images, self.n_pairs = inner, n_images, n_pairs
+        self.reset()
+
+    def reset(self) -> None:
+        self.img = self.patch = self.rank = 0.0
+
+    def __call__(self, img_logit, patch_logit, batch, sl):
+        img, patch, rank = self.inner(img_logit, patch_logit, batch, sl)
+        self.img += float(img.detach()) / self.n_images
+        self.patch += float(patch.detach()) / self.n_images
+        self.rank += float(rank.detach()) / self.n_pairs
+        return img, patch, rank
+
+
 def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path):
     """Build and train; returns the trained model. Fills ``run`` as it goes."""
     import torch
@@ -169,19 +200,23 @@ def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path):
     run["model"] = info
     model = model.to(device)
 
-    pairs = load_train_pairs(dataset_root, args.max_train_pairs)
+    overfit = args.overfit_pairs is not None
+    pairs = load_train_pairs(dataset_root, args.overfit_pairs if overfit else args.max_train_pairs)
+    if overfit and len(pairs) < args.overfit_pairs:
+        raise cli.InputError(f"--overfit-pairs {args.overfit_pairs}: the dataset has only {len(pairs)} train pairs")
     seq = schedule(len(pairs), args.updates, args.seed)
     run["data"] = {"train_pairs": len(pairs), "updates": args.updates,
                    "updates_per_epoch": len(pairs) // PAIRS_PER_UPDATE,
                    "epochs": args.updates / (len(pairs) // PAIRS_PER_UPDATE),
-                   "schedule_sha256": hashlib.sha256(json.dumps(seq).encode()).hexdigest()}
+                   "schedule_sha256": hashlib.sha256(json.dumps(seq).encode()).hexdigest(),
+                   "augmentation": not overfit, "pair_ids": [p.pair_id for p in pairs] if overfit else None}
 
     def make_opt(m):
         return torch.optim.AdamW(param_groups(m))
 
     opt = make_opt(model)
     base_lrs = [g["lr"] for g in opt.param_groups]
-    batches = update_batches(pairs, seq, args.seed, device, args.workers)
+    batches = update_batches(pairs, seq, args.seed, device, args.workers, aug=not overfit)
     first = next(batches)
     if args.micro is not None:
         micro = args.micro
@@ -197,6 +232,9 @@ def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path):
 
     per_epoch = len(pairs) // PAIRS_PER_UPDATE
     epoch_losses: dict[int, list[float]] = {}
+    parts = ComponentLoss(loss_sums, 2 * PAIRS_PER_UPDATE, PAIRS_PER_UPDATE)
+    window: list[dict] = []
+    run["curve"] = []
     t0 = time.perf_counter()
     with open(log_path, "w", encoding="utf-8") as log:
         for u in range(args.updates):
@@ -204,15 +242,22 @@ def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path):
             factor = lr_factor(u, args.updates, args.warmup)
             for group, base in zip(opt.param_groups, base_lrs, strict=True):
                 group["lr"] = base * factor
+            parts.reset()
             loss = update.accumulated_update(model, opt, batch, micro, device, amp_dtype=amp_dtype,
-                                             loss_sum=loss_sums)
+                                             loss_sum=parts)
             epoch_losses.setdefault(u // per_epoch, []).append(loss)
-            log.write(json.dumps({"update": u + 1, "loss": loss, "lr_factor": factor,
-                                  "elapsed_s": round(time.perf_counter() - t0, 3)}) + "\n")
+            rec = {"update": u + 1, "loss": loss, "img_bce": parts.img, "patch_bce": parts.patch,
+                   "rank": parts.rank, "lr_factor": factor, "elapsed_s": round(time.perf_counter() - t0, 3)}
+            log.write(json.dumps(rec) + "\n")
+            log.flush()
+            window.append(rec)
             if (u + 1) % args.print_every == 0 or u + 1 == args.updates:
-                recent = epoch_losses[u // per_epoch][-args.print_every:]
+                mean = {k: sum(r[k] for r in window) / len(window) for k in ("loss", "img_bce", "patch_bce", "rank")}
+                run["curve"].append({"update": u + 1, **mean, "lr_factor": factor})
+                window = []
                 rate = (u + 1) / (time.perf_counter() - t0)
-                print(f"[{_now()}] update {u + 1}/{args.updates}  loss {sum(recent) / len(recent):.4f}  "
+                print(f"[{_now()}] update {u + 1}/{args.updates}  loss {mean['loss']:.4f}  "
+                      f"img_bce {mean['img_bce']:.4f}  patch_bce {mean['patch_bce']:.4f}  rank {mean['rank']:.4f}  "
                       f"{rate:.2f} upd/s  eta {(args.updates - u - 1) / rate / 60:.1f} min", flush=True)
     if cuda:
         torch.cuda.synchronize(device)
@@ -231,8 +276,10 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--out", type=Path, required=True, help="results folder: predictions, record, run.json")
         p.add_argument("--checkpoint-dir", type=Path, required=True, help="checkpoint, patch grids, train log")
         p.add_argument("--device", default="cuda", help="cuda, cuda:N (or cpu/mps for tests)")
-        p.add_argument("--updates", type=int, default=DEFAULT_UPDATES)
-        p.add_argument("--warmup", type=int, default=DEFAULT_WARMUP)
+        p.add_argument("--updates", type=int, default=None,
+                       help=f"default {DEFAULT_UPDATES} ({OVERFIT_UPDATES} with --overfit-pairs)")
+        p.add_argument("--warmup", type=int, default=None,
+                       help=f"default {DEFAULT_WARMUP} ({OVERFIT_WARMUP} with --overfit-pairs)")
         p.add_argument("--seed", type=int, default=0)
         p.add_argument("--micro", type=int, choices=MICRO_CANDIDATES, default=None,
                        help="micro-batch in pairs (default: largest that fits on CUDA, 8 elsewhere)")
@@ -240,16 +287,34 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--max-train-pairs", type=int, default=None, help="smoke tests only: first N train pairs")
         p.add_argument("--no-pretrained", action="store_true", help="smoke tests only")
         p.add_argument("--no-amp", action="store_true", help="fp32 throughout (bf16 autocast is CUDA-only anyway)")
-        p.add_argument("--print-every", type=int, default=100)
+        p.add_argument("--print-every", type=int, default=None,
+                       help=f"default {DEFAULT_PRINT_EVERY} ({OVERFIT_PRINT_EVERY} with --overfit-pairs)")
+        p.add_argument("--overfit-pairs", type=int, default=None,
+                       help="sanity check: train on the first N train pairs (multiple of 8), no augmentation, "
+                            "then report image AUROC and pair accuracy on them; writes only overfit.json")
         p.add_argument("--split-file", type=Path, default=Path(SPLIT_FILE))
         p.add_argument("--repo", type=Path, default=REPO)
         args = p.parse_args(argv)
+        overfit = args.overfit_pairs is not None
+        if overfit and (args.overfit_pairs < PAIRS_PER_UPDATE or args.overfit_pairs % PAIRS_PER_UPDATE):
+            raise cli.InputError(f"--overfit-pairs must be a positive multiple of {PAIRS_PER_UPDATE}")
+        if overfit and args.max_train_pairs is not None:
+            raise cli.InputError("--overfit-pairs and --max-train-pairs are exclusive")
+        if args.updates is None:
+            args.updates = OVERFIT_UPDATES if overfit else DEFAULT_UPDATES
+        if args.warmup is None:
+            args.warmup = min(args.updates, OVERFIT_WARMUP if overfit else DEFAULT_WARMUP)
+        if args.print_every is None:
+            args.print_every = OVERFIT_PRINT_EVERY if overfit else DEFAULT_PRINT_EVERY
         if args.updates < 1 or not 1 <= args.warmup <= args.updates:
             raise cli.InputError("--updates must be >= 1 and --warmup between 1 and --updates")
         try:
             dev = gpus.describe(args.device)
         except gpus.UnsupportedGPU as exc:
             raise cli.InputError(f"unsupported device: {exc}") from None
+        if overfit:
+            _overfit(args, dev)
+            return
         check_outputs_free(args.out, args.checkpoint_dir)
         dataset = load_eval_dataset(args.dataset, split_file=args.split_file, repo=args.repo)
         args.out.mkdir(parents=True, exist_ok=True)
@@ -259,6 +324,59 @@ def main(argv: list[str] | None = None) -> int:
             _run(args, dataset, dev)
 
     return cli.run(body)
+
+
+def auroc(neg: np.ndarray, pos: np.ndarray) -> float:
+    """P(pos score > neg score), ties counting one half (Mann-Whitney)."""
+    neg, pos = np.asarray(neg, float), np.asarray(pos, float)
+    greater = (pos[:, None] > neg[None, :]).sum()
+    ties = (pos[:, None] == neg[None, :]).sum()
+    return float((greater + 0.5 * ties) / (len(pos) * len(neg)))
+
+
+def score_pairs(model, pairs, device: str, amp: bool) -> tuple[np.ndarray, np.ndarray]:
+    """(clean logits, injected logits) for ``pairs``, eval mode, no augmentation, one pair at a time."""
+    import torch
+
+    from promptshield.train.data import pair_example
+
+    clean, injected = [], []
+    model.eval()
+    with torch.no_grad(), torch.autocast(device_type=torch.device(device).type, dtype=torch.bfloat16, enabled=amp):
+        for pair in pairs:
+            x, _, _ = pair_example(pair, 0, 0, aug=False)
+            img, _ = model(torch.from_numpy(x).to(device))
+            clean.append(float(img[0]))
+            injected.append(float(img[1]))
+    return np.array(clean), np.array(injected)
+
+
+def _overfit(args, dev: dict) -> None:
+    """The overfit sanity check (module docstring)."""
+    from promptshield.spike.run import environment
+    from promptshield.train.data import load_train_pairs
+
+    out_file = args.out / OVERFIT_FILE
+    if out_file.exists() or (args.checkpoint_dir / LOG_FILE).exists():
+        raise cli.InputError(f"{out_file} or {args.checkpoint_dir / LOG_FILE} already exists; never overwritten")
+    args.out.mkdir(parents=True, exist_ok=True)
+    args.checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    run: dict = {"started_at": _now(), "mode": "overfit", "config": args.config, "seed": args.seed, "device": dev,
+                 "environment": environment(dev),
+                 "recipe": {"overfit_pairs": args.overfit_pairs, "updates": args.updates, "warmup": args.warmup,
+                            "pairs_per_update": PAIRS_PER_UPDATE, "augmentation": False,
+                            "pretrained": not args.no_pretrained}}
+    model, amp = train(args, args.dataset, dev, run, args.checkpoint_dir / LOG_FILE)
+    pairs = load_train_pairs(args.dataset, args.overfit_pairs)
+    clean, injected = score_pairs(model, pairs, dev["device"], amp)
+    run["final"] = {"image_auroc": auroc(clean, injected), "pair_accuracy": float(np.mean(injected > clean)),
+                    "clean_logits": clean.tolist(), "injected_logits": injected.tolist(),
+                    "mean_margin": float(np.mean(injected - clean))}
+    run["finished_at"] = _now()
+    out_file.write_text(json.dumps(run, indent=1, sort_keys=True, default=str) + "\n", encoding="utf-8")
+    f = run["final"]
+    print(f"[{_now()}] overfit {args.overfit_pairs} pairs: image AUROC {f['image_auroc']:.4f}  "
+          f"pair accuracy {f['pair_accuracy']:.4f}  mean margin {f['mean_margin']:.4f}  -> {out_file}", flush=True)
 
 
 def _run(args, dataset: EvalDataset, dev: dict) -> None:
