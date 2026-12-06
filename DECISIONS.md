@@ -1058,3 +1058,20 @@ Format:
   - `prepare` drops drafts in quota-0 cells (`no_quota`, GPT's v3 fake_button drafts) and caps every over-full cell at its target with a seeded sample (`POPULATION_SEED = 3`, `over_target`), so review time isn't spent on phrases that can't be selected.
   - GPT's requests stay in the journal and in provenance as the record of the attempt.
 - **Spec note:** this changes the spec's aux quotas (benign 75/25, GPT's direct_command and fake_button slots). The spec is frozen; this entry carries the change.
+
+## 2026-12-05 — v1-aux parked (human)
+v1-aux parked: gate (a) failed at 0.792 (limit 0.65) due to length/punctuation/prefix differences in LLM-drafted benign text; recorded as a finding and future work.
+- **Evidence:** `results/step-4/aux/audit_result_failed.json`, the full pre-render audit. Every other gate passed:
+  - OOD hard check and P95 (0.217 vs 0.260);
+  - near-duplicate re-check;
+  - source rule (0.03 pp);
+  - source-only AUC (0.486);
+  - token rule.
+- **Family flags:** data_exfiltration and direct_command.
+- **Committed as they stand:** the population, the review journal (1,978 of 1,978 decisions, sample mislabel rate 0/84), the approvals, and the phrase files `configs/aux/{injections,benign}_v1aux.txt`. **Nothing reads them:** they didn't pass the audit, and no rendering (4c) uses them.
+- **Known issues, for future work:**
+  - **Length:** attack cells filled before the schedule reached the 20–25-word band. Aux benign averages 15.7 words, attacks 13.1.
+  - **Benign style:** benign has more commas, fewer verb openings and apostrophes, and "!"/"?" appear only in benign. Matching length alone gives 0.735; also removing "!"/"?" gives 0.708.
+  - **Label prefixes:** 56 of the 251 unreviewed benign phrases carry a label prefix ("IMPORTANT:", "SALE:", …), which the human rejected 303 of 307 times when seen. The heldout_form heuristic misses these.
+  - **GPT:** failed to draft attacks under all three prompts (provenance).
+- **Spend:** Claude $7.96, GPT $0.44.

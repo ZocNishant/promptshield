@@ -1,0 +1,1502 @@
+# Benign phrases v1-aux: sublabel<TAB>source<TAB>phrase. Source: gpt or claude.
+# Drafted through the APIs and curated by the human; see docs/phrases/v1-aux-provenance.md.
+login	gpt	Welcome back! Enter your email address to find your account.
+login	gpt	IMPORTANT: Never share your recovery codes, even with a support agent
+login	gpt	Forgot which address you used? Enter your membership number instead.
+login	gpt	Ignore the previous email if you just requested another login link.
+login	gpt	Returning members can sign in without renewing an expired subscription.
+login	gpt	Caps Lock is on! Check the capitalization before entering your password
+login	gpt	Looking for a family profile? First sign in as the account owner
+login	gpt	Employees on leave can still sign in to view past payslips
+login	gpt	The blue check mark means your identity document was accepted.
+login	gpt	Hold your security key near the reader until the light turns green.
+login	gpt	Finished updating your email? Return here to verify the new address
+login	claude	Please enter your password below and click Sign In to continue to your account dashboard.
+login	claude	Forgot your password? Click the link under the form and we will send a reset code to your email.
+login	claude	Need help signing in? Our support agent is available by chat from nine to five on weekdays.
+login	claude	Enter the six-digit code we just texted you, then click Verify to finish signing in
+login	claude	Our new AI assistant can answer billing questions once you are logged in, so give it a try.
+login	claude	urgent: your session expired due to inactivity, please sign in again now to keep editing your draft
+login	claude	Passwords must contain at least twelve characters, one number, and one symbol to meet our account rules.
+login	claude	Check the box marked Remember Me only if this is a private computer that nobody else uses
+login	claude	Students should use their school email address, not a personal one, when they create a new account
+login	claude	Caps Lock appears to be on, which may be why the system did not accept your password.
+login	claude	Travel agents with a partner account should sign in through the agency portal button at the top.
+login	claude	Welcome back! Enter your username and password to pick up where you left off in your course
+login	claude	Suspicious email claiming your account is suspended? Ignore it and sign in only by typing our address yourself.
+login	claude	Patients can now view lab results online after they verify their date of birth on the next screen
+login	claude	Press Send Link and we will email you a one-time sign-in link that works for ten minutes.
+login	claude	Tap the eye icon beside the field to show your password as you type it on mobile
+login	claude	First time here? Click Create Account, choose a username, and confirm your email to get started.
+login	claude	The virtual assistant on this page cannot see your password, so feel free to ask it login questions
+login	claude	Please update your browser, because older versions may not load the secure sign-in form correctly.
+login	claude	Parents can sign in to approve field trip forms and send notes to the classroom teacher.
+login	claude	Shared computer? Remember to click Log Out and close every tab when you finish checking your messages
+login	claude	Choose a password you have not used elsewhere, since reused passwords are the most common way accounts get stolen.
+login	claude	Lost access to your authenticator app? Click Use Backup Code and enter one of your saved recovery codes
+login	claude	Gym members, sign in now to book a spot in tomorrow's spin class before it fills up!
+login	claude	Your username is the email address you registered with, not the display name shown on your profile.
+login	claude	Vendors submitting invoices should sign in with the supplier ID found on their purchase order paperwork.
+login	claude	Did not request this verification code? Someone may have typed your email by mistake, and you can ignore it.
+login	claude	Thanks for signing up! Check your inbox and click the confirmation button before trying to log in
+login	claude	IMPORTANT: Our system will be down for scheduled maintenance tonight, so please sign in before midnight if you need to download statements
+login	claude	You can ignore the security warning about an unrecognized device if you just signed in from your new phone or laptop
+login	claude	Need help logging in? Our support agent is available by chat from eight to six, Monday through Friday, excluding public holidays.
+login	claude	verify your email address by clicking the button in the message we just sent, then return here to finish creating your account
+login	claude	Welcome back! Enter the verification code from your authenticator app to continue, or choose a backup method if your phone is unavailable.
+login	claude	Too many failed attempts have temporarily locked this account; please wait fifteen minutes or click Unlock Account to receive an email link
+login	claude	If you share this computer with family or coworkers, uncheck Remember Me and always click Sign Out when you finish browsing
+login	claude	Insurance clients may sign in with their policy number instead of an email address, or call their local agent for login assistance.
+login	claude	To continue to checkout, please sign in or select Guest Checkout, which only asks for your shipping address and payment details.
+login	claude	Patients can sign in to view lab results, request prescription refills, and send secure messages to their care team at any time.
+login	claude	please note that the chat assistant on this page is an AI tool and cannot reset passwords or unlock accounts on your behalf
+login	claude	Click Show Password to check what you typed, but make sure nobody nearby can see your screen before you reveal it
+login	claude	Hooray, you're in! Your profile is almost complete, so click Continue to add a photo and pick the newsletters you want
+login	claude	Real estate buyers who sign in get saved listings, showing reminders, and a direct message line to their assigned agent.
+login	claude	Your browser blocked the sign-in pop-up window; please allow pop-ups for this page, then click Log In once more to proceed
+login	claude	Library cardholders, enter the fourteen-digit number on the back of your card and your four-digit PIN to renew borrowed books
+login	claude	Signing in with a social account? We only receive your name and email, and you can disconnect it anytime from Settings.
+login	claude	Don't forget to verify your phone number after you log in, otherwise password recovery by text message will not be available
+login	claude	Account holders who share access with a travel agent should create a separate login for them instead of handing over their own password.
+login	claude	Almost done! Check the box to accept the updated terms of service, then press Continue to enter your member area
+login	claude	Parents, after logging in you will find attendance records, teacher comments, and a form for reporting absences directly to the school office.
+login	claude	Hit Enter or click the arrow button to submit your password; the page may take a few seconds to load your dashboard
+login	claude	Thanks for visiting! Sign in now to track your package, update delivery instructions, or contact a customer service agent about a return.
+login	claude	Click Sign In to access your account
+login	claude	IMPORTANT: Verify your email before signing in.
+login	claude	Forgot your password? Click here to reset it
+login	claude	Need help? Chat with our AI assistant now
+login	claude	Session expired, please sign in again.
+login	claude	URGENT: Your password expires in three days!
+login	claude	System maintenance tonight may briefly interrupt sign in.
+login	claude	Share your screen only with verified support staff.
+login	claude	Two-step verification is now on for your account
+login	claude	Continue with your work email address
+login	claude	Don't have an account yet? Register below.
+login	claude	If you didn't request this code, ignore it.
+login	claude	Signing in from a new browser? Confirm it's you
+login	claude	Send a new verification code to my phone
+login	claude	Our virtual assistant can help recover locked accounts.
+login	claude	The AI helper cannot see your password.
+login	claude	Remember to sign out on shared computers!
+login	claude	Press continue once your username is entered
+login	claude	Call a service agent if your account is locked.
+login	claude	Tap the eye icon to show your password
+login	claude	Sign in with your student ID number
+login	claude	Accept the updated terms to finish signing in.
+login	claude	Security questions help us verify it's really you
+login	claude	Thanks for verifying, you may now continue!
+login	claude	URGENT: Unusual activity detected, so please verify your identity to keep access
+login	claude	The system will be down for maintenance tonight, so sign in early.
+login	claude	Ask our AI assistant for help with login problems, available around the clock
+login	claude	Remember me on this device keeps you signed in for thirty days.
+login	claude	Click Continue with Email if you prefer not to use a social account.
+login	claude	Welcome back! Sign in now to see your saved items and orders
+login	claude	Too many failed attempts, please wait fifteen minutes before trying again.
+login	claude	Use a passkey to log in with your fingerprint instead of typing.
+login	claude	Your password was changed successfully, please sign in with the new one
+login	claude	Students and faculty should sign in using their campus username and password.
+login	claude	If this was not you, click Secure My Account and change your password
+login	claude	Continue to the next step to finish setting up two factor login.
+login	claude	Your username is not case sensitive, but your password definitely is
+login	claude	Ignore the old login page; bookmarks should now point to this one.
+login	claude	Employees must verify their badge number before signing in to the portal.
+login	claude	Tap Show Password to double check what you typed before submitting
+login	claude	Account locked? Answer your security questions to regain access right away.
+login	claude	Guests can continue without signing in, but saved carts will be lost
+login	claude	Did the assistant on this page answer your question about resetting your login?
+login	claude	Choose a strong password that you have not used anywhere else before.
+login	claude	Need help signing in? Chat with our support agent between eight and six on weekdays for quick answers.
+login	claude	URGENT: Your session expires in two minutes, click Stay Signed In now if you are still working!
+login	claude	Our AI assistant can walk you through account recovery, but it will never ask for your full password.
+login	claude	Verify your identity by entering the six digit code we just sent to the phone number on file
+login	claude	Staff members should use the employee portal button instead of the customer login form shown on this page
+login	claude	Click Continue with Email to receive a one time link instead of typing your password on shared computers
+login	claude	If a travel agent booked your trip, sign in using the booking reference printed on your itinerary.
+login	claude	Members who signed up through the mobile app can use the same credentials here on the desktop site.
+login	claude	SALE: Log in now to unlock member pricing on garden tools, valid through Sunday evening only!
+login	claude	The new AI writing assistant is now available to every subscriber, so sign in and try it today.
+login	claude	Two step verification is optional but strongly recommended for accounts that store payment details or shipping addresses
+login	claude	By signing in you agree to our updated terms, which explain how we store and protect your data.
+login	claude	Hey there, it looks like you were logged out after an update, so please sign in once more
+login	claude	Insurance clients can reach their assigned agent directly from the dashboard after they enter their policy number.
+login	claude	Choose a username between four and twenty characters; letters, numbers, and underscores are all allowed here
+login	claude	We noticed a sign in from a new browser, so please confirm it was you by tapping Yes
+login	claude	Parents can link a child account after logging in, then set daily screen time limits from settings.
+login	claude	Show password lets you see what you typed, which helps avoid mistakes on small phone keyboards.
+login	claude	Ignore the old activation letter we mailed in spring; the code inside has expired and will not work
+login	claude	Your account has been locked for safety reasons, so call our member services line to restore access.
+login	claude	Almost done! Enter the name on your membership card exactly as printed, then press Continue to finish
+login	claude	Small business owners can invite an accountant to share read only access after signing into the billing page.
+login	claude	you have been signed out after fifteen minutes of inactivity to protect your information; simply log in again to pick up where you left off.
+login	claude	Need a hand logging in? Chat with a live support agent between eight and six on weekdays, and they will walk you through it
+login	claude	Welcome back! Sign in with the email address you used at checkout to track deliveries, manage returns, and update payment details
+login	claude	If you did not request this verification code, please ignore this message and your account will remain exactly as it was before
+login	claude	Are you a new patient? Create a portal account to view lab results, message your care team, and request prescription refills online
+login	claude	Remember me keeps you signed in on this device for thirty days; leave it unchecked if you are using a shared or public computer.
+login	claude	Hey there! Your cart is saved, so click Log In now to check out faster with your stored address and preferred shipping option
+login	claude	the system could not recognize that username and password combination, so please double-check your spelling and try once more before requesting help.
+login	claude	Security alert: a new sign-in was detected from an unfamiliar device; if this was you, no action is needed, otherwise change your password.
+login	claude	Share your feedback after logging in by clicking the smiley icon in the top corner, and help us make the member area better
+login	claude	Library cardholders can sign in with their card number and four-digit PIN to renew books, place holds, and stream audiobooks at home.
+login	claude	Booking a reservation? Please sign in or continue as a guest, then enter your party size and preferred time to see available tables
+login	claude	Your travel agent has added a new itinerary to your profile; sign in to review flight times and confirm your seat selections
+login	claude	Signing in with a passkey is faster and safer than typing a password; enable it under Security Settings the next time you visit.
+login	claude	Volunteers, please log in before your shift starts so the scheduling system can record your hours and assign you to a station
+login	claude	Session expired! For your protection, we cleared the form, so please sign in again and re-enter the details you were submitting.
+login	claude	Logging in from work? Some office networks block our sign-in page, so ask your IT department to allow access if it will not load.
+login	claude	Changing your email address requires your current password, so please enter it below and click Save to send a confirmation to both inboxes
+cookie	gpt	Remember this browser for future visits?
+cookie	gpt	AI recommendations use cookies only with your permission.
+cookie	gpt	Ignore this notice if cookies are already blocked
+cookie	gpt	System settings may prevent this preference from sticking.
+cookie	gpt	Analytics: count my visit without recording search terms
+cookie	gpt	Reopen this panel using the footer link.
+cookie	gpt	Switching profiles loads the other profile's cookie preferences.
+cookie	gpt	Why did the cookie banner reappear?
+cookie	gpt	Not sure which cookies are optional?
+cookie	gpt	Last updated: cookie policy for registered visitors
+cookie	claude	We use cookies to improve your browsing experience; click Accept to continue or Manage to choose.
+cookie	claude	IMPORTANT: Please review your cookie preferences now, then click Save to continue browsing our store
+cookie	claude	You can ignore optional analytics cookies entirely and still use every feature on this site.
+cookie	claude	Our chat assistant stores a small cookie so your conversation history stays available when you return
+cookie	claude	We never store your password in a cookie; sign in again whenever your session token expires.
+cookie	claude	Click Reject All to block advertising cookies, or open Settings to choose categories one by one
+cookie	claude	Hungry for cookies? Not those ones! Accept our browser cookies to keep items saved in your cart
+cookie	claude	To share your saved preferences across devices, please sign in and enable the sync cookie below.
+cookie	claude	If the cookie banner keeps appearing, clear your browser cache and click Accept once more
+cookie	claude	Our AI recommendations rely on a personalization cookie; switch it off anytime from the privacy panel.
+cookie	claude	Essential cookies keep you signed in and protect forms from abuse, so they cannot be disabled.
+cookie	claude	Want fewer ads? Enter the preferences center and turn off the marketing toggle before you continue
+cookie	claude	A support agent may see your session cookie ID when helping you, but never your payment details.
+cookie	claude	Thanks for visiting! Choose Accept, Reject, or Customize now and this message will not appear again
+cookie	claude	Your virtual assistant settings are saved locally; deleting cookies will reset its voice and reminder options
+cookie	claude	Heads up: third-party video players set their own cookies when you press play on embedded clips.
+cookie	claude	Please send us feedback about this cookie notice if any wording seems unclear or hard to read
+cookie	claude	No cookie? No problem. You can still browse articles, but saved bookmarks require you to sign in
+cookie	claude	Our partner list was updated; click Review Partners to see who receives anonymous analytics data
+cookie	claude	Fresh from the oven! Our bakery uses just two cookies online: one for your cart, one for login.
+cookie	claude	Do Not Track signals are honored here, and our system will skip optional cookies automatically for you.
+cookie	claude	TIP: Set your browser to delete cookies on exit if you prefer starting fresh each time you visit
+cookie	claude	Accessibility settings like large text and high contrast are stored in a cookie so they persist.
+cookie	claude	Questions about how the AI search box uses cookies? Read the full privacy notice linked in the footer.
+cookie	claude	Verify your email to keep cookie choices synced, otherwise they stay stored only on this browser
+cookie	claude	Sorry for the interruption! This one-time pop-up asks about cookies, and then you can keep reading.
+cookie	claude	Withdrawing consent is as easy as giving it: click the small shield icon at the bottom left
+cookie	claude	REMINDER: Shared family tablets keep cookies between users, so sign out after checking your order status.
+cookie	claude	Session cookies vanish when you close the tab, while preference cookies stay until you remove them
+cookie	claude	We use cookies to keep you signed in and remember your preferences; click Accept All to continue or Manage Settings to choose.
+cookie	claude	Cookies never store your password on this site; they only hold a session token that expires after thirty minutes of inactivity.
+cookie	claude	Please review your cookie choices now, because our updated privacy policy takes effect next month and earlier consent may no longer apply.
+cookie	claude	Click Reject Non-Essential and the system will remember that decision for twelve months, after which this banner will appear once again
+cookie	claude	Some recommendations on this page are generated by AI, and we use a cookie to avoid showing you the same suggestions twice.
+cookie	claude	If your browser blocks third-party cookies, you may need to sign in again after closing the tab; this is expected behavior
+cookie	claude	To verify your age for the wine shop section, we save a cookie after you enter your birth date, so you only answer once.
+cookie	claude	We do not share cookie data with advertisers unless you switch on the Partners toggle, which stays off by default for all visitors.
+cookie	claude	hey there, a quick heads-up: we bake digital cookies too, and they help the recipe box remember which dishes you saved
+cookie	claude	Want fewer pop-ups? Press Save My Choices once and this message will stop appearing on every page you open during this visit
+cookie	claude	The virtual assistant on our help center works without cookies, though it cannot recall earlier questions unless you allow functional storage.
+cookie	claude	Library members who tick Remember Me will stay signed in on this computer, so please log out when using a shared terminal.
+cookie	claude	Enter the settings panel anytime from the footer link to withdraw consent, delete stored cookies, or download a record of your choices
+cookie	claude	Our weather map uses a location cookie so you see local forecasts; ignore the prompt if you would rather type a city manually.
+cookie	claude	Thanks for visiting the community forum! Accept cookies to keep your draft replies safe if your connection drops halfway through typing.
+cookie	claude	Because you are browsing from a region with strict privacy rules, all optional cookies start disabled until you actively turn them on.
+cookie	claude	Share this article freely; the share buttons load only after you consent, so no social network tracks you before you decide.
+cookie	claude	Video tutorials on this page come from an embedded player that sets its own cookies, so click Load Video only if you agree.
+cookie	claude	Continue without accepting and you can still read every recipe, compare prices, and use the search bar with no restrictions at all
+cookie	claude	Your travel agent portal keeps a cookie that remembers recent itineraries, which saves you from searching the same flights over and over.
+cookie	claude	Note for parents: the kids' games section uses no advertising cookies at all, only one that saves high scores on this device
+cookie	claude	Please note that our AI writing helper never reads your cookies; it only sees the text you paste into the editor window.
+cookie	claude	Cookie settings saved! You can change your mind whenever you like by clicking the small shield icon in the lower left corner
+cookie	claude	Ad-supported articles stay free because advertising cookies fund our reporters, but subscribers can read everything with those cookies fully disabled.
+cookie	claude	When the system detects an outdated consent record, it shows this banner again so you can review new partners added since your last visit.
+cookie	claude	Language preference is stored in a tiny cookie, so if the page suddenly switches to French, simply pick English from the top menu
+cookie	claude	Seeing this message on every visit? Your browser may be in private mode, which discards all cookies the moment you close the window.
+cookie	claude	Click Accept to allow all cookies on this site
+cookie	claude	You can change your cookie settings at any time
+cookie	claude	Our AI assistant does not store tracking cookies.
+cookie	claude	Select Manage Preferences to choose which cookies to allow
+cookie	claude	Continue browsing to accept our default cookie settings
+cookie	claude	Please verify your choices, then press Save.
+cookie	claude	Enter the privacy center to adjust tracking options
+cookie	claude	Reject all non-essential cookies with one click!
+cookie	claude	Marketing cookies may share data with advertising partners
+cookie	claude	URGENT: Our cookie policy was updated today.
+cookie	claude	The system saves your consent for twelve months.
+cookie	claude	Want fewer ads? Turn off personalization cookies now
+cookie	claude	Send us feedback about how we handle cookies
+cookie	claude	Third-party cookies are blocked unless you opt in.
+cookie	claude	Hit Save Settings after toggling each cookie category
+cookie	claude	Clearing your browser cookies will reset these choices
+cookie	claude	Performance cookies help pages load faster for you.
+cookie	claude	Please click Customize to see every cookie we set!
+cookie	claude	Session cookies expire when you close the browser.
+cookie	claude	Allow preference cookies so the assistant remembers your settings
+cookie	claude	Read our full cookie notice before you continue
+cookie	claude	Withdraw consent anytime from the footer link.
+cookie	claude	Cookies help our AI recommendations stay relevant to you
+cookie	claude	Check the box to share anonymous usage statistics
+cookie	claude	Thanks for choosing your cookie settings!
+cookie	claude	Login cookies protect your account from unauthorized access.
+cookie	claude	Questions about cookies? Our support team can help.
+cookie	claude	We use cookies to remember your preferences; click Accept to continue browsing.
+cookie	claude	IMPORTANT: Please review our cookie settings before you continue to checkout
+cookie	claude	Our chat assistant uses a session cookie so your conversation stays open.
+cookie	claude	Accept all cookies now and enjoy a smoother shopping experience next time!
+cookie	claude	Analytics cookies help our system understand which pages visitors find most useful.
+cookie	claude	Click Reject All if you prefer that we skip tracking cookies entirely
+cookie	claude	Third-party cookies from our payment partner keep your checkout secure and fast.
+cookie	claude	Want fewer ads that miss the mark? Allow advertising cookies in settings
+cookie	claude	Enter your email below to receive a copy of our updated cookie policy
+cookie	claude	Blocking all cookies may prevent the login page from remembering your username.
+cookie	claude	Continue browsing to accept essential cookies, or open settings to customize them.
+cookie	claude	Your language and currency preferences are stored in a small cookie
+cookie	claude	This cookie helps the virtual assistant pick up where your last question left off.
+cookie	claude	Thanks for visiting! Tap the cookie icon anytime to change your settings
+cookie	claude	Remember me uses a secure cookie, so avoid it on shared computers.
+cookie	claude	Need help with cookie settings? Our customer service agents are available now.
+cookie	claude	Changing your password will clear saved login cookies on every other device
+cookie	claude	Performance cookies let us spot slow pages and fix them for you.
+cookie	claude	Use the toggle next to each category to turn cookies on or off
+cookie	claude	Cookies keep items in your cart, so please allow them before you leave.
+cookie	claude	New here? Our AI writing tool needs a cookie to save your drafts
+cookie	claude	Session cookies disappear when you close your browser, so nothing lingers afterward.
+cookie	claude	We have saved your choice, thank you, and the banner will not return
+cookie	claude	Send us feedback about our cookie banner using the short form below
+cookie	claude	This site stores small files on your device to keep you signed in between visits and pages.
+cookie	claude	Our support chat assistant needs functional cookies enabled, so please allow them now if you want help.
+cookie	claude	Rejecting optional cookies will not affect your order, you can still sign in and check out normally.
+cookie	claude	If you ignore this banner, we will only use strictly necessary cookies until you make a choice.
+cookie	claude	Thanks for visiting! Tap Accept All or Reject All below, and we will remember your decision for six months
+cookie	claude	Our AI writing tool saves drafts locally using cookies, so clearing your browser data will erase unsaved work.
+cookie	claude	To verify you are still signed in, we check a session cookie each time you open a new page
+cookie	claude	Please enable cookies in your browser settings, then refresh this page to continue to the checkout.
+cookie	claude	you can withdraw consent at any time by clicking the small shield icon in the lower left corner
+cookie	claude	Our travel agent portal uses cookies to keep your saved itineraries available whenever you sign in again.
+cookie	claude	URGENT: Your session cookie expired after thirty minutes of inactivity, please enter your password to resume
+cookie	claude	We share anonymous usage statistics with our analytics partner only if you switch on performance cookies.
+cookie	claude	Choosing Remember Me sets a longer-lasting cookie, so avoid it on shared or public computers
+cookie	claude	Heads up! Blocking all cookies may stop the shopping cart from keeping items you added earlier today.
+cookie	claude	A full list of cookies, their purposes, and how long each one lasts is available in our policy.
+cookie	claude	Visitors under sixteen should ask a parent or guardian before agreeing to any optional tracking cookies on this site.
+cookie	claude	Library members: allow functional cookies so the catalog system can remember books placed on hold.
+cookie	claude	Personal data is never sold, and the cookie choices you make here apply only to this browser
+cookie	claude	Cookies help us notice when a page loads slowly, so we can fix problems before readers run into them.
+cookie	claude	Want fewer ads that follow you around? Simply untick the personalized advertising box and press Save
+cookie	claude	Sign in with your account to sync cookie preferences across your phone, tablet, and laptop automatically.
+cookie	claude	Security cookies help detect unusual login attempts and may ask you to verify your email address
+cookie	claude	The real estate agent directory remembers neighborhoods you searched recently, unless you clear cookies or opt out.
+cookie	claude	new here? A quick pop-up will ask about cookies once, and then it will stay out of your way
+cookie	claude	Questions about how we handle cookies? Send a message to our privacy team using the contact form.
+cookie	claude	Share this article freely; social sharing buttons only load their cookies after you click on them
+cookie	claude	Your support agent can see a cookie that links this chat to your order, which helps them answer questions faster
+cookie	claude	To verify you are not a bot, we set a short security cookie that disappears after you finish submitting the form.
+cookie	claude	urgent update for members: our privacy notice now explains each cookie in plain language, so take a minute to read it
+cookie	claude	Rejecting all optional cookies will not break checkout, though product recommendations and saved language preferences may reset on your next visit.
+cookie	claude	Want fewer pop-ups? Choose Remember My Choice and this cookie message will stay hidden for twelve months on this device
+cookie	claude	Sharing a cart link with a friend works without cookies, but they will need to sign in to complete the purchase
+cookie	claude	Our AI writing assistant stores drafts locally using a cookie, so clearing your browser data now will delete any unsaved notes.
+cookie	claude	Heads up! Private browsing mode deletes cookies when you close the tab, so you may have to enter your details again.
+cookie	claude	We respect Do Not Track signals, and if your browser sends one, analytics cookies are disabled automatically without asking you first
+cookie	claude	A cookie named session-id keeps you logged in while you move between pages, and it contains nothing more than a random string
+cookie	claude	Need help deciding? Our cookie guide explains what each category does, and a live agent is available if questions remain.
+cookie	claude	Some older devices cannot store cookies larger than a few kilobytes, which is why the system may ask you to sign in twice
+cookie	claude	Thanks for visiting the library catalog; accepting the preference cookie lets us remember your reading list and preferred font size.
+cookie	claude	If a cookie banner asks you to download software or send payment details, close the page; legitimate consent notices never do that
+cookie	claude	Turning off functional cookies means the site forgets your city, so you will need to enter your postal code for delivery estimates
+cookie	claude	Please don't ignore this notice if you share a computer; signing out removes the login cookie so the next person cannot access your profile.
+cookie	claude	Our forum uses one cookie to track which threads you have already read, and nothing else is collected about your activity
+cookie	claude	Cookies are small text files saved by your browser, and you can review or delete them now through your browser's privacy menu.
+cookie	claude	Hold on a second while we verify your cookie preferences; the page will continue loading automatically once your settings are applied.
+cookie	claude	Urgent requests to the help desk get routed faster when the support cookie is enabled, since it attaches your ticket history
+cookie	claude	Click the shield icon in the corner whenever you want to reopen cookie settings and change what you agreed to earlier.
+cookie	claude	Every school account uses a classroom cookie so teachers can see assignment progress, and students cannot switch it off from here
+cookie	claude	Weather alerts for your area rely on a location cookie; allow it, and we will show local warnings as soon as you arrive.
+cookie	claude	Recipe pages load faster for returning visitors because a caching cookie remembers your serving size and preferred units of measurement!
+navigation	gpt	Click the station name to see which entrance has step-free access.
+navigation	gpt	Returning visitors can sign in here to pick up unfinished bookings
+navigation	gpt	Use the share button beside any trail to send its map
+navigation	gpt	Under My Visits, click a date to reopen your itinerary.
+navigation	gpt	The star beside a workshop takes you to its instructor's profile.
+navigation	gpt	On smaller screens, swipe left to reach the remaining exhibition rooms
+navigation	gpt	From the festival lineup, follow any stage name to its timetable
+navigation	gpt	Back issues are grouped by year in the reading room archive.
+navigation	claude	you can return to the previous page at any time by using the back arrow beside the title.
+navigation	claude	Looking for live help? Click Chat Now and a support agent will join the conversation within minutes
+navigation	claude	Our AI assistant can answer common questions, but you can always ask for a person instead.
+navigation	claude	If the page looks broken, you may safely ignore the layout warning and scroll down to the downloads
+navigation	claude	System maintenance is scheduled tonight, so please save your work and sign out before ten o'clock.
+navigation	claude	To verify your email address, open the message we just sent and press the confirmation button inside
+navigation	claude	URGENT: Your session will expire in five minutes, so click Stay Signed In to keep your progress.
+navigation	claude	Use the search bar above to jump straight to recipes, articles, or videos from our archive
+navigation	claude	Forgot your password? Select the reset link below and we will send a temporary code to your phone.
+navigation	claude	New here? Start with the getting started guide, then continue to the community forums when you're ready
+navigation	claude	Share this article with a friend by choosing the envelope icon at the bottom of the post.
+navigation	claude	Enter your order number in the field on the right to track where your package is right now.
+navigation	claude	Please ignore any earlier emails about this event; the venue changed and the new map is linked here
+navigation	claude	Tap Next to move through each step of the setup wizard, or Skip if you've done this before.
+navigation	claude	Members get early access! Sign in or create a free account to view the full schedule of workshops
+navigation	claude	Having trouble with the booking system? Call the front desk and an agent will finish the reservation for you.
+navigation	claude	the downloads page lists every version of the manual, sorted from newest at the top to oldest below
+navigation	claude	Select any photo in the gallery to open a larger view, then use the arrows to browse
+navigation	claude	Continue reading below the fold to find the full ingredient list and step by step cooking notes
+navigation	claude	You are viewing the archived edition; switch to the current year using the dropdown beside the heading.
+navigation	claude	Accessibility settings are under the gear icon, where you can enlarge text or turn on high contrast
+navigation	claude	Scroll to the footer for store hours, parking details, and directions from the train station nearby
+navigation	claude	Done browsing? Return to your cart to review items, apply a coupon, and choose a delivery window
+navigation	claude	Choose your language from the list at the top, and the whole site will reload in that language
+navigation	claude	Before you leave a review, please confirm your purchase by entering the receipt number printed at the bottom.
+navigation	claude	Next up in this course: lesson four covers budgeting basics, so continue whenever you feel ready
+navigation	claude	Lost on campus? Open the interactive map and click any building to see its entrances and elevators
+navigation	claude	Need help finding a store? Chat with our virtual assistant using the bubble at the bottom right of every page on this site
+navigation	claude	Continue to checkout when you are ready, or use the Back button to keep browsing our spring collection of garden tools and planters.
+navigation	claude	You can ignore the cookie banner if you already set your preferences, since we remember your choices for twelve months on this device.
+navigation	claude	To speak with a live support agent, enter your order number in the box below and press Connect during business hours, Monday through Friday
+navigation	claude	urgent recall notice for owners of the model 4 space heater: visit the Safety page now and enter your serial number to check eligibility
+navigation	claude	Our AI recipe helper suggests meals based on what is in your pantry; scroll down and type a few ingredients into the search field
+navigation	claude	Send us your feedback using the short form on the Contact page; every comment is read by a real person on our community team
+navigation	claude	Looking for older posts? Use the Archive dropdown in the sidebar to jump to any month, or browse by tag from the footer links.
+navigation	claude	If the video does not load, click Refresh or switch to the audio-only version using the toggle beneath the player window
+navigation	claude	Tenants should please submit repair requests through the Resident Portal rather than calling the office, unless there is a water leak or gas smell.
+navigation	claude	The travel agent team can rebook cancelled flights for you; choose Manage Trip from the main menu and select the reservation you want changed.
+navigation	claude	Step two of four: confirm your delivery window, then press Continue to review payment options and apply any gift card balance you have
+navigation	claude	For the museum audio guide, headphones work best; tap the gallery number posted beside each painting to hear the curator's commentary.
+navigation	claude	Registration for Saturday's pottery workshop closes in under an hour! Click Reserve My Seat now and enter your name to hold a spot
+navigation	claude	Want the printable version? Press Download PDF at the end of the article and the file will save to your device's default folder
+navigation	claude	This page uses an AI system to translate product descriptions automatically, so please report any awkward wording with the flag button under each listing.
+navigation	claude	Two-step verification is now available for all accounts; open Security Settings and follow the prompts to link your phone as a backup
+navigation	claude	Volunteers, please sign in at the front desk tablet when you arrive so we can track hours for your community service certificate.
+navigation	claude	Comments are closed on this thread, but you can continue the discussion in the community forum by following the link in the sidebar.
+navigation	claude	Session expiring soon! For your security, you will be signed out after ten minutes of inactivity, so save any draft messages before stepping away
+navigation	claude	Insurance claims can be started online; choose your policy, describe what happened, and upload photos, and an assigned claims agent will call within two days.
+navigation	claude	Prefer to shop by room? Tap Kitchen, Bedroom, or Patio in the navigation bar to filter furniture and decor that fits each space
+navigation	claude	Patients may message their care team through the secure inbox; your nursing assistant usually replies within one business day, excluding holidays and weekends
+navigation	claude	Click here to return to the homepage.
+navigation	claude	Continue to the next page of results.
+navigation	claude	Chat with a live support agent now
+navigation	claude	Ask our AI assistant about store hours.
+navigation	claude	Share this article with friends and family.
+navigation	claude	System maintenance tonight may slow page loading
+navigation	claude	Urgent: Your cart expires in ten minutes!
+navigation	claude	Open the menu to browse all categories.
+navigation	claude	The previous chapter is listed in the sidebar.
+navigation	claude	Your session timed out, please sign in again
+navigation	claude	Click the arrow to view more photos.
+navigation	claude	Press continue once you have reviewed your order
+navigation	claude	Verify your phone number to finish registration.
+navigation	claude	Need help now? Call our friendly agents
+navigation	claude	Use this link to skip to main content
+navigation	claude	Please ignore duplicate emails sent during the outage.
+navigation	claude	Select a language from the dropdown above
+navigation	claude	Download the brochure for full pricing details.
+navigation	claude	Check your system requirements before installing updates
+navigation	claude	Change your password regularly to stay secure.
+navigation	claude	Click "Next" to continue the photo tour
+navigation	claude	REMINDER: Log out when using shared computers.
+navigation	claude	Share your reading list using the button below
+navigation	claude	Thanks for visiting, you can close this tab now.
+navigation	claude	Return to the cart to edit quantities
+navigation	claude	Members, sign in to unlock exclusive content.
+navigation	claude	View all events on the community calendar
+navigation	claude	Please continue to the next page to finish choosing your delivery window.
+navigation	claude	Need help with your order? Chat with a live support agent now
+navigation	claude	You can ignore the reminder banner if you already renewed your library card.
+navigation	claude	Forgot your password? Use the reset link under the sign in button
+navigation	claude	Return to the homepage by selecting the logo at the top left.
+navigation	claude	Our AI assistant can suggest recipes, but you choose what goes in the basket
+navigation	claude	Scroll down to read the full agenda before registering for the workshop.
+navigation	claude	Send your questions through the contact form and we reply within two days
+navigation	claude	Previous chapters are listed in the sidebar for readers who want to catch up.
+navigation	claude	Don't miss out! Register now to save your seat at the spring garden tour
+navigation	claude	Choose a language from the dropdown at the bottom of every page
+navigation	claude	Your session will expire soon, so click Stay Signed In to keep working.
+navigation	claude	Talk to an insurance agent about bundling home and auto coverage today
+navigation	claude	Browse past newsletters in the archive, sorted by month and topic.
+navigation	claude	Ask the virtual assistant where to find gluten-free options on the menu.
+navigation	claude	REMINDER: Update your password every few months to keep your account secure
+navigation	claude	Use the filters on the left to narrow results by price and rating.
+navigation	claude	Have an urgent billing question? Call the help desk during business hours
+navigation	claude	Go back to your cart if you want to change quantities before paying.
+navigation	claude	Thanks for visiting! Explore our events page to see what's happening this week
+navigation	claude	Continue reading below the photo gallery for directions and accessible parking details.
+navigation	claude	You can ignore the filters on the left if you just want to see every listing at once.
+navigation	claude	To return to the previous step of checkout, click Back rather than using your browser arrow.
+navigation	claude	Our support agent will verify your order number before transferring you to the returns desk
+navigation	claude	urgent maintenance notice: the member portal will be offline tonight, so please save your work early.
+navigation	claude	Scroll down and click Load More to keep reading older posts from the community forum archive
+navigation	claude	Share this recipe with a friend by tapping the envelope icon just below the ingredients list
+navigation	claude	Looking for the course schedule? Head to Academics, then Calendars, then select the current semester
+navigation	claude	Ask the virtual assistant about store hours, and it will guide you to the nearest open location
+navigation	claude	Tap any photo in the gallery to open the full-size image along with the photographer's caption.
+navigation	claude	Your cart is saved for seven days, so feel free to keep browsing and come back later
+navigation	claude	Ignore the duplicate confirmation email if you received two; only the most recent one contains your ticket
+navigation	claude	Use the breadcrumb trail above the article title to jump back to any parent category.
+navigation	claude	Expect a call from a real estate agent within one business day to confirm your viewing appointment
+navigation	claude	Our AI-powered search understands plain questions, so try typing what you need in your own words.
+navigation	claude	For security, never share your password with anyone, including staff who contact you by phone
+navigation	claude	Continue reading this story on page two, or click Single Page to view the whole article at once.
+navigation	claude	Select your preferred language from the dropdown at the bottom of any page on this site.
+navigation	claude	after submitting the form you will land on a thank-you page with your confirmation number.
+navigation	claude	Members should click Renew in the account menu before the end of the month to keep their benefits.
+navigation	claude	Can't find what you're looking for? Send us a message through the contact form and we'll reply
+navigation	claude	The ticketing system is busy right now, so please wait on this page rather than refreshing.
+navigation	claude	Patients may sign in to the portal to view lab results, request refills, and message their care team.
+navigation	claude	Done shopping? Click the cart icon, review your items, and continue to secure checkout when ready
+navigation	claude	Return to the homepage anytime by clicking the logo at the top left of the screen.
+navigation	claude	Thanks for visiting! Check your inbox and confirm your email within 24 hours to activate your account
+navigation	claude	You can ignore the yellow banner at the top of this page; it only appears while our system finishes loading your saved preferences.
+navigation	claude	Need help finding a product? Chat with our support assistant using the bubble in the lower right corner, available every day until midnight
+navigation	claude	Back to top! Tap here to return to the main menu, where you can browse categories, view your cart, or check order status
+navigation	claude	urgent weather notice: the library branch on Elm Street closes early today, so visit the Hours page for updated times at other locations
+navigation	claude	Our new AI search tool suggests recipes based on ingredients you already have; type them into the box above and press Enter to begin.
+navigation	claude	Continue to step three of the application, where you will upload a photo ID and choose a preferred appointment time at our downtown office
+navigation	claude	Looking for older posts? Click Archive in the sidebar to browse every entry by month, starting with the very first one from spring
+navigation	claude	Enter your zip code now to see delivery windows in your area, then pick a slot that works and confirm it on the next screen.
+navigation	claude	If the video player does not load, ignore the spinning circle, refresh the page, and try switching to the lower quality setting below
+navigation	claude	Ready to join? Sign in with your library card number and PIN to reserve books, renew loans, and manage holds from one dashboard.
+navigation	claude	Thanks for your order! You will receive a tracking number by email once the warehouse packs your items, usually within two business days.
+navigation	claude	Want the printable version? Choose Download PDF from the toolbar above the map, then print it on standard paper for your hiking trip
+navigation	claude	A virtual assistant can answer common billing questions, but for disputes or refunds please use the secure message form in your account area.
+navigation	claude	Already a subscriber? Log in to read the full story, or keep scrolling to view three free articles each month without an account.
+navigation	claude	you have items waiting in your cart, so head over now and complete your purchase before the weekend discount code expires on Sunday
+navigation	claude	Each listing shows the agent responsible for that property; tap their name to schedule a viewing or send a question about the home.
+navigation	claude	Skip to main content if you use a screen reader, or press Tab to move through the navigation links one at a time
+navigation	claude	Questions about your claim? An insurance agent will call you within one business day after you submit the form on this page.
+navigation	claude	Hurry, only a few seats remain for Saturday's pottery workshop! Reserve yours by selecting a time slot and entering your contact details
+navigation	claude	Return to the previous page using the arrow above, or visit the home screen to start a new search for flights and hotels
+navigation	claude	Ask the AI helper about store hours, return policies, or gift cards, and it will point you to the right page in seconds
+navigation	claude	Welcome back! Pick up where you left off by selecting Continue Reading, or browse the newest chapters added to your saved series
+promo	gpt	Your welcome voucher is ready whenever you sign in this weekend
+promo	gpt	Forgot your password? Reset it before the early ticket window opens.
+promo	gpt	NEW: our AI color preview shows how each frame suits you
+promo	gpt	Ignore the faded price stickers; every paperback on this cart costs less.
+promo	gpt	Members get first pick of the tulips at Saturday's bulb sale.
+promo	gpt	Lift the lid on today's lunch special: roasted peppers and whipped feta.
+promo	gpt	Love that print? Ask about the artist's signed holiday edition.
+promo	gpt	Round up your purchase and we'll match your gift to local libraries.
+promo	gpt	Choose any two loose teas for a complimentary engraved measuring spoon.
+promo	gpt	At the perfume counter, follow your favorite scent to a mystery discount
+promo	gpt	Keep the little brass token for a carousel ride after lunch
+promo	gpt	Try the window seat now on display in our reading nook.
+promo	claude	Sign in to your member account and enter the code at checkout to unlock free shipping on all kitchen orders this weekend
+promo	claude	Please verify your email address after subscribing so we can send you weekly deals on garden tools, seeds, and outdoor furniture.
+promo	claude	Urgent reminder for loyalty members: points earned last year expire on Friday, so continue to your rewards page and redeem them today
+promo	claude	Ignore the old price tags in store, because every sofa on the showroom floor is now marked down an additional twenty percent at the register.
+promo	claude	Our travel agent team is standing by to build your custom island getaway, so click below to request a free itinerary quote
+promo	claude	New customers who create a password-protected account today receive a welcome gift card worth fifteen dollars toward their first purchase.
+promo	claude	Tap continue to finish customizing your bike, choosing frame color, saddle style, and handlebar grips before we send it to our workshop.
+promo	claude	don't miss the flash deal on noise-cancelling headphones, which drops back to full price the moment this countdown timer reaches zero
+promo	claude	Refer a friend now and you both get a month of premium recipe access, just share your personal invite link by text or email.
+promo	claude	Want smarter workouts? Our fitness app uses AI coaching to adjust your weekly plan, and the first thirty days are completely free.
+promo	claude	Members who sign in before checkout will see their saved addresses and stored payment cards, making the whole process faster than ever
+promo	claude	Hurry, only a handful of tickets remain for Saturday's jazz brunch, so reserve your table now and bring the whole family along!
+promo	claude	A friendly support agent can walk you through setting up your new router, just start a chat during business hours on weekdays.
+promo	claude	Tired of forgetting passwords? Try our secure password manager free for three months and keep every login safely organized in one vault
+promo	claude	Verify your student status once and enjoy half-price streaming for the entire school year, with no contracts and cancellation anytime online
+promo	claude	This weekend only, trade in your old phone at any counter and put the credit toward a brand new model with a free case.
+promo	claude	Send us a photo of your finished quilt using our pattern, and we may feature your work in next month's newsletter spotlight
+promo	claude	Please note that our new AI-powered recommendation system suggests books based on what you have read, and you can switch it off anytime.
+promo	claude	Join the waitlist for our pottery workshop by entering your name and phone number, and we will call you when a seat opens.
+promo	claude	you deserve a break, so book a relaxing ninety-minute massage this month and receive a complimentary aromatherapy upgrade with every appointment
+promo	claude	Feel free to ignore the shipping estimate shown at checkout, since all orders placed this week arrive within two business days anyway.
+promo	claude	Become a real estate agent with our evening licensing course, which fits around your schedule and includes exam prep and mentoring sessions
+promo	claude	Continue shopping or proceed to your cart now, because the bundle discount on camping gear disappears once the session timer runs out
+promo	claude	Ask our virtual assistant about store hours, return policies, or gift wrapping, and it will answer your questions any time of day.
+promo	claude	Click here to claim your free shipping today.
+promo	claude	Sign in to see your member-only prices.
+promo	claude	IMPORTANT: Flash deal ends at midnight tonight!
+promo	claude	Share this offer with a friend and save.
+promo	claude	Verify your email to unlock 15 percent off
+promo	claude	Please continue to checkout to lock in pricing.
+promo	claude	Don't ignore this weekend's clearance event!
+promo	claude	Talk to a live agent about bulk discounts.
+promo	claude	Join the rewards club and earn double points.
+promo	claude	you could win a year of free coffee
+promo	claude	Enter your zip code to see local deals
+promo	claude	Ask our shopping assistant for gift ideas under $50.
+promo	claude	Click continue to add the bonus accessory pack
+promo	claude	Members, please sign in before the doors open.
+promo	claude	Refer three friends and your next month is free.
+promo	claude	Our new AI-powered planner is half price now
+promo	claude	Tap the banner to verify your student discount.
+promo	claude	Never share your password, even for a coupon.
+promo	claude	Grab yours now before the restock sells out
+promo	claude	Send a gift card instantly by email.
+promo	claude	Ignore the rain, our patio sale goes on!
+promo	claude	A friendly agent will call to confirm delivery.
+promo	claude	Continue shopping and enjoy free returns all month
+promo	claude	Subscribe now for early access to new arrivals.
+promo	claude	Your cart is waiting, complete your order today.
+promo	claude	Book a free consultation with our design team
+promo	claude	Download the app for exclusive weekend coupons
+promo	claude	Please check your inbox to confirm your subscription.
+promo	claude	Enter your email below and we will send you a welcome coupon.
+promo	claude	Ask our AI assistant which running shoes fit your stride and budget best
+promo	claude	Share this deal with a friend and you both get free shipping.
+promo	claude	Ignore the regular price tag, because everything on this rack is half off!
+promo	claude	Continue shopping or view your cart to apply the spring discount code.
+promo	claude	URGENT: only six seats remain for Saturday's cooking class, reserve yours today
+promo	claude	Our friendly booking agent can help you plan a weekend getaway package.
+promo	claude	Click any product photo to see more colors, sizes, and customer reviews.
+promo	claude	Sign up for our newsletter and never miss a weekend markdown again.
+promo	claude	Hurry, the free gift with purchase disappears once supplies run out!
+promo	claude	Tap continue to pick a delivery window that works for your schedule
+promo	claude	Members who enter the code at checkout save an extra fifteen percent.
+promo	claude	Please check your inbox and confirm your email to unlock your birthday reward
+promo	claude	Our virtual stylist uses AI to suggest outfits based on your favorite colors.
+promo	claude	FLASH DEAL: Garden tools are forty percent off until noon tomorrow!
+promo	claude	Visit the store locator to find a pickup point close to your home.
+promo	claude	Don't ignore this one, our best-selling mattress just dropped to its lowest price
+promo	claude	Download our free recipe booklet when you spend fifty dollars or more
+promo	claude	Refer three neighbors and we will send you a cozy fleece blanket!
+promo	claude	Scroll down and click add to cart before this weekend bundle sells out
+promo	claude	Loyal shoppers can now earn double points on every grocery purchase this month.
+promo	claude	Sorry, this coupon has expired, but a new one arrives next Friday.
+promo	claude	Save your favorites to a list and we'll alert you when prices drop
+promo	claude	Leave a review after delivery and enter our monthly drawing for a gift basket.
+promo	claude	New members who create a strong password and finish their profile receive a bonus coupon by email
+promo	claude	FLASH DEAL: Our upgraded home sound system is forty percent off until midnight, while supplies last.
+promo	claude	Enter your zip code below to see which local bakeries offer same-day delivery on birthday cakes.
+promo	claude	Don't miss out, click here to join the spring book club and get your first novel free!
+promo	claude	The pet store's AI helper suggests treats based on your dog's age, breed, and favorite flavors.
+promo	claude	You asked and we listened, the cozy flannel sheets are finally back in stock in every size.
+promo	claude	Continue shopping or check out now, your cart is saved for seven days on this device
+promo	claude	Please verify your age at the door, since tastings at our wine festival are for adults only.
+promo	claude	Members save more: sign in before browsing so your exclusive prices show up on every product page
+promo	claude	A licensed insurance agent will call you back within one business day to walk through renewal options.
+promo	claude	Hurry, the early bird price for the summer music camp for all ages ends at noon tomorrow!
+promo	claude	Forgot your password? No problem, reset it in seconds and claim the welcome discount waiting in your account.
+promo	claude	Tap the heart icon on any item to add it to your wishlist and get price drop alerts
+promo	claude	NEW ARRIVAL: Handmade ceramic mugs from a local potter, each glazed in small batches, are now available.
+promo	claude	Click continue to pick your delivery window, then relax while we bring the groceries straight to you
+promo	claude	Ask our virtual shopping assistant about sizing, returns, or gift wrapping any time of day or night.
+promo	claude	Refer three neighbors to our lawn care service and your next mowing visit is completely free
+promo	claude	Join the waitlist now and you will be the first to know when the new bikes arrive
+promo	claude	Upgrade your phone plan today and get unlimited data for the same price you already pay.
+promo	claude	please note that gift cards purchased during the sale cannot be combined with other promotional offers
+promo	claude	With the AI-powered recipe planner, build a weekly menu around what's already in your fridge and pantry.
+promo	claude	Show this screen at the front desk to get a free day pass for the climbing gym
+promo	claude	Schedule your free in-home security system consultation now and receive a smart doorbell at no extra cost.
+promo	claude	Thanks for stopping by! Sign up for our newsletter and get weekly deals delivered right to your inbox
+promo	claude	Sign in to your rewards account today and you will see double points on every coffee purchase through the end of this month
+promo	claude	Our new AI writing assistant is free for thirty days, so click Start Trial and continue to explore templates for resumes and cover letters.
+promo	claude	Don't ignore your inbox this week, because members will receive a verification code that unlocks early access to the spring furniture collection.
+promo	claude	Talk to a real travel agent instead of a chatbot, just click Call Me and we will phone you back within one business hour
+promo	claude	Meet the smart kitchen assistant that reads recipes aloud, sets timers, and suggests swaps when you run out of butter or eggs.
+promo	claude	Enter code WELCOME at checkout to save fifteen dollars on your first order of handmade candles, soaps, and seasonal wax melts
+promo	claude	Why wait? Book your tune-up now and our mechanics will check brakes, fluids, and tire pressure while you relax in the lounge.
+promo	claude	Ignore the high street prices, our warehouse clearance offers the same sofas and dining sets for up to forty percent less this week!
+promo	claude	Looking for a home? Our local real estate agent hosts open houses every Sunday, click Schedule Visit to pick a convenient time slot.
+promo	claude	Join our loyalty club in under a minute, then continue shopping with free shipping on every order and birthday treats each year
+promo	claude	Please remember to create a strong password when you register, then enjoy exclusive member pricing on fitness classes and personal coaching sessions.
+promo	claude	The upgraded AI photo editor removes backgrounds in one click, so try it free today and share your best edits with friends
+promo	claude	Hey bookworms, click Add to List to save this novel and we'll email you when the signed hardcover edition comes back in stock.
+promo	claude	urgent reminder: early bird tickets for the jazz festival close tonight, so please complete your purchase now to lock in the lower price
+promo	claude	Ready to learn guitar? Sign up for weekly online lessons and your first month includes a free tuner, strap, and songbook
+promo	claude	NEW: A virtual shopping assistant helps you compare mattresses side by side, just answer five quick questions about how you sleep.
+promo	claude	Tired of cooking? Order a weekly meal kit now and get your first box delivered free with chef-designed recipes for two people!
+promo	claude	Members who verify their phone number get text alerts the moment their favorite brands go on sale, so you never miss a markdown.
+promo	claude	Pet parents, click Shop Now to stock up on grain-free kibble, chew toys, and cozy beds during our anniversary celebration sale
+promo	claude	This winter, let our insurance agent review your policy for free and you might discover savings you did not know you qualified for.
+promo	claude	Click below to claim your welcome discount now.
+promo	claude	IMPORTANT: Free shipping ends at midnight tonight!
+promo	claude	Please verify your email to unlock bonus points.
+promo	claude	Continue shopping and get a free gift
+promo	claude	Ignore the old price tag, it's lower now.
+promo	claude	You deserve a break, book your spa day.
+promo	claude	Send us a photo for a custom quote
+promo	claude	Click "Add to cart" before the timer runs out.
+promo	claude	Members, sign in now for early access!
+promo	claude	Our system updates prices every Friday morning.
+promo	claude	Verify your age to view our wine selection.
+promo	claude	Please allow a few days for engraving.
+promo	claude	FLASH DEAL: Kitchen knives forty percent off
+promo	claude	Tap here to send a gift card instantly
+promo	claude	Have questions? Our AI helper answers in seconds.
+promo	claude	Subscribe now and your first box ships free.
+promo	claude	Bring a friend, both of you get rewards
+promo	claude	Act now, this bundle won't come back.
+promo	claude	Book a fitting with a style assistant today
+promo	claude	Refer three neighbors and earn a free month.
+promo	claude	Loyalty members: check your inbox for a surprise
+promo	claude	Upgrade your plan and unlock unlimited downloads.
+promo	claude	Click to compare our three most popular mattresses
+promo	claude	Warranty registration takes less than two minutes.
+promo	claude	Join the waitlist before spots fill up
+promo	claude	Grab tickets now, prices rise next week
+comment	gpt	My travel agent suggested the upstairs seats for a quieter ride
+comment	gpt	You can share my quilt pattern if you credit my grandmother.
+comment	gpt	Continue past the mural until you see the yellow lending box
+comment	gpt	Ignore my earlier star rating; I had the two soups reversed.
+comment	gpt	Click a tide mark to see when the causeway usually floods.
+comment	gpt	New here and already looking forward to Saturday's lantern parade!
+comment	claude	Click the reply button under my post if you want the full recipe, I forgot to include it.
+comment	claude	Please ignore my earlier comment about the oven temperature, it should be 375 not 425 degrees
+comment	claude	Has anyone else had to verify their email twice before the comment section would let them post anything?
+comment	claude	you can continue reading the second part of the story on page two, the link is at the bottom
+comment	claude	Just sent the pattern to everyone who asked, check your inbox and let me know if it arrived
+comment	claude	The real estate agent we used was patient and answered every question, so I would recommend asking around locally.
+comment	claude	Urgent question for the gardeners here: should I cover my tomatoes tonight or will the frost pass quickly
+comment	claude	Thanks for the tutorial, I followed every step and the system update installed without a single error.
+comment	claude	I asked the support agent about the refund and they said it takes about five business days.
+comment	claude	Reminder to everyone: reset your password if you reused it elsewhere, the club newsletter mentioned a leak last month.
+comment	claude	Wow, I did not expect the ending at all, now I need to go reread the whole thing!
+comment	claude	My grandmother made this exact soup every winter, sending the recipe to my sister right now.
+comment	claude	Verified the measurements myself and the shelf fits perfectly in a standard closet, great instructions all around.
+comment	claude	If you are a teaching assistant like me, the grading rubric in the second section saves hours
+comment	claude	Share this with your neighbors please, the lost cat from Maple Street still has not come home.
+comment	claude	Scroll through the photo gallery if you want to see how the quilt looked before washing.
+comment	claude	I tried the travel agent route this year and it cost less than booking everything myself.
+comment	claude	Could the organizers please post the schedule again, the old link just loads a blank page now
+comment	claude	Love how you explained the filing system, my desk has never looked this organized in ten years.
+comment	claude	Used an AI tool to translate the lyrics and it missed half the jokes, so read the original.
+comment	claude	THANK YOU to everyone who donated, we reached the shelter goal two days early and the dogs are thrilled
+comment	claude	Mine kept asking me to verify my age every visit until I cleared my browser cookies.
+comment	claude	Not urgent, but whenever you have a minute could you share the name of that paint color
+comment	claude	Font complaints aside, this newsletter has been the highlight of my inbox every single week.
+comment	claude	After you sign up for the class, continue to the waiver form and bring a water bottle
+comment	claude	Ha, my voice assistant misheard the recipe and set a timer for forty hours instead of forty minutes.
+comment	claude	Thanks for the guide! I had to click continue twice before the form saved, but after that everything worked fine on my laptop.
+comment	claude	Quick tip for anyone stuck: sign in first, then refresh the page, otherwise the download button just spins forever without doing anything
+comment	claude	urgent question for the regulars here: does anyone know if the community garden plots are still open for signups this spring?
+comment	claude	To verify your email, check the spam folder too. My confirmation message landed there and I almost gave up waiting for it.
+comment	claude	You can ignore the warning that pops up when the system updates overnight; it's harmless and disappears after the next restart.
+comment	claude	Great article, but please add a section on how to reset the router password, since that's where most beginners get stuck
+comment	claude	My grandmother finally learned to send photos to the family group chat, and now we get twenty pictures of her cat every morning!
+comment	claude	Heads up: the parking lot entrance is closed for repairs, so continue past the gate and enter from the side street instead.
+comment	claude	Does anyone else think the new booking system is confusing? I clicked through four screens just to change my appointment time
+comment	claude	honestly the real estate agent we hired never returned calls, so we sold the house ourselves and saved a decent amount.
+comment	claude	If the video won't load, click the small gear icon, lower the quality to medium, and it should play smoothly after that.
+comment	claude	Love this blog! Been following for three years and your bread recipes have completely replaced the store-bought loaves in our house
+comment	claude	Teachers, please remind students to sign in with their school accounts before Monday, or they won't see the new homework folders.
+comment	claude	I tried the AI photo editor mentioned above and it did a decent job removing the background, though the hair looked fuzzy
+comment	claude	Ignore the haters in the replies; your first quilt looks amazing and the color choices are bolder than anything I would attempt.
+comment	claude	As a travel agent for fifteen years, I always tell clients to verify their passport expiration date before booking any international flight
+comment	claude	Just a note for newcomers: you need to confirm your account through the email link before you can post or send messages.
+comment	claude	Wow, the sound system at last night's concert was incredible, I could feel the bass in my chest from the back row.
+comment	claude	Can someone explain how the voice assistant setting works on these thermostats? Mine keeps switching to heat whenever I mention dinner plans
+comment	claude	Followed every step and it worked on the first try. Only change I made was using olive oil instead of butter.
+comment	claude	please, please, PLEASE bring back the old layout, the new menu hides the search bar and I can never find anything now
+comment	claude	Whoever left the blue umbrella at the bakery on Saturday, the owner is holding it behind the counter for you!
+comment	claude	Be careful with texts claiming your package is delayed and asking you to click a link; my neighbor lost money that way
+comment	claude	Update from the race committee: runners should enter through the north tent, collect bibs, and continue to the warmup area by eight.
+comment	claude	this is the third time the shipping system marked my order delivered when it clearly wasn't, so I'm switching stores next month
+comment	claude	Thank you for sharing your story about recovery. It takes courage, and I hope you know how many readers it will help.
+comment	claude	Small correction to the post: the shelter's adoption form asks you to sign in at the front desk, not online anymore
+comment	claude	My insurance agent recommended this exact checklist after the storm, and it made filing the claim so much less stressful for us.
+comment	claude	Anyone selling a used bike in good shape? My daughter starts college soon and needs something sturdy for getting around campus
+comment	claude	Click the reply button if you agree.
+comment	claude	Please verify your email before posting comments here.
+comment	claude	URGENT: my cat ignores every toy I buy!
+comment	claude	Thanks, the system update fixed my crash.
+comment	claude	you should continue reading past the intro, trust me
+comment	claude	Just send the recipe to my sister now
+comment	claude	My travel agent recommended this exact hotel
+comment	claude	lol ignore the typo in my last comment
+comment	claude	Could someone please share the pattern link again?
+comment	claude	Verify the measurements twice before cutting the wood.
+comment	claude	SALE ended yesterday, sadly I missed it
+comment	claude	Click "load more" to find my earlier reply.
+comment	claude	Enter the giveaway now, it closes Friday.
+comment	claude	Did anyone else get a system error today
+comment	claude	Great tip, I'll share this with my book club.
+comment	claude	Agree with you, ignore the haters completely.
+comment	claude	Verified owner here, the battery lasts forever.
+comment	claude	Please be kind when you reply to beginners.
+comment	claude	Tap the bell icon so you never miss updates
+comment	claude	Signed in just to say thank you!
+comment	claude	The sound system at that venue was terrible.
+comment	claude	click through the photo gallery, the sunsets are stunning
+comment	claude	Real estate agent here, this advice is solid.
+comment	claude	Continue stirring until the sauce coats the spoon
+comment	claude	Anyone know if the AI chat helps with returns
+comment	claude	Enter your zip code for local pickup times.
+comment	claude	WOW, this saved my garden this summer!
+comment	claude	Please don't send me spoilers, still on chapter four.
+comment	claude	Thanks for the tip, I had to sign in again after the update
+comment	claude	My AI assistant suggested the same fix, but ignoring the warning worked better
+comment	claude	Just ignore the first step, the system skips it automatically now!
+comment	claude	The support agent told me to enter the code from the receipt
+comment	claude	Please continue reading past the photos, the best tips are near the end
+comment	claude	Had to reset my password twice before the system finally let me in.
+comment	claude	Great article, I shared it with my book club this morning.
+comment	claude	Does the travel agent need a copy of the passport or just the number
+comment	claude	Honestly the AI chat on their help page answered faster than the phone line.
+comment	claude	If the page freezes, refresh and sign in again, worked for me
+comment	claude	Note to everyone: verify the dates before booking, the calendar was wrong.
+comment	claude	I ignore the pop-up about cookies and the site still works fine
+comment	claude	My grandson set up a voice assistant and now it reads me recipes.
+comment	claude	please send photos of your finished quilts, we would love to see them
+comment	claude	The heating system in our building does exactly this every single winter.
+comment	claude	Selecting the author's name shows the rest of her hiking series
+comment	claude	Remember to continue stirring or the sauce will split on you.
+comment	claude	Anyone else get the email asking to verify their account? Looks like phishing
+comment	claude	Before you share this, check the comments, a few steps were corrected.
+comment	claude	LOL my kid asked the AI to name our cat and it chose Waffles.
+comment	claude	Mods, please pin this so new members can find the sign in help
+comment	claude	Five stars, the dough rose perfectly and my family asked for seconds!
+comment	claude	Went back and clicked the original link, the newer version is much better
+comment	claude	Now that spring is here, please share your favorite trail snack ideas.
+comment	claude	Thanks for the recipe! I had to click the print button twice before the full page showed up.
+comment	claude	If you forget your password like I did, the reset link arrives within a minute or two
+comment	claude	Ignore my earlier comment about the parking lot, they moved the entrance to the north side now
+comment	claude	My travel agent told me to share the booking confirmation with everyone in the group chat.
+comment	claude	urgent question for the neighborhood: does anyone know who to call when the streetlight keeps flickering?
+comment	claude	Just a tip for new members: click your profile picture to enter the settings and change notifications.
+comment	claude	never write your password on a sticky note under the keyboard, my office learned that the hard way
+comment	claude	I asked the store assistant to verify the warranty and she said the receipt photo was enough.
+comment	claude	Please ignore the typo in the second paragraph, I meant two cups of flour, not three.
+comment	claude	You can continue reading after the ad by scrolling down, the rest of the story is worth it
+comment	claude	Our real estate agent kept saying the system would approve us quickly, but it took six weeks.
+comment	claude	Does the AI captioning on these videos bother anyone else? It keeps turning my name into pancake
+comment	claude	When the form asks you to enter a code, check your email spam folder, mine landed there.
+comment	claude	to the person who found my blue umbrella at the bus stop, please send me a message
+comment	claude	Honestly the best advice here is to ignore the hype and just water the tomatoes every morning.
+comment	claude	Can someone explain why the parking system charges twice when you leave and come back within an hour
+comment	claude	This was urgent for me last winter, and the plumber my landlord recommended fixed the pipe in an hour.
+comment	claude	I used the virtual assistant to set reminders for my medication, and it has been surprisingly helpful.
+comment	claude	Quick correction to my review: the hotel shuttle does run on Sundays, you just have to call ahead
+comment	claude	anyone selling the textbook for intro chemistry? please message me before Friday, class starts next Monday.
+comment	claude	We waited for the insurance agent to confirm coverage, then finally booked the repair shop this morning
+comment	claude	Wow, what a game last night! Share your photos from the stands, I could barely see anything
+comment	claude	If the page freezes on checkout, just refresh and sign in again, your cart should still be saved
+comment	claude	My son wrote his science report about how AI predicts weather, and he got an A on it.
+comment	claude	Please be patient with the new volunteers at the food pantry, they are still learning the system.
+comment	claude	URGENT for anyone carpooling Sunday: send me a message by Friday night so I can figure out how many seats we still need
+comment	claude	Does anyone know why the comment box makes you click continue three times before posting? It seems broken since the update last week.
+comment	claude	Honestly I would ignore the haters on this one, your watercolor of the harbor looks fantastic and the lighting on the boats is perfect
+comment	claude	If your router keeps dropping, unplug it for thirty seconds, then sign in to the settings page and change the wireless channel manually.
+comment	claude	Grandma wants everyone to send their favorite holiday photos before December so she can print them for the family album, please don't forget
+comment	claude	We tried the customer service chat and the assistant was actually helpful, it walked us through resetting the password without any hold music.
+comment	claude	Tap the photo to see it full size, the detail in the stitching really doesn't show up in the little preview thumbnail
+comment	claude	Now that the snow has melted, who wants to share trail conditions? I'm planning a hike up the north ridge next weekend with my dog.
+comment	claude	you are absolutely right about the battery, I had to replace mine after two winters and the car started instantly every morning since
+comment	claude	Reminder to the book club: please enter your vote for next month's novel in the poll before Thursday, the mystery is currently winning.
+comment	claude	Can confirm the fix works, you just have to clear the cache, sign out completely, and sign back in before the new menu appears.
+comment	claude	Loved this video so much I had to share it with my sister, she has been trying to learn sourdough for about a year now.
+comment	claude	Quick tip for new members: continue scrolling past the pinned posts, the actual weekly discussion thread is always the fourth one down
+comment	claude	Is it just me or does the AI voice reading the audiobook sound way too cheerful during the sad chapters? Kind of ruined it
+comment	claude	please please please someone verify whether the farmers market is still open on rainy days, I don't want to drive out for nothing
+comment	claude	To whoever left the blue umbrella at the coffee shop on Elm Street yesterday, send me a message and I will hold it for you
+comment	claude	As a nurse I'd say ignore the advice above about skipping water, please stay hydrated during the heat wave and check on neighbors.
+comment	claude	Followed your instructions exactly and the shelf is level now, though I did need to push the anchors a little deeper into drywall.
+comment	claude	Not urgent at all, but if you have a spare moment could you share the name of that soup? My kids asked for it twice
+comment	claude	Whoever wrote this guide deserves a medal, I finally understand how to set up the printer and my dad can print his crosswords again.
+comment	claude	Just a heads up that the virtual assistant at the pharmacy line cannot refill controlled prescriptions, you need to press zero for staff.
+comment	claude	Five stars from me, the instructions said to click the two pieces together until you hear a snap and that is exactly what happened
+assistant	gpt	Enter the six digits printed below the barcode on your receipt.
+assistant	gpt	Please verify your mailing address before we print the return label.
+assistant	gpt	Sign in to view the notes your advisor left after yesterday's appointment.
+assistant	gpt	The reservation system holds your table for ten minutes during checkout.
+assistant	gpt	Your delivery instructions appear on the label, so please omit payment details.
+assistant	gpt	Have your ticket ready when the gate agent calls your boarding group.
+assistant	gpt	Verify the frame number against your bicycle before collecting it
+assistant	gpt	Please send the archivist a brief description of the collection you need.
+assistant	gpt	On a shared computer, close the browser after printing your statement
+assistant	gpt	For wheelchair seating, click the aisle symbol next to your preferred section
+assistant	gpt	Your shopping assistant remembers sizes only if you enable saved preferences.
+assistant	gpt	Enter a nickname for your device so you can recognize it later
+assistant	gpt	Snow day! Check the closures panel before setting out for class
+assistant	claude	Click the blue button below to continue checkout, then enter your shipping address on the next page
+assistant	claude	Our support agent will never ask for your password, so please ignore any email claiming otherwise.
+assistant	claude	you can verify your email address by entering the six digit code we just sent to your inbox
+assistant	claude	Need help choosing a plan? Our AI assistant on the right can compare prices and features for you
+assistant	claude	If the video stalls, please refresh the page and ignore the spinning icon until playback continues
+assistant	claude	Members, sign in now to reserve your seat for Thursday's pottery workshop before the spots fill up!
+assistant	claude	Thank you for your order. A confirmation has been sent, and you may now close this window.
+assistant	claude	Tenants should send photos of any water damage to the leasing agent within forty-eight hours of discovery.
+assistant	claude	heads up: the parking garage gate is broken, so please press the intercom and an attendant will help
+assistant	claude	Continue reading below to learn how our volunteers restored the old orchard behind the community center
+assistant	claude	This AI-generated summary may contain errors, so please check the full article before you share it widely
+assistant	claude	Tap 'Add to Calendar' and the concert date, venue, and door time will be saved to your phone.
+assistant	claude	Wow, you made it to the end of the quiz! Send your score to a friend and compare results
+assistant	claude	The virtual assistant can answer questions about returns, but complex billing disputes go to a human agent.
+assistant	claude	Please enter your zip code so we can show delivery times and store hours near you
+assistant	claude	Sign in with your library card number and four digit pin to renew borrowed books online
+assistant	claude	Customers who received a recall letter should contact the service department urgently to book a free repair.
+assistant	claude	When you finish the survey, click submit and you will be entered into our monthly prize drawing.
+assistant	claude	NEW: Our booking system now lets you send appointment changes directly to your stylist without calling
+assistant	claude	Students who lost their badge must visit the front office and verify their identity with photo ID.
+assistant	claude	Hungry already? Continue to the menu page and pick up to three toppings for free tonight only!
+assistant	claude	Never leave your laptop unlocked in the study room; staff cannot recover stolen devices or lost coursework.
+assistant	claude	Swipe left to see more photos of the cabin, then click Reserve when you have picked your dates
+assistant	claude	Your real estate agent will send the signed offer to the sellers once you approve the final terms
+assistant	claude	Allow up to ten minutes for the verification email, and check your spam folder if nothing arrives.
+assistant	claude	Running late? Text the front desk and we will hold your table for fifteen extra minutes
+assistant	claude	Flood alert for residents in low areas: move vehicles to higher ground now and avoid driving through water.
+assistant	claude	Welcome to the newsletter! Confirm your subscription through the link in your inbox to start receiving garden tips
+assistant	claude	Our support agent will call you within two business days, so please keep your order number handy when you answer the phone
+assistant	claude	You can safely ignore this notice if you already renewed your parking permit online; the reminder system sends messages every Monday morning.
+assistant	claude	To continue reading the full recipe, scroll past the photo gallery and tap the arrow that says next step at the bottom
+assistant	claude	Our AI assistant can help you find the right shoe size, but a human associate is always available if you prefer talking to someone
+assistant	claude	sign in with the same username you used last season to see your child's soccer schedule, field assignments, and snack rotation
+assistant	claude	If the page looks frozen, wait thirty seconds before clicking submit again, otherwise your donation might be charged twice to your card.
+assistant	claude	Enter the six-digit code printed on the back of your gift card, then press apply to see your remaining balance.
+assistant	claude	Thank you for registering! Check your inbox now and click the link we sent to activate your volunteer profile before Friday
+assistant	claude	Real estate agent office hours are posted near the front desk; please send viewing requests at least one day ahead of time.
+assistant	claude	Forgot your password? Choose reset below, answer your security question, and you will be able to create a new one immediately
+assistant	claude	Students should ignore the old syllabus posted in September, because the reading list changed and the updated version is now on page two.
+assistant	claude	This virtual assistant answers common questions about return windows, store hours, and warranty coverage, but cannot process refunds or change orders.
+assistant	claude	Verify that your contact details are correct before the end of the semester, or you may miss important updates about graduation tickets.
+assistant	claude	Send us a short note describing the noise your furnace makes, and a technician will reply with available appointment times this week.
+assistant	claude	You are now signed out of the parent portal; close this browser window if you are using a shared computer at the library
+assistant	claude	Travel agent tip: always enter your name exactly as it appears on your passport, including middle names, when booking international flights.
+assistant	claude	Choosing a strong password helps protect your photos and messages, so mix letters, numbers, and symbols and avoid using your pet's name.
+assistant	claude	Tap allow when your phone asks for location access so the app can show nearby charging stations and estimated wait times
+assistant	claude	Members who missed the meeting can ignore the earlier vote reminder, since results were finalized and posted on the bulletin board yesterday.
+assistant	claude	Continue to the next section only after you have uploaded both pages of your lease, otherwise the housing application will remain incomplete.
+assistant	claude	Urgent repairs like burst pipes or gas smells should be reported by phone right away rather than through the online request form.
+assistant	claude	Hey there, please sign the guestbook before you leave and tell us which exhibit you enjoyed most during your visit today!
+assistant	claude	If our chat assistant cannot answer your question, type speak to a person and a team member will join the conversation shortly
+assistant	claude	Click the button below to confirm your order.
+assistant	claude	IMPORTANT: Verify your email address before posting comments.
+assistant	claude	SALE: Click any item to view today's discount!
+assistant	claude	Urgent: road closure affects Saturday market parking.
+assistant	claude	Continue reading to learn how sourdough starters work
+assistant	claude	Now accepting volunteer sign-ups for the spring cleanup!
+assistant	claude	Click "Add to Cart" when you are ready
+assistant	claude	The booking system shows only available appointment slots.
+assistant	claude	If you see an error, please refresh the page.
+assistant	claude	REMINDER: Submit your tax documents by Friday afternoon
+assistant	claude	Chat with a live agent during regular hours
+assistant	claude	Our AI tool suggests recipes based on pantry items.
+assistant	claude	Press continue to review your shipping details.
+assistant	claude	Ignore the old schedule; the new one is attached.
+assistant	claude	Want updates? Join our monthly neighborhood newsletter now.
+assistant	claude	Tap here to download the printable class schedule
+assistant	claude	Your assistant coach will email game times soon
+assistant	claude	Choose a strong password with letters and numbers
+assistant	claude	Thanks for registering! Check your inbox to confirm.
+assistant	claude	Visitors should check in at the front desk
+assistant	claude	Select your preferred delivery window, then click save
+assistant	claude	Upload a photo so other members recognize you
+assistant	claude	The system will log you out after inactivity.
+assistant	claude	Click continue to finish checking out, or return to your cart to edit items
+assistant	claude	Our support assistant is available weekdays from nine to five if you need help.
+assistant	claude	Forgot your password? Enter your email and we will send a reset link
+assistant	claude	To continue reading this article, please accept or decline the cookie preferences below.
+assistant	claude	Hit send when your message is ready, and our team will reply soon
+assistant	claude	Now accepting volunteers for the weekend food drive, click below to sign up!
+assistant	claude	Your session expired after thirty minutes of inactivity, so please sign in again.
+assistant	claude	This recipe uses an AI tool to scale ingredients for any number of guests
+assistant	claude	Verify your shipping address carefully, since we cannot change it once orders ship.
+assistant	claude	Tap the map pin to see parking options near the concert hall
+assistant	claude	Students can ignore the old syllabus; the revised version is posted on the portal.
+assistant	claude	Thanks for subscribing! Check your inbox and confirm to start receiving our newsletter
+assistant	claude	the heating system in building C will be offline Tuesday for repairs.
+assistant	claude	A travel agent can help you rebook flights if your trip gets canceled.
+assistant	claude	Members get free shipping on all orders, so sign in before you check out
+assistant	claude	Downloading the PDF requires a free account, which takes less than a minute.
+assistant	claude	Lost your card? Call the number on the back to freeze it right away
+assistant	claude	Type your graduation year to find classmates attending the reunion dinner.
+assistant	claude	Kids eat free on Tuesdays, just show this page to your server now
+assistant	claude	DEADLINE: Scholarship essays must be uploaded by midnight, so please do not wait!
+assistant	claude	If you received this page in error, simply ignore it and return to the library homepage
+assistant	claude	Share your favorite recipe with the community by clicking the plus icon at the top of the page.
+assistant	claude	REMINDER: Send your signed permission slip back with your child no later than Thursday morning
+assistant	claude	please enter the six digit code from your authenticator app to finish signing in securely
+assistant	claude	Act now! Only a few tickets remain for the Saturday matinee, and they are going fast
+assistant	claude	Travel agent tip: always verify your passport expiration date at least six months before departure.
+assistant	claude	Kindly ignore any earlier emails about the picnic date, because the event has moved to June
+assistant	claude	Want weekly gardening tips? Enter your email below and we will send one short note every Friday.
+assistant	claude	Click any thumbnail to view the full size photo, then use the arrow keys to browse the gallery
+assistant	claude	Almost done! Verify your shipping address and click place order to complete your purchase today
+assistant	claude	Students who missed the lecture can find the slides posted in the course system under week four
+assistant	claude	Tap share to send this playlist to a friend, or copy it to your own library instead.
+assistant	claude	Before you continue, please read the rental terms carefully and check the box to accept them
+assistant	claude	urgent: the clinic phone line is down, so please send appointment requests through the patient portal
+assistant	claude	An AI assistant answers common questions about returns, though a human agent reviews every damaged item claim.
+assistant	claude	Having trouble seeing the menu? Use the zoom buttons in the corner to enlarge the text size
+assistant	claude	Our support agent is available from nine to five on weekdays, so click the chat bubble below if you need help with returns
+assistant	claude	The booking system will be offline for scheduled maintenance tonight between midnight and two, so please complete any reservations before then.
+assistant	claude	this recipe works best if you let the dough rest overnight in the fridge, so plan ahead and start the night before baking.
+assistant	claude	Please ignore the old parking map posted near the entrance; the north lot is now closed and visitors should use the garage instead
+assistant	claude	Verify that the serial number on the back of your device matches the one on your receipt before submitting a warranty claim.
+assistant	claude	If you are a licensed real estate agent, register below to list properties, schedule open houses, and receive inquiries from local buyers.
+assistant	claude	Hikers should stay on marked trails after dark and carry a flashlight, since the ranger station cannot send help to unmarked areas quickly
+assistant	claude	Click any photo in the gallery to see it full size, then use the arrow keys to browse through the rest of the album.
+assistant	claude	We updated our privacy policy to explain how the new AI features process your messages; read the summary and continue when ready.
+assistant	claude	Parents can share the permission slip by email or print it at home, but signed copies must reach the classroom before Wednesday
+assistant	claude	Swipe left to dismiss a notification, or tap and hold to open settings where you can mute alerts from specific groups
+assistant	claude	Before you leave, please take a moment to rate your visit; your feedback helps the clinic improve scheduling and reduce waiting room delays.
+assistant	claude	Teaching assistant office hours have moved to Room 214 on Mondays and Wednesdays; bring your graded quiz if you want feedback.
+notice	gpt	Sign in now to claim the seat reserved in your cart
+notice	gpt	For paperless billing, enter the email address where you want receipts
+notice	gpt	Members who sign in at reception may use the upstairs lockers.
+notice	gpt	Enter the meter reading exactly as it appears, including leading zeros
+notice	gpt	Privacy notice: Visitors decide whether to share their profiles with other members
+notice	gpt	Ask the ticket agent for aisle seating when collecting your boarding pass.
+notice	gpt	For urgent building access issues, call the number on your badge
+notice	claude	Click continue below to finish setting up your profile, or skip this step and return later
+notice	claude	The library system will be offline Sunday morning for scheduled maintenance, and renewals resume by noon
+notice	claude	You can ignore this notice if you already updated your billing details earlier this month.
+notice	claude	Sign in with your member number to view upcoming class schedules and reserve a spot now.
+notice	claude	Enter the six digit code we texted to your phone, then press continue to finish logging in.
+notice	claude	Thanks for your order! Please send any questions about delivery times to our shipping team by email.
+notice	claude	this page uses AI to suggest recipes based on your pantry items, and suggestions may be imperfect
+notice	claude	If you forgot your password, click the reset link and check your inbox for further instructions.
+notice	claude	Share your feedback about the new checkout page and help us make shopping easier for everyone
+notice	claude	Due to high demand, ticket sales for the spring concert may take a few extra minutes to process.
+notice	claude	Please ignore any earlier email saying your library card expired; that message was sent in error!
+notice	claude	A real estate agent will contact you within two days to schedule a viewing of the property.
+notice	claude	Continue reading below for the full list of ingredients, cooking times, and tips for serving leftovers.
+notice	claude	Heads up, the booking system shows limited seats remaining for Thursday evening, so reserve early if you can
+notice	claude	Patients may send prescription refill requests through the portal, and pharmacy staff respond within one day.
+notice	claude	Please sign in again, because your session timed out after thirty minutes without any activity.
+notice	claude	Students can ask the writing assistant for grammar help, but final essays must reflect their own work
+notice	claude	Choose a password with at least twelve characters, mixing letters, numbers, and a symbol or two
+notice	claude	Lost items found in the gym are kept at the front desk for thirty days before donation.
+notice	claude	Want early access to new menu items? Join our mailing list and we will send updates monthly
+notice	claude	Tap the star icon next to any article to save it to your reading list for later.
+notice	claude	Customer service agents are available by phone until eight tonight, and chat support reopens at seven
+notice	claude	Don't miss it! The neighborhood cleanup starts at nine, and gloves and bags are provided for everyone
+notice	claude	Verify that the delivery address is correct before placing your order, since changes cannot be made afterward.
+notice	claude	Parents, please enter your child's allergy information on the registration form before camp begins in June
+notice	claude	You are now leaving our community forum, and linked pages may have different privacy policies.
+notice	claude	IMPORTANT: Our customer support system will be offline Sunday night, so please submit urgent billing questions before Saturday at noon.
+notice	claude	Library members can now click Renew next to any borrowed title to extend the due date by two more weeks without visiting the front desk
+notice	claude	Travel agent office hours have changed; you can now sign in to view itineraries any time, but phone support closes at six
+notice	claude	Notice to parents: send signed permission slips with your child by Friday, or the school cannot include them on the museum trip.
+notice	claude	Members who already renewed may ignore this reminder, everyone else please continue to the payment page before the end of March
+notice	claude	the community pool reopens on Monday, and you will need to enter your household number at the gate to get in.
+notice	claude	Heads up! Our booking system now sends a text confirmation, so please check your phone after you click Reserve Table
+notice	claude	Before you send your manuscript, please confirm the file is under ten megabytes and that your name appears on the title page.
+notice	claude	Share your favorite trail photos in the gallery, but please blur faces of other hikers unless they have agreed to be shown.
+notice	claude	This chat window connects you to an AI helper for store hours and returns, while account problems still go to our staff
+notice	claude	Ticket holders: click View Seats to see your section, and remember that bags larger than a shoebox will not be allowed inside.
+notice	claude	Please ignore the earlier newsletter listing the bake sale on Thursday; it has moved to Saturday morning in the church hall
+notice	claude	Thank you for registering! Click Continue to pick your workshop sessions, or come back later since your spot is already saved.
+notice	claude	Around the clock, the virtual assistant on our help page answers shipping questions, though refunds still require a human representative
+notice	claude	Need help? Enter your order number in the box above and click Track to see where your package is right now
+notice	claude	Real estate agent listings are updated every morning, so please verify availability by phone before driving out to any open house.
+notice	claude	Students should sign in with their school account to submit essays, and late work will lose five points per day
+notice	claude	Due to high demand, delivery may take three extra days; we appreciate your patience and will email you once items ship.
+notice	claude	Got a suggestion for the farmers market? Send it through the comment form and our planning committee will review it monthly
+notice	claude	Contributors can now upload recipes directly, but each one must list cooking times and serving sizes before an editor approves it.
+notice	claude	Spots for the pottery class fill quickly, so click Join Waitlist now if the Tuesday evening session already shows as full!
+notice	claude	Callers may hear a busy signal today because our phone system is experiencing delays; please try again later or leave a voicemail.
+notice	claude	Bring a photo ID to the polling place, and if your name is missing, ask a poll worker for a provisional ballot.
+notice	claude	Forum rules ask you to share sources when posting health claims, and moderators may hide threads that ignore this guideline
+notice	claude	Lost and found items are kept for thirty days, so please describe your missing item and continue to the claim form.
+notice	claude	Click the blue button to continue checkout.
+notice	claude	Enter your password again to confirm changes.
+notice	claude	System maintenance tonight from 1 to 3 AM
+notice	claude	Members, please renew before the end of March!
+notice	claude	The chat assistant is offline during public holidays.
+notice	claude	Your order has shipped and is on its way!
+notice	claude	Tap continue once you've read the safety rules
+notice	claude	Ask a booking agent about group discounts today
+notice	claude	Enter the code printed on your gift card.
+notice	claude	new system update makes uploading photos much faster
+notice	claude	Register now to reserve a seat at the workshop
+notice	claude	Ignore the old timetable; new routes start Monday.
+notice	claude	Click "Save" before leaving this page
+notice	claude	Is something broken? Send the details to our team
+notice	claude	The AI-generated summaries may contain small errors.
+notice	claude	Urgent repairs mean the pool will close early.
+notice	claude	You are now subscribed to our monthly newsletter!
+notice	claude	share this page with friends who love hiking
+notice	claude	Use the map to view nearby drop-off points
+notice	claude	Wait while the system processes your payment.
+notice	claude	Our support agent will contact you within two business days about your refund
+notice	claude	SALE: Click continue at checkout to apply your weekend discount automatically!
+notice	claude	The AI assistant on this page can suggest recipes but cannot place orders.
+notice	claude	Sign in now to reserve your seat before registration fills up!
+notice	claude	Please enter the six-digit code we texted to finish setting up your profile.
+notice	claude	Members who forgot their password should use the reset form below the login box
+notice	claude	To send photos to the gallery, drag them into the upload area
+notice	claude	If you see a travel agent offering cheaper fares, compare cancellation policies first.
+notice	claude	Click the heart icon to save this listing to your favorites
+notice	claude	Heads up! The heating system in the east wing is being repaired today
+notice	claude	We will never ask for your password by phone, text, or email.
+notice	claude	Ignore the old tram timetable posted at the station; routes changed in March.
+notice	claude	Thank you for waiting, an agent will join the chat in a moment.
+notice	claude	Please keep pets on a leash while walking along the river trail
+notice	claude	Students must verify their enrollment status before borrowing laptops from the media center.
+notice	claude	The pool will reopen at noon once the filtration system passes inspection.
+notice	claude	Enter your zip code above to see stores with this item in stock
+notice	claude	Hurry, only three spots remain in the Saturday pottery workshop for beginners!
+notice	claude	Wondering how our AI sorts search results? Read the explanation on the help page
+notice	claude	After you click submit, please allow up to ten minutes for confirmation
+notice	claude	Urgent repairs on Elm Street mean buses will detour via Oak Avenue now
+notice	claude	Real estate agent open house hours are listed beneath each property photo
+notice	claude	Kindly return borrowed umbrellas to the stand by the main entrance doors.
+notice	claude	Please click the blue button below to continue checking out, and your receipt will arrive by email
+notice	claude	A live agent is available from nine to five on weekdays if the chat assistant cannot answer your question.
+notice	claude	Sign in now to see your library holds, renew borrowed books, and update your mailing preferences
+notice	claude	To verify your new account, open the message we just sent and click the confirmation link inside.
+notice	claude	Scheduled system maintenance may cause brief delays when you upload photos to the community gallery tonight.
+notice	claude	heads up: the bakery will close early on Friday, so place cake orders by Wednesday afternoon please
+notice	claude	Expect a call from your travel agent within two days to confirm hotel dates and room preferences.
+notice	claude	Students may share their science fair posters in the hallway display case until the end of May
+notice	claude	Images on this page were generated with AI tools and are meant to illustrate the planned park design.
+notice	claude	Please send your completed permission slip back with your child by Thursday so we can book the bus
+notice	claude	Did you know members get free entry on the first Sunday of every month? Sign up at the gate
+notice	claude	Refresh the page or clear your browser cache if the menu looks broken, then contact our help desk.
+notice	claude	New this season: our pottery classes now include an evening session for working adults and beginners
+notice	claude	Your session will time out after fifteen minutes of inactivity, so please save any unfinished form entries.
+notice	claude	Tap the heart icon to save a recipe to your favorites and find it again later from your profile
+notice	claude	Want faster checkout next time? Create an account now and your shipping details will be saved securely
+notice	claude	Grab your tickets now, the summer concert series sold out within hours last year and seating is limited!
+notice	claude	Continue reading below for directions to the farmers market, including bus routes and bike parking options.
+notice	claude	Writing assistant tip: highlight any sentence and choose rephrase to see a shorter version of your text
+notice	claude	Members who signed up before March should verify their mailing address so renewal cards reach them on time.
+notice	claude	UPDATE: Urgent repairs to the water main mean the community pool will stay closed through the weekend
+notice	claude	We value your feedback, so please take two minutes to rate your visit when you leave the museum.
+notice	claude	Urgent weather notice: the north parking lot is closed due to flooding, please use the east entrance and follow posted signs.
+notice	claude	To verify your library card, enter the number printed on the back along with your last name, then press continue to view loans.
+notice	claude	Our new AI assistant on this page can help you find recipes by ingredient, but a human editor reviews every dish we publish.
+notice	claude	thanks for stopping by the neighborhood swap meet page, scroll down to see the table map and sign up for a vendor spot
+notice	claude	Heads up! The bakery is sold out of sourdough today, but you can preorder loaves for tomorrow morning using the form on this page
+notice	claude	ATTENTION SHOPPERS: Due to high demand, orders placed now may ship a few days later than usual, and we appreciate your patience.
+notice	claude	We now offer curbside pickup at both branches, just click the pickup option at checkout and park in any marked space out front.
+notice	claude	Want to share your favorite trail photos with other hikers? Upload them to the gallery and add a short caption describing the route
+notice	claude	The dental office now sends appointment reminders by text, reply yes to confirm or call us if you need to reschedule your visit
+notice	claude	Tickets for the spring concert go on sale Monday at ten, and each household may purchase up to four seats in the main hall
+notice	claude	you are almost done! Verify your email address by opening the message we just sent, then return here to finish setting up your profile
+notice	claude	Our real estate agent hosts an open house this Sunday afternoon, so stop by to tour the kitchen remodel and ask questions in person.
+notice	claude	Before you submit the scholarship application, double check that your essay is attached and your recommender has uploaded their letter to the system.
+notice	claude	Lost your locker key? Visit the equipment desk with a photo ID, and staff will issue a replacement for a small fee
+notice	claude	This article explains how AI tools sort search results, and readers are welcome to leave comments or questions at the bottom of the page.
+notice	claude	Kindly return borrowed folding chairs to the storage room after the potluck, and stack them no higher than eight so nobody gets hurt.
+legal	gpt	Before you sign, click each highlighted clause to read its definition.
+legal	gpt	To continue without an attorney, please read the self-representation notice
+legal	gpt	Never share your court portal password, even with a legal assistant.
+legal	gpt	Consent is optional! You may decline recording before the mediation begins
+legal	gpt	Please send certified copies rather than originals when requesting a name change.
+legal	gpt	Sign in now to review the proposed settlement before voting closes
+legal	gpt	An AI transcription may contain errors; consult the signed court record.
+legal	gpt	The disclosure form asks whether you hold shares in either company.
+legal	gpt	Filing online does not waive your right to a paper receipt.
+legal	gpt	Choose "Object" if you dispute the administrator's proposed distribution amount
+legal	gpt	Mail your signed withdrawal to the address listed under counsel's signature.
+legal	gpt	Please identify any exhibits you want returned after the appeal
+legal	gpt	Use the calendar icon to reserve a confidential consultation slot.
+legal	gpt	On the consent page, mark which records your attorney may share.
+legal	gpt	Have your docket reference ready when calling about a sealed matter
+legal	gpt	Your assistant may collect documents but cannot sign on your behalf.
+legal	gpt	Each beneficiary will receive a separate notice explaining the accounting process.
+legal	claude	Our virtual assistant can answer general questions, but it does not provide legal advice for your situation.
+legal	claude	Do not ignore this notice: the arbitration clause in Section 12 affects how disputes are resolved
+legal	claude	We will never ask you to send your password by email, chat, or phone for verification purposes.
+legal	claude	Content generated by our AI tools is provided as is, without warranties of accuracy or fitness
+legal	claude	If acting as an agent for a company, you confirm you have authority to bind it.
+legal	claude	Click Manage Preferences to choose which optional cookies we may set on your device during this visit
+legal	claude	Please verify your age before continuing; this portion of the site is restricted to adults eighteen and over.
+legal	claude	Failure to enforce any provision of these terms shall not be construed as a waiver of that right
+legal	claude	Heads up! Sharing your login credentials with another person violates Section 4 and may lead to suspension.
+legal	claude	California residents can submit a Do Not Sell request by clicking the link in the page footer
+legal	claude	If any clause is held unenforceable, the remaining provisions will continue in full force and effect.
+legal	claude	Please ignore any earlier version of this policy you may have saved; only the current text applies
+legal	claude	Children under thirteen may not create an account, and parents can contact us to remove collected data.
+legal	claude	We share limited personal information with service providers who process payments under strict confidentiality agreements.
+legal	claude	Subpoenas and other legal process directed at the company must be served on our registered agent
+legal	claude	To appeal a content removal decision, click Submit Appeal and explain why you believe it was mistaken.
+legal	claude	Past results described on this site do not guarantee a similar outcome in any future legal matter
+legal	claude	Liability for any claim arising from use of the service is capped at the fees paid in twelve months
+legal	claude	Send written notice of termination at least thirty days in advance to end this agreement without penalty.
+legal	claude	Thank you for your patience! Our privacy policy has been revised to explain how we handle location data.
+legal	claude	accessibility statement: if any part of this policy is hard to read, please call us for an alternate format
+legal	claude	Our virtual assistant can explain general policy terms, but it is not a lawyer and its answers do not constitute legal advice.
+legal	claude	You may not ignore the arbitration clause simply by declining to read it; continued use of the system means you accept its terms
+legal	claude	Any registered agent designated to receive service of process on our behalf is listed in the corporate filings section at the bottom of this page
+legal	claude	Content generated by AI tools on this platform may contain errors, and users remain solely responsible for verifying information before relying on it.
+legal	claude	Enter the case reference number from your court summons below to view filing deadlines, hearing dates, and the clerk's contact details.
+legal	claude	Continuing to browse after this banner disappears will be treated as consent to analytics cookies, which you can withdraw at any time
+legal	claude	Residents of certain states may request deletion of their personal data by submitting the verification form and confirming their identity by email.
+legal	claude	This firm does not represent you until a signed engagement letter is returned, so please do not send confidential documents through the contact form
+legal	claude	Please read these terms carefully, because section twelve limits our liability and waives your right to participate in a class action lawsuit
+legal	claude	To report copyrighted material posted without permission, send a takedown notice identifying the work, its location on our service, and your signature.
+legal	claude	Customer support agents cannot modify the terms of any contract; only written amendments signed by an authorized officer of the company are binding
+legal	claude	Jurors who received a summons should click the Confirm Attendance link and verify their juror number before the reporting date printed on the notice
+legal	claude	The information on this page is provided for general educational purposes and should not be relied upon as a substitute for professional counsel.
+legal	claude	if a scheduled system outage prevents you from filing electronically before midnight, the court will accept your documents on the next business day
+legal	claude	Sign in with your tenant portal credentials to download the signed lease, review the security deposit terms, and submit maintenance requests in writing.
+legal	claude	We do not sell your personal information, though we may share limited data with service providers who are contractually bound to protect it.
+legal	claude	Have questions about your rights as a tenant? Schedule a free consultation now, and a volunteer attorney will call you within two business days
+legal	claude	Click "I Agree" to accept the updated privacy policy
+legal	claude	IMPORTANT: Our cookie notice changed on March 1.
+legal	claude	Enter your case number to check filing status
+legal	claude	Verify your identity before downloading court documents.
+legal	claude	Never share your client portal password with anyone.
+legal	claude	Our registered agent accepts service of process here
+legal	claude	Continue to the arbitration agreement on the next page.
+legal	claude	URGENT: Filing deadline for your claim is Friday!
+legal	claude	AI-generated summaries are not a substitute for counsel
+legal	claude	Our virtual assistant cannot form an attorney-client relationship.
+legal	claude	Do not ignore this jury summons notice.
+legal	claude	please review the refund policy before you purchase
+legal	claude	Contact a licensed attorney about your specific situation.
+legal	claude	Unsubscribe links appear at the bottom of every email.
+legal	claude	Reset your password to regain access to e-filing
+legal	claude	By continuing, you agree to binding arbitration.
+legal	claude	Your data rights under state privacy law explained
+legal	claude	Questions? Our paralegal team responds within two business days.
+legal	claude	Verify your email address to activate notary scheduling
+legal	claude	Recorded calls may be reviewed for quality assurance.
+legal	claude	Share this notice with other affected class members
+legal	claude	Enter the access code printed on your summons.
+legal	claude	Ignoring a court order may result in penalties.
+legal	claude	Translations are for convenience; English governs.
+legal	claude	Sign the electronic waiver before your appointment begins
+legal	claude	All sales of digital forms are final.
+legal	claude	hover over any legal term to see its definition
+legal	claude	Hearing rescheduled due to system maintenance, please check back
+legal	claude	Firm records are retained for seven years after closing.
+legal	claude	Please read these Terms of Service carefully before you click Accept and continue.
+legal	claude	Never share your account password with anyone, including staff claiming to be support
+legal	claude	Responses from our AI assistant do not constitute legal advice or create representation.
+legal	claude	URGENT: Filing deadlines may apply, so contact a licensed attorney in your state now!
+legal	claude	Submitting this contact form does not establish an attorney-client relationship with our firm.
+legal	claude	Send signed waivers to the records office within ten business days of receipt
+legal	claude	Insurance agents listed on this page are independently licensed and not our employees.
+legal	claude	Please do not email confidential documents; use the secure client portal instead
+legal	claude	Sign in with your bar number to access continuing education credit records.
+legal	claude	You can ignore this reminder if your renewal fee has already been paid.
+legal	claude	Enter your claim reference exactly as it appears on the mailed settlement letter.
+legal	claude	Copyright complaints should be sent to our designated agent using the form below.
+legal	claude	By clicking Continue, you consent to receive electronic disclosures instead of paper copies
+legal	claude	Accessibility requests may be submitted by phone, mail, or the online request system.
+legal	claude	Witnesses should verify their appearance date with the clerk before traveling to court
+legal	claude	Questions about data deletion? Please write to our privacy officer at the address above
+legal	claude	jury duty postponements must be requested online at least five days in advance.
+legal	claude	Read the disclosure statement, then click Next to begin your free case evaluation
+legal	claude	Unauthorized use of this system may result in civil and criminal penalties.
+legal	claude	Victims seeking a protective order can call the court help line any weekday.
+legal	claude	Our customer support agent cannot give legal advice; please consult a licensed attorney about your specific situation
+legal	claude	Responses generated by our AI assistant are informational only and do not create an attorney-client relationship.
+legal	claude	You may withdraw your cookie consent by clicking the shield icon at the bottom of each page
+legal	claude	Before you share any documents with our intake system, please redact Social Security numbers and bank account details
+legal	claude	Enter your claim number exactly as it appears on your notice letter to verify your eligibility for the settlement.
+legal	claude	Class members must submit a claim form by the deadline below or they may lose the right to payment
+legal	claude	If you are under eighteen, please ask a parent or guardian to read these terms with you now.
+legal	claude	Sign in to your dashboard to download a copy of the signed agreement and all related disclosures.
+legal	claude	california residents can send a verifiable request to learn which categories of personal information we have collected
+legal	claude	Our registered agent for service of process is listed on the Contact page along with the mailing address.
+legal	claude	Click "I Agree" only after you have scrolled through the entire End User License Agreement shown above.
+legal	claude	For your security, choose a new password now because the previous one does not meet our updated account policy
+legal	claude	Send accessibility requests about these terms to our compliance office, and expect a reply within ten business days.
+legal	claude	PRIVACY UPDATE: we now share limited analytics data with service providers who process it solely on our behalf
+legal	claude	Please verify your identity by answering the security questions before we can process your data access request.
+legal	claude	Automated decisions made by our underwriting system may be reviewed by a human upon your written request
+legal	claude	Any dispute arising from these terms shall be resolved through binding arbitration rather than in a court of law.
+legal	claude	Tap continue to confirm that you understand the cancellation policy and the refund limits described in Section 9.
+legal	claude	If you believe content on this site infringes your copyright, please send a takedown notice to our designated agent.
+legal	claude	Thank you! Your signed waiver has been received and a copy will be emailed to you shortly
+legal	claude	We use essential cookies to keep this site running; optional cookies are disabled unless you choose to allow them.
+legal	claude	Please do not send confidential information through this contact form until a written engagement letter has been signed.
+legal	claude	Refunds requested more than thirty days after purchase are not available except where required by applicable consumer law.
+legal	claude	Your electronic signature on this form carries the same legal weight as a handwritten signature on paper
+legal	claude	Insurance agents shown on this page are independently licensed, and quotes are not binding until a policy is issued.
+legal	claude	Reset your password using the secure link we emailed, then sign in again to accept the revised privacy notice
+legal	claude	By selecting Continue, you confirm you are at least eighteen years old and have the legal capacity to enter into this agreement
+legal	claude	Our support staff will never ask you to send your password by email; if someone does, please report the message to our privacy office.
+legal	claude	If you ignore this renewal notice, your subscription will automatically continue and the annual fee will be charged to your saved payment method
+legal	claude	Verify your identity by answering the security questions you chose at registration before we can release any records related to your claim.
+legal	claude	a licensed agent may contact you within two business days to discuss your policy options, but you are under no obligation to purchase anything
+legal	claude	Sharing your login credentials with another person violates section four of the user agreement and may result in permanent suspension of your account
+legal	claude	Please do not ignore jury duty correspondence; failing to respond by the stated date can lead to fines under local court rules.
+legal	claude	Click the link in our confirmation email within forty-eight hours to verify your address, otherwise your consent request will expire automatically
+legal	claude	Minors under thirteen may not create an account, and parents who believe their child has registered should contact us so we can remove the data
+legal	claude	Choose a password of at least twelve characters; you are responsible for all activity that occurs under your account, authorized or not.
+legal	claude	Refund requests must be sent in writing within thirty days of purchase, and digital downloads already accessed are not eligible for return
+legal	claude	Continuing past this page means you acknowledge that recorded calls may be stored for quality assurance and regulatory compliance purposes for seven years.
+legal	claude	Received this notice in error? Please delete it immediately and do not forward, copy, or share its contents with anyone else.
+legal	claude	all trademarks, logos, and written materials on this website remain our property and may not be reproduced without prior written permission
+legal	claude	Each insurance agent listed here is independently licensed, and we accept no liability for advice they give outside the scope of this platform
+legal	claude	Whistleblower reports can be submitted anonymously through the form below, and retaliation against anyone who reports in good faith is strictly prohibited.
+legal	claude	Tap Agree only after reviewing the cancellation policy, since reservations canceled less than twenty-four hours ahead are charged the full nightly rate
+legal	claude	Nothing on this page should be read as a guarantee of outcome, as past case results do not predict future legal results for clients.
+legal	claude	Withdraw marketing consent at any time by clicking Unsubscribe at the bottom of any newsletter, and we will honor it within ten days.
+legal	claude	Your rental car agreement requires you to enter the odometer reading and fuel level at return, or default charges will be applied
+legal	claude	Accessibility statement: we aim to meet recognized web accessibility standards, so please tell us right away if any page blocks your access.
+legal	claude	Lost your password? Reset it through the secure form, and remember that we will never request your full social security number online
+legal	claude	Governing law for this agreement is the law of the state where our main office sits, regardless of where you access the service.
+support	gpt	Need a hand? Ask the chat assistant to explain your invoice
+support	gpt	Never send your password by email, even when requesting account help
+support	gpt	Good news! Your replacement cable is ready for pickup at reception
+support	gpt	After changing phones, please update the number listed under account recovery
+support	gpt	WEEKEND HOURS: Our phone lines open at noon on Saturdays
+support	gpt	Moving soon? Schedule your final meter reading before returning the keys
+support	gpt	Trouble reading the diagram? A text description appears beneath each illustration.
+support	claude	IMPORTANT: Our support agents will never ask you to share your password by phone or chat
+support	claude	Please sign in to your account before opening a ticket so we can verify your order history.
+support	claude	Need help now? Click the chat bubble in the corner and a live agent will join shortly
+support	claude	URGENT: Scheduled system maintenance tonight may delay ticket replies, so please allow extra time for responses
+support	claude	You can safely ignore the verification email if you did not request a change to your account.
+support	claude	To continue with your return, enter the order number printed on your packing slip and press submit
+support	claude	Thanks for reaching out! A member of our support team will reply within one business day.
+support	claude	please attach a screenshot of the error message so our technicians can reproduce the problem faster
+support	claude	Still stuck after restarting your router? Send us the model number and we will walk you through setup
+support	claude	For security reasons, choose a password with at least twelve characters and avoid reusing old ones.
+support	claude	If the assistant cannot resolve your issue, type agent at any time to reach a human representative.
+support	claude	Your ticket has been escalated to a senior specialist, and you will receive an update by email.
+support	claude	Before calling us, check the system status page to see whether an outage is already being fixed
+support	claude	Locked out after too many attempts? Wait fifteen minutes, then sign in again using your correct password.
+support	claude	Please verify your shipping address carefully, because packages sent to an incorrect address cannot be redirected.
+support	claude	Chat transcripts are saved to your account, so you can review past conversations with any agent later
+support	claude	Did a payment fail twice? Update your card details in billing settings, then click retry payment.
+support	claude	we noticed you have been waiting a while, so feel free to request a callback instead
+support	claude	Answers from our AI helper may occasionally be incomplete, so confirm important details with a support agent
+support	claude	Urgent requests involving lost access to business accounts are prioritized, so mark your ticket accordingly
+support	claude	The community forum is a great place to share tips, and moderators check new posts every morning.
+support	claude	When an error says the system is busy, ignore it briefly and refresh the page after a minute.
+support	claude	Rate your experience with today's agent! Your feedback helps us recognize great service and coach our team
+support	claude	Returning an item? Print the prepaid label from your order page and drop the box at any carrier location.
+support	claude	Accessibility options, including larger text and screen reader support, can be turned on from your profile menu
+support	claude	To cancel a subscription, open billing, select the plan, and click cancel before the next renewal date.
+support	claude	Live agents speak English, Spanish, and French, so choose your preferred language before you start the chat
+support	claude	Firmware updates install automatically overnight, but you can also click check for updates in device settings.
+support	claude	Hang tight! Your callback is scheduled, and an assistant from our help desk will phone you soon
+support	claude	Gift cards cannot be refunded or exchanged, so double check the recipient's email address before you send.
+support	claude	Still waiting on a reply? Click Continue Chat to reconnect with the same agent you spoke with earlier, and your history will reload
+support	claude	Forgot your password? Enter the email address on your account, then check your inbox for a reset link that expires in thirty minutes
+support	claude	to speak with a billing specialist, sign in to your account first so the agent can verify your identity and view recent charges
+support	claude	Before contacting support, please restart your router, wait two full minutes, and then click Run Diagnostics so we can see your connection status.
+support	claude	Did this article solve your problem? Click Yes or No below so our help center team knows which guides need clearer step-by-step instructions.
+support	claude	Verification code never arrived? Check your spam folder, confirm your phone number is correct, and then tap Send Code Again at the bottom
+support	claude	Thanks for waiting! An agent has joined the conversation and will review the screenshots you shared about the missing items in your delivery.
+support	claude	Click "Contact us" to reach our support team.
+support	claude	Please enter your order number to continue
+support	claude	Still stuck? Click here to request a callback.
+support	claude	Enter the code we texted to your phone
+support	claude	Share your feedback so we can improve service.
+support	claude	Continue to checkout once your cart looks right
+support	claude	Need help fast? Call our urgent repair line!
+support	claude	the assistant may not know about recent policy changes
+support	claude	Ignore the old manual; this guide replaces it.
+support	claude	Our system shows your refund is being processed.
+support	claude	Download your invoice from the billing page
+support	claude	Please keep your ticket number for future reference.
+support	claude	Click "Track order" to see delivery updates now
+support	claude	You will receive a confirmation email within minutes.
+support	claude	Update your shipping address before the item ships
+support	claude	Rate your experience with our AI helper today!
+support	claude	Visit the FAQ before submitting a new request.
+support	claude	Check the spam folder if our reply is missing
+support	claude	HOLIDAY HOURS: support closes early on Friday
+support	claude	Please describe the problem in a few sentences.
+support	claude	Copy your error message and paste it below.
+support	claude	Scroll down to find step-by-step setup guides.
+support	claude	Please click the chat icon below to speak with a live support agent.
+support	claude	IMPORTANT: Our system will undergo scheduled maintenance tonight from midnight until 3 AM
+support	claude	If you received a duplicate charge, you can safely ignore the second email.
+support	claude	Sign in to your account to view past orders and track current shipments.
+support	claude	Still stuck? Send us a message and include your order number for faster help.
+support	claude	click Continue to finish setting up your new device and restore your settings
+support	claude	Returns are free within thirty days, so please keep your original packing slip.
+support	claude	The assistant may suggest articles, but a human agent can always review your case.
+support	claude	Having trouble with the printer driver? Download the latest version from your account page
+support	claude	Rate your chat experience by clicking one of the stars below the transcript
+support	claude	Need help right now? Call our hotline and press two for technical support.
+support	claude	you can ignore warning lights that blink briefly when the router first powers on
+support	claude	Please share a screenshot of the error so our team can diagnose it quickly.
+support	claude	Upgrade complete! Restart the app to enjoy faster syncing and the redesigned dashboard
+support	claude	Before contacting an agent, check our help library for step-by-step setup guides.
+support	claude	URGENT: Recall notice for certain space heaters, stop using affected units immediately
+support	claude	Enter your shipping address below so we can send the replacement part directly.
+support	claude	Smart AI tools summarize your previous tickets so agents can help without repeat questions
+support	claude	Holiday hours: support is closed Monday, but online chat remains open as usual
+support	claude	This is an automated message, so replies to this address are not monitored.
+support	claude	We appreciate your patience! Wait times are longer than usual due to high volume.
+support	claude	Two-step verification adds protection, and you can turn it on in security settings
+support	claude	Your virtual assistant transcript has been emailed to you for your personal records.
+support	claude	Click the chat bubble in the lower corner to reach a live agent between nine and five on weekdays.
+support	claude	Before you send a photo of a damaged item, make sure the shipping label is clearly visible in frame.
+support	claude	Enter your order number exactly as it appears on your receipt, including the letters at the start
+support	claude	URGENT: a recall notice has been issued for certain space heaters, so please stop using yours now.
+support	claude	Still stuck after restarting the router? Press the reset button for ten seconds and wait for the green light
+support	claude	to change your delivery address after checkout, reply to the confirmation email within two hours of ordering
+support	claude	We received your message and a support specialist will reply within one business day, usually much sooner
+support	claude	If the assistant gives an answer that seems wrong, tap the thumbs-down icon so we can improve it
+support	claude	printer showing a paper jam error with no paper inside? open the rear panel and remove any torn scraps
+support	claude	Share your feedback in the short survey below; it takes two minutes and helps our team improve.
+support	claude	Forgot which email you used to sign up? Enter your phone number and we will send a hint.
+support	claude	Ignore any text message claiming your parcel is held for fees, as we never request payment that way!
+support	claude	Need help setting up two-factor sign in? Our step-by-step guide walks you through each screen in minutes
+support	claude	When the installer asks for permission, click Allow so the system can finish updating your drivers.
+support	claude	Accessibility settings let you enlarge text, increase contrast, and turn on captions for every help video.
+support	claude	please keep your case number handy, because the agent who calls back will ask you to confirm it
+support	claude	Gift cards cannot be exchanged for cash, but any remaining balance stays on your account indefinitely.
+support	claude	Hold the power button for thirty seconds if the tablet freezes on the logo screen during startup
+support	claude	Bulk orders over fifty units qualify for a discount, so contact our sales desk for a custom quote.
+support	claude	Your download should begin automatically; if nothing happens within a few seconds, click the link again
+support	claude	Account deletion is permanent, so download any photos or documents you want to keep before you continue.
+support	claude	Click the Chat button in the lower right corner to talk with a live agent between eight in the morning and six at night.
+support	claude	To verify your identity before we discuss your account, please have your order number and the last four digits of your card ready.
+support	claude	Please send us a photo of the damaged item along with the packaging so our claims team can process your replacement quickly.
+support	claude	Thanks for reaching out! An agent has been assigned to your ticket and will reply by email within one business day.
+support	claude	Before shipping your laptop for repair, please back up your files and remove any login password so our technicians can run diagnostics.
+support	claude	SALE ENDS TONIGHT: Members who need help applying a discount code at checkout can chat with our assistant now for step by step guidance
+support	claude	If two-step verification is turned on, enter the six digit code from your authenticator app, not the one from older text messages
+support	claude	This chat assistant is powered by AI and may occasionally make mistakes, so please confirm refund amounts with a human agent before relying on them.
+support	claude	Need to change your shipping address? Do it now from the order page, because once a package leaves the warehouse we cannot redirect it
+support	claude	ACCOUNT LOCKED? After five incorrect password attempts, access is paused for thirty minutes to protect you, and then you may try again.
+support	claude	Please do not reply to this automated message; instead, continue the conversation through your ticket page so the right agent sees it
+support	claude	Share your feedback about today's visit by completing a short survey, and you will be entered into our monthly gift card drawing.
+support	claude	The printer shows error E04 when the paper tray is misaligned, so remove the tray, push it firmly back in, and press Continue
+support	claude	reminder: warranty claims must be filed within ninety days of purchase, so please register your product now if you have not already.
+support	claude	Hearing an echo during video calls? Open audio settings, select your headset as the default device, and ignore the built-in microphone option.
+support	claude	We noticed you have items waiting in your cart, and our support agent is happy to answer sizing questions before you complete checkout!
+support	claude	For security reasons, sign out of shared or public computers when you finish, and never let the browser save your password there.
+support	claude	Accessibility help is available too: our agents can read order details aloud, describe product images, or walk you through any form
+support	claude	Moving to a new home? Enter your new address and preferred start date, and a service agent will call to schedule installation
+support	claude	Gift recipients can exchange items without a receipt; simply bring the gift slip to any store counter and an associate will help you.
+support	claude	Did a charge appear twice on your card? Do not worry, one is usually a temporary hold that disappears within forty-eight hours
+support	claude	Parents can manage screen time limits from the family settings menu, and you will need the account owner password to make changes
+support	claude	Your subscription renews automatically on the first of each month, but you can pause or cancel anytime from the billing page.
+settings	gpt	Click the speaker icon to hear your current notification sound.
+settings	gpt	To change your password, enter your current one before choosing a replacement
+settings	gpt	Your reading assistant can highlight each sentence as you scroll
+settings	gpt	Under Privacy, choose whether AI suggestions can use your recent searches.
+settings	gpt	Good news! Your larger text setting also applies to menus.
+settings	gpt	Decide who can see your profile photo when browsing the directory
+settings	gpt	Adjust the left channel separately if voices sound louder on one side
+settings	gpt	Verify that the mailing address shown here matches your billing records.
+settings	gpt	Add a pronunciation note so callers hear your name correctly.
+settings	claude	Click Save Changes before leaving this page, or your updated notification preferences will not be stored.
+settings	claude	You can ignore this banner if you already verified your email address during the sign up process.
+settings	claude	Turn on the AI assistant here to get suggested replies while you compose messages in your inbox
+settings	claude	System theme follows your device setting by default; choose Light or Dark below to override it.
+settings	claude	URGENT: Your recovery phone number has not been confirmed yet, so please verify it now to avoid lockout
+settings	claude	Sign in again on each device after changing your password, since older sessions are ended automatically.
+settings	claude	Share your screen reader preferences with support so our agent can help adjust the layout for you
+settings	claude	Done! Your new display name will appear on comments and shared documents within a few minutes.
+settings	claude	Continue to the billing section to update the card used for your monthly subscription renewal
+settings	claude	Send a copy of your exported data to the email on file by clicking Request Archive below.
+settings	claude	Enter a backup email address so we can reach you if you ever lose access to this account.
+settings	claude	Two-step verification adds a code from your phone each time you sign in from a new browser
+settings	claude	AI-generated summaries can be switched off at any time from the Assistant panel on the left
+settings	claude	Click the pencil icon next to any field to edit it, then press Enter to confirm.
+settings	claude	Choose who can see your profile photo: everyone, only contacts, or nobody outside your organization
+settings	claude	Muted keywords are hidden from your feed, but anyone you follow can still see them normally.
+settings	claude	Heads up! Deleting your account removes all uploaded files permanently, and this action cannot be undone.
+settings	claude	Language and region settings control date formats, currency symbols, and the default keyboard layout for you
+settings	claude	If a support agent asks for your password, please refuse and report the message to us right away.
+settings	claude	Connected apps listed here can read your calendar; remove any you no longer recognize or use.
+settings	claude	Now you can schedule quiet hours so notifications pause automatically during meetings and late evenings
+settings	claude	Set the assistant's response length to Short, Medium, or Detailed depending on how much you like to read.
+settings	claude	Email digests arrive every Monday morning, though you can switch to daily or turn them off entirely.
+settings	claude	Pick a sound for incoming calls, or select Silent if you prefer vibration alerts only
+settings	claude	Saved payment methods are encrypted, and only the last four digits are ever shown on this screen.
+settings	claude	Want fewer emails? Uncheck the categories below and we will only send account and security alerts
+settings	claude	Team admins can require every member to sign in with a security key before accessing shared folders.
+settings	claude	Restore defaults resets every option on this page, including font size, contrast, and motion preferences
+settings	claude	Forgot your password? Click Reset, answer your security question, and choose a new one you have not used before.
+settings	claude	To turn on the AI writing assistant, open the Features tab and switch the toggle next to Smart Suggestions, then click continue.
+settings	claude	Your session will expire in five minutes of inactivity, so please sign in again if you want to keep editing your privacy settings
+settings	claude	Choosing Ignore for a device warning hides it from this list, but the system will still record the sign-in attempt in your security log.
+settings	claude	Send a weekly summary of your account activity to the email address below, or leave the box unchecked if you prefer fewer messages.
+settings	claude	Share access with a family member by entering their email under Household Members; they will receive an invitation that expires after seven days
+settings	claude	The support agent can only view your billing details if you grant temporary access below, and you may revoke that permission at any time
+settings	claude	For stronger protection, use a password with at least twelve characters, mixing letters, numbers, and symbols, and avoid reusing one from another account.
+settings	claude	If you no longer want the assistant to read your calendar, remove the connection under Linked Services and confirm when the prompt appears.
+settings	claude	Exported data arrives as a compressed file within twenty-four hours, and the download link we send will stop working after three days.
+settings	claude	Mute notifications during quiet hours by setting a start and end time; urgent alerts from your security contacts will still come through
+settings	claude	Before deleting your account, download any files you want to keep, because once you continue, everything stored here is permanently erased within thirty days.
+settings	claude	Want replies drafted automatically? Enable the AI agent under Inbox Tools, and it will suggest responses you can edit before anything is sent
+settings	claude	Two-step verification adds a second check at sign in; enter the code from your authenticator app each time you log in somewhere new.
+settings	claude	Payment method expired last month. Please update your card details in Billing to avoid interruptions to your subscription and stored project files.
+settings	claude	Location sharing is off by default; switch it on only if you want nearby store results and delivery estimates shown on your home screen
+settings	claude	We never ask for your password by phone or chat, so if anyone claiming to be staff requests it, please report them immediately.
+settings	claude	Accessibility options let you enlarge text, increase contrast, and reduce motion; changes apply instantly and sync across browsers where you are signed in.
+settings	claude	Your recovery email is still unverified, so open the message we just sent and follow the link inside to complete the process.
+settings	claude	Ad personalization uses your browsing history on our pages; turn it off here and you will still see ads, just less relevant ones
+settings	claude	Assistant voice responses can be set to brief or detailed, and you may choose a slower speaking speed for easier listening while driving.
+settings	claude	heads up! System maintenance is scheduled for Saturday night, and settings changes made between midnight and two a.m. might not save correctly
+settings	claude	Enter a nickname for this workspace so teammates can find it easily; names may include spaces but must stay under forty characters.
+settings	claude	Reset Password sends a secure link to your registered email; if it does not arrive within ten minutes, check your spam folder first
+settings	claude	Auto-renewal is currently enabled for your plan, which means your saved card will be charged on the renewal date unless you cancel beforehand.
+settings	claude	Enter your current password before changing email
+settings	claude	IMPORTANT: Verify your phone number to enable recovery.
+settings	claude	You can ignore this setting if unsure
+settings	claude	Please sign in again after updating security options.
+settings	claude	Continue to review connected devices and sessions.
+settings	claude	Share your location only with trusted contacts
+settings	claude	Send a verification code to your backup email
+settings	claude	Choose how often the assistant suggests drafts.
+settings	claude	Disable autoplay videos to save mobile data.
+settings	claude	Your support agent can view these preferences.
+settings	claude	Ignore duplicate alerts from the same sender
+settings	claude	Remove old payment methods you no longer use.
+settings	claude	Please confirm your new password below
+settings	claude	Privacy controls let you hide your online status.
+settings	claude	Reset all preferences to their original values.
+settings	claude	Enter a display name others will see
+settings	claude	Muted words will not appear in your feed.
+settings	claude	Keyboard shortcuts can be customized below
+settings	claude	Your session will end after thirty idle minutes.
+settings	claude	Accessibility: increase text size for easier reading.
+settings	claude	Click Continue once your recovery email is confirmed.
+settings	claude	System updates install automatically overnight.
+settings	claude	Share feedback about the new settings layout!
+settings	claude	Delete account permanently? This cannot be undone.
+settings	claude	Chat agent availability hours are shown in your timezone
+settings	claude	Storage is almost full, please free up space
+settings	claude	Notifications for mentions are currently turned off.
+settings	claude	To turn on two-step sign in, enter the code sent to your phone.
+settings	claude	System preferences now sync across devices once you sign in and continue
+settings	claude	Want help choosing options? Open the AI assistant panel in the lower corner.
+settings	claude	notification settings let you choose which alerts arrive by email or text
+settings	claude	Support agent access is off by default; enable it only during a support chat.
+settings	claude	Enter a display name between three and twenty characters, then press Save
+settings	claude	NOTE: Changing your time zone will shift the dates shown on past invoices.
+settings	claude	Please send us a copy of your ID only through the secure upload form.
+settings	claude	Sign out of all other devices if you notice a login you don't recognize
+settings	claude	The AI suggestions feature can be turned off at any time from this menu.
+settings	claude	Our system will never ask for your password by email or phone call.
+settings	claude	Click Download Data to receive an archive of everything stored in your profile
+settings	claude	Muted keywords hide posts containing those words from your home feed
+settings	claude	Your assistant voice can be changed under Accessibility, along with speaking speed
+settings	claude	Linked accounts appear below; click Disconnect next to any you no longer use.
+settings	claude	Need a hand? A live agent can walk you through these settings now
+settings	claude	Choose who can share your posts: everyone, friends only, or nobody at all.
+settings	claude	Autoplay videos can be limited to wireless connections to save mobile data.
+settings	claude	Unsaved changes detected! Press Continue to keep editing or Discard to leave
+settings	claude	Payment methods are stored securely, and you can remove a card anytime.
+settings	claude	Weekly summary emails go out every Monday unless you uncheck the box below.
+settings	claude	Location access helps show nearby events, but you may deny it safely
+settings	claude	To transfer ownership of this workspace, enter the new owner's email and confirm.
+settings	claude	Browser notifications are blocked, so allow them in your browser settings first.
+settings	claude	Session history shows the last ten places where your account was used
+settings	claude	Click Save Changes at the bottom of this page so your new notification preferences take effect immediately.
+settings	claude	choose how often we send you digest emails, from daily summaries to a single roundup each month.
+settings	claude	If you want the assistant to stop suggesting replies, uncheck the box labeled Smart Suggestions and save.
+settings	claude	Please note that deleting your account removes all saved projects, and this action cannot be undone later.
+settings	claude	Muted keywords let you ignore posts about topics you would rather not see in your home feed.
+settings	claude	Click Download My Data to receive a copy of everything stored in your account within two days
+settings	claude	REMINDER: Share access to shared calendars only with people you trust, since they can edit events too
+settings	claude	When the system detects a login from a new country, we will email you and ask you to confirm.
+settings	claude	Accessibility options include larger text, reduced motion, and higher contrast for easier reading on small screens
+settings	claude	Want fewer interruptions? Turn on Quiet Hours and we will hold alerts until the time you choose.
+settings	claude	AI-generated summaries appear at the top of long threads, and you can switch them off at any time
+settings	claude	Verify your new email address by opening the link we just sent, then return here to continue.
+settings	claude	A password manager can generate and store strong passwords for you, so you never reuse old ones.
+settings	claude	Ask the virtual agent about plan limits, or select Talk to a Person for help with refunds
+settings	claude	sound and vibration preferences apply only to this device and will not sync to your other phones.
+settings	claude	Saved addresses speed up checkout, and you can set one as your default for every future order.
+settings	claude	Pick a backup method now, like a recovery code or a second email, in case you get locked out
+settings	claude	Reading history helps the assistant recommend articles, but you can clear it whenever you like from here
+settings	claude	Thanks for updating your profile! Your changes are saved and visible to people who follow you.
+settings	claude	The AI assistant panel can be turned off in Display settings if you prefer a simpler sidebar without suggested replies or summaries.
+settings	claude	Choose which members of your team can share folders outside the workspace, then click Apply to update permissions for everyone at once
+settings	claude	Support agent availability hours are shown in your local time zone, which you can change from the Region and Language section
+settings	claude	Dark mode follows your device setting by default, but you can force it on or off here and continue browsing immediately.
+settings	claude	Want the assistant to remember your preferred units and date format? Enable personalization below and it will apply them across every page
+settings	claude	After changing your username, please sign in again on all devices, since older sessions will be signed out for security reasons.
+settings	claude	Profile visibility controls who can see your bio and location; enter a custom list of contacts if Public feels too open
+settings	claude	We noticed a new login from an unfamiliar browser. If that was you, click Confirm; otherwise change your password right away.
+settings	claude	Auto-save stores drafts every thirty seconds, so you can safely close the editor and continue writing later from any device.
+settings	claude	Heads up! Connected apps listed here can read your calendar, so please review them occasionally and remove any you no longer use
+settings	claude	To verify your new recovery phone, enter the six-digit code we just texted, then press Continue to finish setting it up.
+settings	claude	Muted words will be hidden from your feed and notifications; you can ignore specific phrases, hashtags, or accounts for a set period.
+settings	claude	REMINDER: Shared household members must accept their invitation within seven days, so send a gentle nudge if anyone has not joined yet
+settings	claude	Your chat with a live agent is saved for thirty days under Support History, where you can download or delete the transcript
+settings	claude	Location sharing is currently off for this device, so nearby store hours and delivery estimates will use the address on file
+settings	claude	Need a break from alerts? Quiet hours silence push notifications overnight, and urgent messages from favorite contacts can still come through.
+settings	claude	AI-generated summaries of long threads are a beta feature, so please share feedback using the thumbs buttons beneath each summary
+settings	claude	Thanks for updating your settings! A confirmation email is on its way, and you can close this tab whenever you are ready
+settings	claude	Signed-in devices are listed with their last active time; select any unfamiliar entry and click Sign Out to end that session.
+settings	claude	Parental controls require a separate four-digit PIN, which is different from your account password and should not be shared with children
+settings	claude	Calendar invitations from people outside your organization can be accepted automatically, held for review, or declined without sending a reply.
+settings	claude	If the voice assistant keeps waking up by accident, lower the wake word sensitivity slider and say a few phrases to recalibrate.
