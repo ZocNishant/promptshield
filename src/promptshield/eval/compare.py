@@ -134,9 +134,18 @@ class FrozenFamily:
 
 
 class ChainCheck(Protocol):
-    def __call__(self, family: str) -> FrozenFamily | None:
+    def __call__(self, family: str, inputs: dict[str, dict]) -> FrozenFamily | None:
         """The family's frozen definition per a verified Lock 2 chain; None if the locks register no
-        such family; raise if the chain doesn't verify."""
+        such family. ``inputs`` holds, for every model the family scores, ``model_identity``: the
+        dataset, run (extra.frozen per seed) and prediction identities (SHA-256 of the bytes actually
+        parsed). Raise unless each matches what the locks recorded."""
+
+
+def model_identity(model) -> dict:
+    """Plain words: what the chain check compares against the locks, for one loaded model."""
+    return {"dataset_fingerprint": model.dataset_fingerprint, "split_file_sha256": model.split_file_sha256,
+            "source": model.source, "runs": model.runs, "predictions_sha256": model.predictions_sha256,
+            "records_sha256": model.record_sha256}
 
 
 STEP4_CHECKED = ("threshold_rule", "post_hoc_note", "headline_point", "seed_points", "records_sha256",
@@ -176,6 +185,34 @@ def _seeded(model, split: str, seeds: set[int] | None = None) -> dict:
     return {s: scores[s] for s in model.seeds if seeds is None or s in seeds}
 
 
+def _resolve(args, name: str) -> tuple[Path, Path, str]:
+    """Plain words: where a model's predictions and its records/results live, and its source.
+
+    A native Step 4 model is ``<results root>/<name>`` (predictions, records and results together).
+    A post-hoc Step 3 baseline has its record and results in ``<post-hoc root>/<name>`` and its
+    predictions in ``<step3 root>/<name>``. A name found in both, or in neither, is refused."""
+    from .arm import NATIVE, STEP3_POSTHOC
+
+    native = Path(args.results_root) / name
+    post_root = getattr(args, "post_hoc_root", None)
+    step3_root = getattr(args, "step3_root", None)
+    posthoc = Path(post_root) / name if post_root else None
+    is_native = native.is_dir() and (posthoc is None or native.resolve() != posthoc.resolve())
+    is_posthoc = posthoc is not None and posthoc.is_dir()
+    if is_native and is_posthoc:
+        raise cli.InputError(f"model {name}: found both as a native Step 4 model ({native}) and as a post-hoc "
+                             f"Step 3 row ({posthoc}); rename one")
+    if is_native:
+        return native, native, NATIVE
+    if is_posthoc:
+        if not step3_root or not (Path(step3_root) / name).is_dir():
+            raise cli.InputError(f"model {name}: post-hoc row {posthoc} needs its Step 3 predictions in "
+                                 f"{Path(step3_root or '?') / name}")
+        return Path(step3_root) / name, posthoc, STEP3_POSTHOC
+    raise cli.InputError(f"model {name}: no folder under {args.results_root}"
+                         + (f" or {post_root}" if post_root else ""))
+
+
 def build_step4_summary(args, chain_check: ChainCheck | None) -> dict:
     """Plain words: verify every model's records and results, then the Holm families and the
     descriptive pairs. Without a chain check every family is exploratory: no Holm p, no 'beats'."""
@@ -184,25 +221,16 @@ def build_step4_summary(args, chain_check: ChainCheck | None) -> dict:
     from .step4_results import compute_step4_results
 
     dataset = load_eval_dataset(args.dataset, split_file=args.split_file, repo=args.repo)
-    root = Path(args.results_root)
-    pred_root = Path(getattr(args, "predictions_root", None) or root)
     n = args.resamples or 2000
     models, summary_models = {}, {}
     for name in args.models:
-        folder, pred_folder = root / name, pred_root / name
-        for f in {folder, pred_folder}:
-            if not f.is_dir():
-                raise cli.InputError(f"{f}: no such model folder")
-        # predictions may live elsewhere (the post-hoc Step 3 rows keep theirs under results/step-3);
-        # records and results.json always come from --results-root
-        model = load_model(pred_folder, dataset, threshold_dir=None if pred_folder == folder else folder)
-        stored = json.loads((folder / "results.json").read_text(encoding="utf-8")) if (
-            folder / "results.json").is_file() else {}
-        recomputed = compute_step4_results(dataset, model, n, oracle=None,
-                                           post_hoc=bool(isinstance(stored, dict) and stored.get("post_hoc_note")))
-        _stored_step4(root, name, recomputed)
+        pred_folder, folder, source = _resolve(args, name)
+        model = load_model(pred_folder, dataset, threshold_dir=None if pred_folder == folder else folder,
+                           source=source)
+        recomputed = compute_step4_results(dataset, model, n, oracle=None)  # the label follows the source
+        _stored_step4(folder.parent, name, recomputed)
         models[name] = model
-        summary_models[name] = {"kind": model.kind, "seeds": list(model.seeds),
+        summary_models[name] = {"kind": model.kind, "seeds": list(model.seeds), "source": model.source,
                                 "post_hoc_note": recomputed["post_hoc_note"],
                                 "splits": {s: {k: v for k, v in recomputed["splits"][s].items()
                                                if k in ("per_seed_mean", "ensemble")} for s in EVAL_SPLITS}}
@@ -217,7 +245,8 @@ def build_step4_summary(args, chain_check: ChainCheck | None) -> dict:
 
     families = {}
     for fam_name, comps in args.family:
-        frozen = chain_check(fam_name) if chain_check is not None else None
+        inputs = {m: model_identity(models[m]) for pair in comps for m in pair}
+        frozen = chain_check(fam_name, inputs) if chain_check is not None else None
         if frozen is not None:
             if tuple(tuple(c) for c in comps) != tuple(frozen.comparisons):
                 raise cli.InputError(f"--family {fam_name}: comparisons {comps} differ from the frozen "
@@ -298,7 +327,8 @@ def main(argv: list[str] | None = None) -> int:
     def body() -> None:
         p = cli.parser("python -m promptshield.eval.compare", "Cross-model table and paired differences.")
         p.add_argument("--dataset", type=Path, required=True)
-        p.add_argument("--results-root", type=Path, default=REPO / "results" / "step-3")
+        p.add_argument("--results-root", type=Path, default=None,
+                       help="model folders (default: results/step-3; Step 4 mode: results/step-4, native models)")
         p.add_argument("--models", type=_models_arg, required=True, help="comma-separated model ids")
         p.add_argument("--reference", default=None, help="every model is compared with it (legacy; default "
                                                           "oracle_surface)")
@@ -309,17 +339,24 @@ def main(argv: list[str] | None = None) -> int:
                             "comparisons)")
         p.add_argument("--split-file", type=Path, default=Path(SPLIT_FILE))
         p.add_argument("--repo", type=Path, default=REPO)
-        p.add_argument("--predictions-root", type=Path, default=None,
-                       help="Step 4 mode: where each model's predictions live (default: --results-root)")
+        p.add_argument("--post-hoc-root", type=Path, default=None,
+                       help="Step 4 mode: post-hoc Step 3 rows' records and results (default: "
+                            "results/step-4/step3-rows)")
+        p.add_argument("--step3-root", type=Path, default=None,
+                       help="Step 4 mode: the post-hoc rows' Step 3 predictions (default: results/step-3)")
         p.add_argument("--threshold-rule", help="Step 4 mode: val_clean_fpr<=0.05 (default: legacy best F1)")
         p.add_argument("--family", type=_family_arg, action="append", default=[],
                        help="Step 4 mode: a Holm family NAME=a:b[,c:d...] (repeatable)")
         args = p.parse_args(argv)
         if args.threshold_rule is not None:
+            args.results_root = args.results_root or REPO / "results" / "step-4"
+            args.post_hoc_root = args.post_hoc_root or REPO / "results" / "step-4" / "step3-rows"
+            args.step3_root = args.step3_root or REPO / "results" / "step-3"
             _step4(args)
             return
-        if args.family or args.predictions_root is not None:
-            raise cli.InputError("--family and --predictions-root need --threshold-rule val_clean_fpr<=0.05")
+        if args.family or args.post_hoc_root is not None or args.step3_root is not None:
+            raise cli.InputError("--family, --post-hoc-root and --step3-root need --threshold-rule val_clean_fpr<=0.05")
+        args.results_root = args.results_root or REPO / "results" / "step-3"
         args.reference = args.reference or "oracle_surface"
         args.resamples = args.resamples or 2000
         if args.reference not in args.models:

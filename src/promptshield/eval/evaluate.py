@@ -110,18 +110,19 @@ def write_step4_results(dataset: EvalDataset, predictions: Path, out: Path, n: i
                         oracle_folder: Path | None = None, post_hoc: bool = False) -> None:
     """Plain words: verify the records, compute the Step 4 results, publish results.md then
     results.json into ``out`` (no clobber; the caller holds ``out``'s lock)."""
-    from .arm import load_model
+    from .arm import NATIVE, STEP3_POSTHOC, load_model
     from .report import render_step4_results
     from .step4_results import compute_step4_results
 
-    model = load_model(predictions, dataset, threshold_dir)
+    # --post-hoc is the explicit compatibility path for committed Step 3 inputs; the label follows it
+    model = load_model(predictions, dataset, threshold_dir, source=STEP3_POSTHOC if post_hoc else NATIVE)
     oracle = None
     if oracle_folder:
         oracle = load_model(oracle_folder, dataset)
         if oracle.kind != "single":
             raise cli.InputError(f"--oracle {oracle_folder} must be a single unseeded model, found {oracle.kind}")
     git = harness_git_state(REPO)
-    results = {**compute_step4_results(dataset, model, n, oracle, post_hoc),
+    results = {**compute_step4_results(dataset, model, n, oracle),
                "dataset_fingerprint": dataset.fingerprint, "split_file_sha256": dataset.split_file_sha256,
                "created_at": dt.datetime.now(dt.UTC).isoformat(), "evaluated_at_commit": git.commit,
                "evaluated_dirty": git.dirty}

@@ -69,7 +69,7 @@ def test_family_exploratory_without_chain(fx, root, tmp_path):
 def chain(pairs=(("aux", "noaux"),), resamples=N, valid=None, family="3"):
     """A stub Lock 2 chain check: the frozen family definition from the lock (tests only)."""
     valid = valid or {}
-    def check(name):
+    def check(name, inputs):
         if name != family:
             return None
         models = {m for pair in pairs for m in pair}
@@ -202,24 +202,83 @@ def test_beats_shown_only_on_test_ood_row():
     assert [line.endswith("| aux |") for line in rows] == [False, False, True]
 
 
-def test_predictions_root_separate_from_results(fx, data, tmp_path):
-    """Codex review of PR #35, P2: the post-hoc Step 3 rows keep their predictions under Step 3; compare
-    reads predictions from --predictions-root and records/results from --results-root, and keeps the
-    post-hoc label."""
-    preds = tmp_path / "step-3"
-    write_folder(data, preds / "base", model_id="base", slots=None)
-    write_folder(data, preds / "other", model_id="other", slots=None,
-                 rule=lambda image, seed: logit_rule(image, (seed or 0) + 3))
+def _step3_rows(fx, data, write_model, tmp_path, names=("base",)):
+    """Committed-Step 3-style folders under step-3/ and their post-hoc rows, via the real script."""
+    import importlib.util
+    repo = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("rows_script", repo / "scripts" / "step4_step3_rows.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    step3 = tmp_path / "step-3"
+    for name in names:
+        write_model(data, step3 / name, model_id=name)
     rows = tmp_path / "rows"
-    from promptshield.eval.threshold_rule import publish_folder
-    for m in ("base", "other"):
-        (rows / m).mkdir(parents=True)
-        publish_folder(preds / m, data, record_path=rows / m / "val_threshold.json")
-        evaluate.write_step4_results(data, preds / m, rows / m, N, threshold_dir=rows / m, post_hoc=True)
+    assert script.main(["--dataset", str(fx.root), "--step3-root", str(step3), "--out-root", str(rows), "--models",
+                        ",".join(names), "--resamples", str(N), "--split-file", str(fx.split_file), "--repo",
+                        str(fx.repo)]) == 0
+    return step3, rows
+
+
+def mixed(fx, root, step3, rows, out, models="aux,base", pair="aux:base"):
+    return compare.main(["--results-root", str(root), "--post-hoc-root", str(rows), "--step3-root", str(step3),
+                         "--models", models, "--pair", pair, "--out", str(out), "--threshold-rule", RULE, *common(fx)])
+
+
+def test_mixed_native_and_post_hoc(fx, data, root, write_model, tmp_path):
+    """Codex re-check of PR #35, P2: a native arm and a post-hoc baseline (step3-rows records, step-3
+    predictions) in one invocation; the label follows the source."""
+    step3, rows = _step3_rows(fx, data, write_model, tmp_path)
     out = tmp_path / "cmp"
-    assert compare.main(["--results-root", str(rows), "--predictions-root", str(preds), "--models", "base,other",
-                         "--pair", "base:other", "--out", str(out), "--threshold-rule", RULE, *common(fx)]) == 0
+    assert mixed(fx, root, step3, rows, out) == 0
     s = json.loads((out / "summary.json").read_text())
+    assert s["models"]["aux"]["post_hoc_note"] is None
     assert s["models"]["base"]["post_hoc_note"] == "threshold rule chosen post hoc for baselines"
+    assert s["models"]["base"]["source"] == "step3_posthoc" and s["models"]["aux"]["source"] == "native"
     assert s["pairs"][0]["splits"]["test_ood"]["status"] == "ok"
     assert "post hoc" in (out / "summary.md").read_text()
+
+
+def test_post_hoc_row_missing_label_refused(fx, data, root, write_model, tmp_path):
+    step3, rows = _step3_rows(fx, data, write_model, tmp_path)
+    path = rows / "base" / "results.json"
+    stored = json.loads(path.read_text())
+    stored["post_hoc_note"] = None
+    path.unlink()
+    path.write_text(json.dumps(stored))
+    assert mixed(fx, root, step3, rows, tmp_path / "cmp") == 2
+
+
+def test_ambiguous_or_missing_source_refused(fx, data, root, write_model, tmp_path):
+    step3, rows = _step3_rows(fx, data, write_model, tmp_path, names=("base", "aux"))
+    assert mixed(fx, root, step3, rows, tmp_path / "a") == 2  # aux is both native and post-hoc
+    assert mixed(fx, root, step3, rows, tmp_path / "b", models="noaux,nope", pair="noaux:nope") == 2
+
+
+def test_verifier_receives_identities_of_bytes_parsed(fx, root, tmp_path):
+    """Codex re-check of PR #35, P2: the chain check gets dataset, run and prediction identities for
+    every model scored in the family, and a mismatch it finds refuses the summary."""
+    import hashlib
+    seen = {}
+
+    def check(name, inputs):
+        seen.update(inputs)
+        return chain()(name, inputs)
+
+    build_step4_summary(args_for(fx, root, tmp_path / "o", ["aux", "noaux"], family=[("3", [("aux", "noaux")])]),
+                        chain_check=check)
+    assert set(seen) == {"aux", "noaux"}
+    data = load_eval_dataset(fx.root, split_file=fx.split_file, repo=fx.repo)
+    for name, ident in seen.items():
+        assert ident["dataset_fingerprint"] == data.fingerprint and ident["source"] == "native"
+        assert set(ident["runs"]) == {"seed-0", "seed-1", "seed-2"}
+        for rel, digest in ident["predictions_sha256"].items():
+            assert hashlib.sha256((root / name / rel).read_bytes()).hexdigest() == digest
+
+    def lock_mismatch(name, inputs):
+        if inputs["noaux"]["predictions_sha256"]["seed-0/predictions-test_ood.jsonl"] != "0" * 64:
+            raise cli.InputError("noaux seed-0 test_ood differs from the hash Lock 2 recorded")
+        return chain()(name, inputs)
+
+    with pytest.raises(cli.InputError, match="Lock 2"):
+        build_step4_summary(args_for(fx, root, tmp_path / "o2", ["aux", "noaux"], family=[("3", [("aux", "noaux")])]),
+                            chain_check=lock_mismatch)

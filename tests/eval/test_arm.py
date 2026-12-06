@@ -33,10 +33,23 @@ def test_arm_loads_seed_folders(data, tmp_path):
     assert set(model.record_sha256) == {"seed-0", "seed-1", "seed-2", "ensemble"}
 
 
-def test_single_seeded_file_is_model(data, tmp_path):
-    folder = write_folder(data, tmp_path / "distilbert", seeds=(0, 1, 2))
-    model = load_model(folder, data)
+def legacy(data, write_model, folder, seeds=None, model_id="fake", rule=None):
+    """A committed-Step 3-style folder (no threshold_rule; its own best-F1 record) and a rows folder
+    holding the Step 4 record published from its val file, as results/step-4/step3-rows does."""
+    from promptshield.eval.threshold_rule import publish_folder
+    kw = {"rule": rule} if rule else {}
+    write_model(data, folder, seeds=seeds, model_id=model_id, **kw)
+    rows = folder.parent / f"{folder.name}-rows"
+    rows.mkdir()
+    publish_folder(folder, data, record_path=rows / THRESHOLD_FILE)
+    return folder, rows
+
+
+def test_single_seeded_file_is_model(data, write_model, tmp_path):
+    folder, rows = legacy(data, write_model, tmp_path / "distilbert", seeds=[0, 1, 2])
+    model = load_model(folder, data, rows, source="step3_posthoc")
     assert model.kind == "seeded_file" and model.seeds == (0, 1, 2) and set(model.seed_points) == {0, 1, 2}
+    assert model.source == "step3_posthoc"
 
 
 def test_single_model(data, tmp_path):
@@ -126,10 +139,90 @@ def test_swapped_file_in_single_folder_refused(data, tmp_path):
 
 
 @pytest.mark.parametrize("case", ["extra_test_seed", "missing_test_seed"])
-def test_seeded_file_seed_sets_must_match(data, tmp_path, case):
-    folder = write_folder(data, tmp_path / "d", seeds=(0, 1, 2), slots=None)
-    other = write_folder(data, tmp_path / "e", seeds=(0, 1, 2, 3) if case == "extra_test_seed" else (0, 1),
-                         slots=None)
+def test_seeded_file_seed_sets_must_match(data, write_model, tmp_path, case):
+    folder, rows = legacy(data, write_model, tmp_path / "d", seeds=[0, 1, 2])
+    other, _ = legacy(data, write_model, tmp_path / "e", seeds=[0, 1, 2, 3] if case == "extra_test_seed" else [0, 1])
     _swap_in(other, folder, "test_ood")
     with pytest.raises(PredictionsError, match="seeds"):
+        load_model(folder, data, rows, source="step3_posthoc")
+
+
+# ---- Codex re-check of PR #35, P1: native files carry a role-appropriate run identity ----------------
+
+def _rewrite_frozen(folder, frozen_fn):
+    from promptshield.eval.predictions import predictions_name
+    for split in ("val", "test_id", "test_ood"):
+        path = folder / predictions_name(split)
+        lines = path.read_text().splitlines()
+        head = json.loads(lines[0])
+        head["extra"]["frozen"] = frozen_fn(head["extra"]["frozen"])
+        path.unlink()
+        path.write_text("\n".join([json.dumps(head), *lines[1:]]) + "\n")
+
+
+@pytest.mark.parametrize("case", ["null", "absent_key", "null_key", "not_hex"])
+def test_native_single_needs_checkpoint_identity(data, tmp_path, case):
+    folder = write_folder(data, tmp_path / "m", model_id="m")
+
+    def edit(frozen):
+        if case == "null":
+            return None
+        frozen = dict(frozen)
+        if case == "absent_key":
+            del frozen["weights_sha256"]
+        elif case == "null_key":
+            frozen["config_sha256"] = None
+        else:
+            frozen["weights_sha256"] = "abc"
+        return frozen
+    _rewrite_frozen(folder, edit)
+    with pytest.raises(PredictionsError, match="extra.frozen"):
         load_model(folder, data)
+
+
+@pytest.mark.parametrize("seed", [None, "1", True, 1.0])
+def test_seed_folder_needs_integer_seed(data, tmp_path, seed):
+    arm = write_arm(data, tmp_path / "arm", seeds=(0, 1))
+
+    def edit(frozen):
+        frozen = dict(frozen)
+        if seed is None:
+            del frozen["seed"]
+        else:
+            frozen["seed"] = seed
+        return frozen
+    _rewrite_frozen(arm / "seed-1", edit)
+    with pytest.raises(PredictionsError, match="seed"):
+        load_model(arm, data)
+
+
+def test_seed_folder_needs_lock1_and_plan(data, tmp_path):
+    arm = write_arm(data, tmp_path / "arm", seeds=(0, 1))
+    _rewrite_frozen(arm / "seed-0", lambda f: {k: v for k, v in f.items() if k != "lock1_sha256"})
+    with pytest.raises(PredictionsError, match="lock1_sha256"):
+        load_model(arm, data)
+
+
+def test_native_seeded_single_file_refused(data, tmp_path):
+    folder = write_folder(data, tmp_path / "d", seeds=(0, 1, 2), slots=None)
+    with pytest.raises(PredictionsError, match="arm"):
+        load_model(folder, data)
+
+
+def test_legacy_inputs_only_through_compatibility_path(data, write_model, tmp_path):
+    folder, rows = legacy(data, write_model, tmp_path / "step3", model_id="m")
+    with pytest.raises(PredictionsError, match="threshold_rule"):
+        load_model(folder, data, rows)  # a Step 3 file is not a native Step 4 model
+    assert load_model(folder, data, rows, source="step3_posthoc").source == "step3_posthoc"
+    native = write_folder(data, tmp_path / "native", model_id="n")
+    with pytest.raises(PredictionsError, match="Step 3"):
+        load_model(native, data, source="step3_posthoc")  # the compatibility path is for Step 3 inputs only
+
+
+def test_predictions_sha256_is_of_bytes_parsed(data, tmp_path):
+    import hashlib
+    folder = write_folder(data, tmp_path / "m", model_id="m")
+    model = load_model(folder, data)
+    for name, digest in model.predictions_sha256.items():
+        assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == digest
+    assert model.dataset_fingerprint == data.fingerprint and model.runs["model"]["weights_sha256"]

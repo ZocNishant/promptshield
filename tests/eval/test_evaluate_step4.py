@@ -56,11 +56,16 @@ def test_step4_mode_on_arm(fx, data, tmp_path):
     assert "val_clean_fpr<=0.05" in md and "F1" in md
 
 
-def test_step4_mode_seeded_single_file(fx, data, tmp_path):
-    """DistilBERT form: one file with seeds, reported both ways (per-seed mean and ensemble)."""
-    folder = write_folder(data, tmp_path / "distilbert", model_id="distilbert", seeds=(0, 1, 2), slots=None)
-    model = load_model(folder, data)
-    r = compute_step4_results(data, model, N, oracle=None, post_hoc=True)
+def test_step4_mode_seeded_single_file(fx, data, write_model, tmp_path):
+    """DistilBERT form (Step 3, post-hoc path): one file with seeds, reported both ways."""
+    from promptshield.eval.threshold_rule import publish_folder
+    from promptshield.eval.val_threshold import THRESHOLD_FILE
+    folder = write_model(data, tmp_path / "distilbert", seeds=[0, 1, 2], model_id="distilbert")
+    rows = tmp_path / "rows"
+    rows.mkdir()
+    publish_folder(folder, data, record_path=rows / THRESHOLD_FILE)
+    model = load_model(folder, data, rows, source="step3_posthoc")
+    r = compute_step4_results(data, model, N, oracle=None)
     assert r["post_hoc_note"] == POST_HOC_NOTE
     split = r["splits"]["test_ood"]
     images = data.split("test_ood")
@@ -72,7 +77,7 @@ def test_step4_mode_seeded_single_file(fx, data, tmp_path):
 
 def test_single_model_has_no_ensemble(data, tmp_path):
     model = load_model(write_folder(data, tmp_path / "oracle", slots=None), data)
-    r = compute_step4_results(data, model, N, oracle=None, post_hoc=False)
+    r = compute_step4_results(data, model, N, oracle=None)
     assert "ensemble" not in r["splits"]["val"] and "half_width" not in r
 
 
@@ -81,7 +86,7 @@ def test_predict_none_metrics(data, tmp_path):
     folder = write_folder(data, tmp_path / "const", rule=lambda image, seed: 0.0, slots=None)
     model = load_model(folder, data)
     assert model.headline_point["mode"] == "predict_none"
-    m = compute_step4_results(data, model, N, oracle=None, post_hoc=False)["splits"]["test_ood"]["per_seed_mean"]
+    m = compute_step4_results(data, model, N, oracle=None)["splits"]["test_ood"]["per_seed_mean"]
     for name in ("tpr", "clean_fpr", "precision", "f1"):
         assert m["metrics"][name]["value"] == 0.0
 
@@ -104,11 +109,12 @@ def test_unknown_rule_and_flag_misuse_exit_2(fx, data, tmp_path):
     assert evaluate.main(argv(fx, folder, tmp_path / "o2", "--post-hoc")) == 2  # Step 4 flags need the rule
 
 
-def test_threshold_dir_and_post_hoc_cli(fx, data, tmp_path):
-    folder = write_folder(data, tmp_path / "m", slots=None)
+def test_threshold_dir_and_post_hoc_cli(fx, data, write_model, tmp_path):
+    from promptshield.eval.threshold_rule import publish_folder
+    folder = write_model(data, tmp_path / "m", model_id="m")  # a committed-Step 3-style folder
     records = tmp_path / "rows" / "m"
     records.mkdir(parents=True)
-    (folder / THRESHOLD_FILE).rename(records / THRESHOLD_FILE)
+    publish_folder(folder, data, record_path=records / THRESHOLD_FILE)
     assert evaluate.main(argv(fx, folder, records, "--threshold-rule", RULE, "--threshold-dir", str(records),
                               "--post-hoc")) == 0
     r = json.loads((records / "results.json").read_text())
@@ -123,3 +129,11 @@ def test_legacy_mode_byte_identical():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     assert module.run(str(Path(__file__).parents[2])) == json.loads((fixtures / "legacy_results.json").read_text())
+
+
+def test_post_hoc_refuses_native_files(fx, data, tmp_path):
+    """The post-hoc path is for committed Step 3 inputs only (Codex re-check of PR #35)."""
+    folder = write_folder(data, tmp_path / "m", slots=None)
+    out = tmp_path / "out"
+    assert evaluate.main(argv(fx, folder, out, "--threshold-rule", RULE, "--post-hoc")) == 2
+    assert not (out / "results.json").exists()

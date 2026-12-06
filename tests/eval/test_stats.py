@@ -191,7 +191,7 @@ def test_half_width_trigger():
     assert out["v1_1_triggered"] == (out["test_ood"]["H"] > 0.08)
     two = half_width_trigger(per_seed, data, N, aux_valid_seeds={0, 2})  # seed 1 not valid: excluded
     assert set(two["val"]["pairs"]) == {"0-2"}
-    one = half_width_trigger(per_seed, data, N, aux_valid_seeds={0, 7})
+    one = half_width_trigger({0: per_seed[0]}, data, N, aux_valid_seeds={0})
     assert one["test_ood"]["H"] == "unavailable" and one["v1_1_triggered"] == "unavailable"
 
 
@@ -235,3 +235,15 @@ def test_half_width_without_verified_aux_seeds_is_descriptive():
     out = half_width_trigger(per_seed, _Data(by_split), N)
     assert out["v1_1_triggered"] == "unavailable" and out["role"] == "descriptive"
     assert "4d-locks" in out["decision_reason"] and isinstance(out["test_ood"]["H"], float)
+
+
+def test_half_width_missing_verified_seed_is_unavailable():
+    """Codex re-check of PR #35, P2: a verified valid aux seed absent from the loaded inputs makes the
+    decision unavailable, naming it; the verified two-seed case still decides."""
+    by_split = {s: make_images(8, 2, split=s) for s in ("val", "test_id", "test_ood")}
+    per_seed = {seed: {s: scores_for(imgs, noisy(seed)) for s, imgs in by_split.items()} for seed in (0, 1)}
+    out = half_width_trigger(per_seed, _Data(by_split), N, aux_valid_seeds={0, 1, 2})
+    assert out["v1_1_triggered"] == "unavailable" and out["missing_valid_seeds"] == [2]
+    assert "2" in out["decision_reason"]
+    two = half_width_trigger(per_seed, _Data(by_split), N, aux_valid_seeds={0, 1})
+    assert isinstance(two["v1_1_triggered"], bool) and two["missing_valid_seeds"] == []

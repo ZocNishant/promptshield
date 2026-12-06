@@ -79,9 +79,8 @@ def test_committed_rows_recompute():
     data = load_eval_dataset(REAL, repo=REPO)
     for name in rows_script.MODELS:
         stored = json.loads((rows / name / "results.json").read_text())
-        model = load_model(REPO / "results" / "step-3" / name, data, rows / name)
-        recomputed = json.loads(json.dumps(compute_step4_results(data, model, stored["resamples"], oracle=None,
-                                                                 post_hoc=True)))
+        model = load_model(REPO / "results" / "step-3" / name, data, rows / name, source="step3_posthoc")
+        recomputed = json.loads(json.dumps(compute_step4_results(data, model, stored["resamples"], oracle=None)))
         assert {k: v for k, v in stored.items() if k not in PROVENANCE and k not in (
             "dataset_fingerprint", "split_file_sha256")} == recomputed, name
 
@@ -92,8 +91,8 @@ def test_compare_loads_committed_rows(tmp_path):
     results/step-3, and computes a paired contrast."""
     from promptshield.eval import compare
     out = tmp_path / "cmp"
-    code = compare.main(["--dataset", str(REAL), "--results-root", str(REPO / "results" / "step-4" / "step3-rows"),
-                         "--predictions-root", str(REPO / "results" / "step-3"), "--models",
+    code = compare.main(["--dataset", str(REAL), "--post-hoc-root", str(REPO / "results" / "step-4" / "step3-rows"),
+                         "--step3-root", str(REPO / "results" / "step-3"), "--models",
                          "oracle_surface,qwen3_vl_4b", "--pair", "qwen3_vl_4b:oracle_surface", "--out", str(out),
                          "--threshold-rule", "val_clean_fpr<=0.05"])
     assert code == 0

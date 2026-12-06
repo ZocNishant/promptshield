@@ -15,7 +15,7 @@ Every number is computed from the predictions files and the verified threshold r
 The legacy best-F1 path (``evaluate.compute_results``) is separate and unchanged.
 """
 
-from .arm import Model
+from .arm import STEP3_POSTHOC, Model
 from .breakdowns import _groups, bootstrap_seed
 from .dataset import EVAL_SPLITS, EvalDataset
 from .slots import majority_container, shared_cell_images, slot_selection, trivial_baselines
@@ -66,8 +66,9 @@ def _split_block(dataset: EvalDataset, model: Model, split: str, n: int, oracle:
     return block
 
 
-def compute_step4_results(dataset: EvalDataset, model: Model, n: int, oracle: Model | None, post_hoc: bool) -> dict:
+def compute_step4_results(dataset: EvalDataset, model: Model, n: int, oracle: Model | None) -> dict:
     """Plain words: every number in a Step 4 results.json; nothing depends on the time or machine."""
+    post_hoc = model.source == STEP3_POSTHOC  # the label follows the source, never a caller's flag
     out = {"threshold_rule": RULE, "post_hoc_note": POST_HOC_NOTE if post_hoc else None, "model_id": model.name,
            "kind": model.kind, "seeds_used": list(model.seeds), "resamples": n,
            "headline_point": model.headline_point, "seed_points": {str(s): p for s, p in model.seed_points.items()},

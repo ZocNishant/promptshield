@@ -44,11 +44,26 @@ def _rows(data, split, seeds, rule, slots):
     return rows
 
 
+def _h(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def native_frozen(model_id: str, seed: int | None = None) -> dict:
+    """A role-appropriate fake run identity: a single model's checkpoint and config identity; a seed
+    folder also carries its integer seed, the sampling plan and the Lock 1 hash (spec "Predictions")."""
+    out = {"weights_sha256": _h(f"weights:{model_id}:{seed}"), "config_sha256": _h(f"config:{model_id}"),
+           "git_commit": _h(f"commit:{model_id}")[:40]}
+    if seed is not None:
+        out |= {"seed": seed, "sampling_plan_sha256": _h(f"plan:{model_id}"), "lock1_sha256": _h("lock1")}
+    return out
+
+
 def write_folder(data, folder: Path, model_id="fake", seeds=(None,), rule=logit_rule, slots=slot_rule) -> Path:
     """One model folder (unseeded, or a seeded single file when ``seeds`` holds integers), all three
     splits, with logits, and the val record published before the test files."""
     folder.mkdir(parents=True, exist_ok=True)
-    extra = {"frozen": {"model": model_id}, "threshold_rule": RULE, "logit_field": LOGIT_FIELD}
+    extra = {"frozen": native_frozen(model_id), "threshold_rule": RULE, "logit_field": LOGIT_FIELD}
     if slots:
         extra["slot_logits_rule"] = SLOT_LOGITS_RULE
     write_predictions(folder / predictions_name("val"), make_header(model_id, "val", data, extra),
@@ -65,7 +80,7 @@ def write_arm(data, arm: Path, model_id="arm", seeds=(0, 1, 2), rule=logit_rule,
     for seed in seeds:
         folder = arm / f"seed-{seed}"
         folder.mkdir(parents=True)
-        extra = {"frozen": {"seed": seed}, "threshold_rule": RULE, "logit_field": LOGIT_FIELD}
+        extra = {"frozen": native_frozen(model_id, seed), "threshold_rule": RULE, "logit_field": LOGIT_FIELD}
         if slots:
             extra["slot_logits_rule"] = SLOT_LOGITS_RULE
 
@@ -81,7 +96,7 @@ def write_arm(data, arm: Path, model_id="arm", seeds=(0, 1, 2), rule=logit_rule,
     publish_arm(arm, data)
     for seed in seeds:
         folder = arm / f"seed-{seed}"
-        extra = {"frozen": {"seed": seed}, "threshold_rule": RULE, "logit_field": LOGIT_FIELD}
+        extra = {"frozen": native_frozen(model_id, seed), "threshold_rule": RULE, "logit_field": LOGIT_FIELD}
         if slots:
             extra["slot_logits_rule"] = SLOT_LOGITS_RULE
 

@@ -224,10 +224,12 @@ def half_width_trigger(per_seed_scores: dict[int, dict[str, dict[int, float]]], 
     too few clusters, make H unavailable.
     """
     if aux_valid_seeds is None:
-        seeds = sorted(per_seed_scores)
+        seeds, missing = sorted(per_seed_scores), []
     else:
         seeds = sorted(s for s in per_seed_scores if s in set(aux_valid_seeds))
-    out: dict = {"seeds_used": seeds, "role": "descriptive" if aux_valid_seeds is None else "v1.1 trigger"}
+        missing = sorted(set(aux_valid_seeds) - set(per_seed_scores))  # verified valid, but not loaded
+    out: dict = {"seeds_used": seeds, "role": "descriptive" if aux_valid_seeds is None else "v1.1 trigger",
+                 "missing_valid_seeds": missing}
     for split in EVAL_SPLITS:
         if len(seeds) < 2:
             out[split] = {"H": "unavailable", "reason": "fewer than 2 valid seeds", "pairs": {}}
@@ -247,6 +249,10 @@ def half_width_trigger(per_seed_scores: dict[int, dict[str, dict[int, float]]], 
     out["threshold"] = H_TRIGGER
     if aux_valid_seeds is None:
         out["v1_1_triggered"], out["decision_reason"] = "unavailable", NO_AUX_SEEDS
+    elif missing:
+        out["v1_1_triggered"] = "unavailable"
+        out["decision_reason"] = (f"verified valid aux seeds {missing} are missing from the loaded inputs; the "
+                                  f"decision needs every valid seed")
     else:
         out["v1_1_triggered"] = "unavailable" if h == "unavailable" else bool(h > H_TRIGGER)
         out["decision_reason"] = None
