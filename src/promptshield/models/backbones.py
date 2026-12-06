@@ -1,4 +1,4 @@
-"""The three backbones at native 1280x800, each giving a (B, C, 25, 40) map at stride 32.
+"""The backbones at native 1280x800, each giving a (B, C, 25, 40) map at stride 32.
 
 Plain words: our wrappers never resize, crop, tile or pad the page. Every forward pass checks that
 the map is exactly 25x40; anything else raises ``BackboneFailure`` with the shape, which the spike
@@ -8,6 +8,11 @@ records as a failed configuration (DECISIONS 2026-12-04, 4a). Every BatchNorm2d 
 - ``deit_s16``: timm ``deit_small_patch16_224`` (ImageNet-1k only) built at img_size (800, 1280),
   so its 14x14 position embeddings are interpolated to 50x80 when the pinned weights load; sdpa is
   required. The 50x80 token map is average-pooled 2x2 to 25x40 (384 channels).
+- ``siglip_b16`` (lean training only, not a spike configuration): timm ``vit_base_patch16_siglip_384``
+  with the SigLIP WebLI image-text weights (Zhai et al., 2023; via timm) at the pinned revision, built
+  at img_size (800, 1280) so the 24x24 position embeddings are interpolated to 50x80; sdpa required.
+  ``global_pool=""`` drops the unused attention-pool head (its checkpoint keys are skipped). Same
+  2x2 average pool to 25x40 (768 channels). It expects inputs normalised with mean = std = 0.5.
 - ``mambavision_t``: ``nvidia/MambaVision-T-1K``'s remote code and weights at the pinned revision
   (needs mamba-ssm, so CUDA), built by ``load_mambavision`` with a strict state-dict load. The last
   stage's map, then the model's own final BatchNorm (frozen), as in pretraining (640 channels). Its
@@ -28,7 +33,7 @@ from promptshield.spike.configs import SpikeConfig, SpikeInputError
 
 GRID = (25, 40)
 NATIVE_HW = (800, 1280)
-BACKBONES = ("resnet50", "deit_s16", "mambavision_t")
+BACKBONES = ("resnet50", "deit_s16", "mambavision_t", "siglip_b16")
 
 
 class BackboneFailure(RuntimeError):
@@ -61,6 +66,8 @@ class _ResNetTrunk(nn.Module):
 
 
 class _DeiTGrid(nn.Module):
+    """A timm ViT's patch tokens as a grid, average-pooled 2x2 to 25x40 (DeiT-S and SigLIP-B)."""
+
     def __init__(self, vit: nn.Module):
         super().__init__()
         self.vit = vit
@@ -70,9 +77,9 @@ class _DeiTGrid(nn.Module):
         b, n, c = tokens.shape
         gh, gw = self.vit.patch_embed.grid_size
         if n != gh * gw:
-            raise BackboneFailure(f"DeiT returned {n} patch tokens for a {gh}x{gw} grid")
+            raise BackboneFailure(f"ViT returned {n} patch tokens for a {gh}x{gw} grid")
         grid = tokens.transpose(1, 2).reshape(b, c, gh, gw)
-        return check_grid(nn.functional.avg_pool2d(grid, 2), 384)
+        return check_grid(nn.functional.avg_pool2d(grid, 2), self.vit.embed_dim)
 
 
 class _MambaGrid(nn.Module):
@@ -118,6 +125,31 @@ def _deit_s16(pretrained: bool, cfg: SpikeConfig) -> tuple[nn.Module, int, dict]
     gh, gw = vit.patch_embed.grid_size
     info.update(fused_attn=True, tokens=gh * gw, token_grid=[gh, gw])
     return _DeiTGrid(vit), 384, info
+
+
+def _siglip_b16(pretrained: bool, cfg: SpikeConfig) -> tuple[nn.Module, int, dict]:
+    import timm
+
+    kwargs: dict = {"img_size": NATIVE_HW, "num_classes": 0, "global_pool": ""}
+    info: dict = {"source": f"timm vit_base_patch16_siglip_384 ({cfg.siglip_hf_repo})", "timm": timm.__version__,
+                  "pretraining": "SigLIP image-text (WebLI)", "attn_pool": "dropped (global_pool='')"}
+    if pretrained:
+        from huggingface_hub import hf_hub_download
+
+        path = hf_hub_download(cfg.siglip_hf_repo, "model.safetensors", revision=cfg.siglip_revision)
+        kwargs["pretrained_cfg_overlay"] = {"file": path}
+        info.update(revision=cfg.siglip_revision, weights_sha256=_sha256(Path(path)),
+                    pos_embed_interpolated_from=[24, 24])
+    vit = timm.create_model("vit_base_patch16_siglip_384", pretrained=pretrained, **kwargs)
+    if vit.num_prefix_tokens != 0 or vit.embed_dim != 768:
+        raise BackboneFailure(f"SigLIP-B/16 expected 0 prefix tokens and width 768, got "
+                              f"{vit.num_prefix_tokens} and {vit.embed_dim}")
+    if not all(bool(getattr(blk.attn, "fused_attn", False)) for blk in vit.blocks):
+        raise BackboneFailure("SigLIP attention is not using sdpa (fused_attn is False); set TIMM_FUSED_ATTN")
+    gh, gw = vit.patch_embed.grid_size
+    info.update(fused_attn=True, tokens=gh * gw, token_grid=[gh, gw],
+                input_mean=list(vit.pretrained_cfg["mean"]), input_std=list(vit.pretrained_cfg["std"]))
+    return _DeiTGrid(vit), 768, info
 
 
 def check_state_dict_keys(model_keys: set[str], checkpoint_keys: set[str]) -> None:
@@ -191,4 +223,6 @@ def build_backbone(name: str, *, pretrained: bool, cfg: SpikeConfig) -> tuple[nn
         if not pretrained:
             raise SpikeInputError("mambavision_t is only built from the pinned pretrained revision")
         return _mambavision_t(cfg)
+    if name == "siglip_b16":
+        return _siglip_b16(pretrained, cfg)
     raise SpikeInputError(f"unknown backbone {name!r}; expected one of {BACKBONES}")

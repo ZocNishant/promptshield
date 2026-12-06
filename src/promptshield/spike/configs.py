@@ -1,7 +1,8 @@
 """The spike's pinned inputs (``configs/step4/spike.json``) and its five model configurations.
 
-Plain words: the config file pins the model revisions, the vendored KAN commit, the mamba-ssm
-versions installed on Colab and the measurement counts. Loading it refuses anything malformed with
+Plain words: the config file pins the model revisions (``siglip_*`` is used only by the lean training
+run's ``siglip_b16``), the vendored KAN commit, the mamba-ssm versions installed on Colab and the
+measurement counts. Loading it refuses anything malformed with
 ``SpikeInputError``, which the CLIs map to exit 2.
 """
 
@@ -27,6 +28,8 @@ class SpikeConfig:
     deit_revision: str
     mambavision_hf_repo: str
     mambavision_revision: str
+    siglip_hf_repo: str
+    siglip_revision: str
     efficient_kan_commit: str
     mamba_ssm_version: str
     causal_conv1d_version: str
@@ -56,10 +59,10 @@ def load_spike_config(path: Path = CONFIG_FILE) -> SpikeConfig:
     for key in fields:
         if key not in data:
             raise SpikeInputError(f"{path}: missing key {key!r}")
-    for key in ("deit_revision", "mambavision_revision", "efficient_kan_commit"):
+    for key in ("deit_revision", "mambavision_revision", "siglip_revision", "efficient_kan_commit"):
         if not isinstance(data[key], str) or not _HEX40.fullmatch(data[key]):
             raise SpikeInputError(f"{path}: {key} must be a full 40-hex commit, got {data[key]!r}")
-    for key in ("deit_hf_repo", "mambavision_hf_repo", "mamba_ssm_version", "causal_conv1d_version"):
+    for key in ("deit_hf_repo", "mambavision_hf_repo", "siglip_hf_repo", "mamba_ssm_version", "causal_conv1d_version"):
         if not isinstance(data[key], str) or not data[key]:
             raise SpikeInputError(f"{path}: {key} must be a non-empty string")
     for key in _COUNTS:
