@@ -518,7 +518,7 @@ Format:
 - **Next:** the human runs `uv run pytest`; Codex review; the human merges.
 - **Blockers:** None.
 
-## PR (paper-final) — paper-final — 2026-12-06
+## PR #44 — paper-final — 2026-12-06
 - **Done:**
   - Imported the SigLIP run `siglip_b16-20261206T173057Z` (predictions, `val_threshold.json`, `results.{json,md}` only) into `results/step-4/lean/siglip_b16/`. Re-ran `compare` with six lean models: earlier rows reproduce exactly; added the exploratory `pretraining` family (siglip_b16:deit_s16), SigLIP vs. baselines and resnet50/mambavision_t vs. siglip_b16 as descriptive pairs. Refreshed `paper/figures/step4_{auroc,slot}` with six models.
   - `paper/main.tex`: SigLIP in Tables II–III, the models and recipe sections, and a pretraining-ablation paragraph (image-text pretraining did not help; both ViTs below ResNet-50 and MambaVision-T in distribution; on test_ood the order reverses between near-chance models; exploratory, single seed). New "Exploratory analyses" subsection with late fusion (`fusion_auroc`) and robustness (`robustness`). Abstract, contributions, discussion, future work and conclusion updated. SigLIP cited (ICCV 2023, verified on Crossref and arXiv).
