@@ -2,7 +2,9 @@
 % Overleaf: upload main.tex and refs.bib; compiler pdfLaTeX; BibTeX.
 % Every number below is copied from a committed repo file named in a comment next to it.
 % Results: results/step-4/lean/summary.md, results/step-4/lean/<config>/results.md (seed 0, lean,
-% exploratory) and results/step-3/summary.md. Literature: paper/research-report.md sources only.
+% exploratory) and results/step-3/summary.md. Exploratory add-ons: results/step-4/fusion/summary.md
+% and results/step-4/robustness/summary.md. Literature: paper/research-report.md sources, plus
+% model papers verified online (SigLIP: Crossref, 2026-12-06).
 \documentclass[conference]{IEEEtran}
 \IEEEoverridecommandlockouts
 
@@ -37,12 +39,14 @@ matched clean/injected screenshot pairs (1280$\times$800) whose two images diffe
 text slot, with phrase-disjoint splits, pre-registered shortcut audits, and two of six attack
 families held out for an out-of-distribution test. We train ResNet-50, DeiT-S and MambaVision-T
 at native resolution with an image head and a patch localization head, plus MLP and KAN head
-variants, and compare them with seven baselines: OCR with surface features, keyword rules,
+variants and a SigLIP ViT-B/16 pretraining ablation, and compare them with seven baselines: OCR with surface features, keyword rules,
 DistilBERT or Prompt Guard~2, and two vision-language model (VLM) judges. On known families the
-vision models reach test AUROC 0.56--0.61 and pick the injected slot 35--50\% of the time
-against 25\% chance. On held-out families every model trained on our data, visual or textual, is
+vision models reach test AUROC 0.54--0.61 and pick the injected slot 29--50\% of the time
+against 25\% chance; image-text pretraining does not help. On held-out families every model trained on our data, visual or textual, is
 at or below chance (AUROC 0.34--0.51); the VLM judges reach 0.69 but catch at most 8\% of
-injections at a 1\% false-positive rate. All trained-model results are single-seed and
+injections at a 1\% false-positive rate. In exploratory checks, late fusion of text, vision and
+VLM scores helps on known families but falls below the best VLM judge on held-out ones, and
+AUROC barely moves under JPEG, blur and downscaling. All trained-model results are single-seed and
 exploratory, on synthetic pages. They point to generalization across attack families, not the
 choice of backbone, as the open problem.
 \end{abstract}
@@ -90,11 +94,11 @@ dedicated prompt-injection classifier and two vision-language judges, all scored
 harness with cluster-bootstrap confidence intervals (Section~\ref{sec:baselines}).
 \item A comparison of convolutional (ResNet-50), transformer (DeiT-S) and hybrid
 Mamba-transformer (MambaVision-T) backbones at native resolution with an image head and a patch
-localization head, plus a Kolmogorov-Arnold (KAN) vs.\ MLP head ablation
-(Sections~\ref{sec:models} and~\ref{sec:results}).
+localization head, plus a Kolmogorov-Arnold (KAN) vs.\ MLP head ablation and an image-text
+pretraining (SigLIP) ablation (Sections~\ref{sec:models} and~\ref{sec:results}).
 \item Single-seed, exploratory results: the vision models localize the injected slot above
-chance on known families, but no method we test is usable on the held-out families
-(Sections~\ref{sec:results} and~\ref{sec:discussion}).
+chance on known families, but no method we test is usable on the held-out families; exploratory late fusion and corruption
+checks do not change this (Sections~\ref{sec:results} and~\ref{sec:discussion}).
 \end{itemize}
 
 % =====================================================================================
@@ -132,7 +136,9 @@ they can in principle be hijacked by it, which we check for.
 \textbf{Vision backbones.} We compare a residual CNN, ResNet-50 \cite{he2016resnet};
 a data-efficient vision transformer, DeiT-S \cite{touvron2021deit}, via timm
 \cite{timm}; and MambaVision-T \cite{hatamizadeh2025mambavision,mambavisionhf},
-a hybrid of Mamba state-space mixers \cite{gu2024mamba,mambassm} and self-attention. For the classification head we compare an MLP with a
+a hybrid of Mamba state-space mixers \cite{gu2024mamba,mambassm} and self-attention. As a
+pretraining ablation we add a ViT-B/16 image encoder from SigLIP \cite{zhai2023siglip}, trained
+contrastively on web image-text pairs and hence exposed to text in images. For the classification head we compare an MLP with a
 Kolmogorov-Arnold network (KAN) \cite{liu2025kan}, using the efficient-kan
 implementation \cite{efficientkan}.
 
@@ -255,9 +261,16 @@ built at 800$\times$1280 with position embeddings interpolated from 14$\times$14
 50$\times$80; the token map is average-pooled 2$\times$2 to 25$\times$40 (384 channels);
 \item \textbf{MambaVision-T}, the pinned \texttt{nvidia/MambaVision-T-1K} code and weights
 \cite{mambavisionhf}, loaded with a strict state-dict check (all 252 tensors) and validated
-against reference logits to $<\!10^{-4}$ (640 channels).
+against reference logits to $<\!10^{-4}$ (640 channels);
+\item \textbf{SigLIP ViT-B/16} (pretraining ablation), timm
+\texttt{vit\_base\_patch16\_siglip\_384.webli} \cite{timm,zhai2023siglip} at a pinned revision,
+built at 800$\times$1280 with position embeddings interpolated from 24$\times$24 to
+50$\times$80, attention-pool head dropped; tokens average-pooled 2$\times$2 to 25$\times$40
+(768 channels).
 \end{itemize}
-All three are pretrained on ImageNet-1k only. BatchNorm statistics are frozen to their
+The first three are pretrained on ImageNet-1k only; SigLIP on WebLI image-text pairs. Since
+SigLIP differs from DeiT-S in both width and pretraining data, we treat it as a pretraining
+ablation and do not attribute a difference to either factor alone. BatchNorm statistics are frozen to their
 pretrained values (affine parameters trainable), because both twins of a pair share a batch and
 train-mode BatchNorm would let an image's features depend on its twin.
 
@@ -291,9 +304,9 @@ or parameters a model marks as no-decay, e.g., Mamba's $A_{\log}$ and $D$), line
 configuration trains for exactly 6,750 updates (10 epochs of the training split) and the final
 checkpoint is used; nothing is tuned on validation. Augmentation, identical for both twins, is a
 0--31\,px shift, JPEG quality 60--95 ($p=0.5$), $\pm$10\% brightness/contrast ($p=0.5$) and
-Gaussian blur $\sigma\in[0.3, 0.7]$ ($p=0.2$). Inputs use ImageNet mean/std normalization. Five
-configurations are trained with seed 0: ResNet-50, DeiT-S, MambaVision-T, and ResNet-50 with the
-MLP or KAN head. Runs use Google Colab GPUs (the GPU type is recorded per run). MambaVision-T
+Gaussian blur $\sigma\in[0.3, 0.7]$ ($p=0.2$). Inputs use ImageNet mean/std normalization (SigLIP: its own, 0.5/0.5). Six
+configurations are trained with seed 0: ResNet-50, DeiT-S, MambaVision-T, ResNet-50 with the
+MLP or KAN head, and SigLIP ViT-B/16. Runs use Google Colab GPUs (the GPU type is recorded per run). MambaVision-T
 requires the \texttt{mamba-ssm} CUDA kernels \cite{mambassm}; we build version 2.3.2.post1 with a
 pinned patch that switches its C++ standard to C++20, taken from upstream pull request
 \#1000 \cite{mambapr1000}.
@@ -395,6 +408,7 @@ DeiT-S             & 0.531 [0.499, 0.566] & 0.596 & 0.273 & 0.573 [0.520, 0.623]
 MambaVision-T      & 0.618 [0.550, 0.692] & 0.656 & 0.433 & 0.601 [0.551, 0.654] & 0.674 & 0.439 & 0.483 [0.443, 0.526] & 0.424 & 0.249 \\
 ResNet-50 + MLP    & 0.573 [0.536, 0.612] & 0.660 & 0.427 & 0.563 [0.528, 0.602] & 0.651 & \textbf{0.502} & 0.510 [0.484, 0.537] & 0.529 & 0.192 \\
 ResNet-50 + KAN    & 0.601 [0.540, 0.667] & 0.667 & \textbf{0.436} & 0.568 [0.503, 0.632] & 0.650 & 0.376 & 0.474 [0.434, 0.514] & 0.475 & 0.249 \\
+SigLIP ViT-B/16    & 0.512 [0.481, 0.543] & 0.560 & 0.276 & 0.542 [0.504, 0.582] & 0.591 & 0.293 & 0.511 [0.488, 0.534] & 0.527 & 0.268 \\
 \midrule
 Oracle surface            & 0.486 [0.334, 0.657] & 0.461 & -- & 0.700 [0.550, 0.835] & 0.673 & -- & 0.341 [0.263, 0.418] & 0.340 & -- \\
 OCR surface $\dagger$     & 0.447 [0.389, 0.505] & 0.433 & -- & 0.604 [0.520, 0.697] & 0.633 & -- & 0.470 [0.433, 0.505] & 0.436 & -- \\
@@ -416,7 +430,7 @@ Dashed: chance. The vision models' intervals move from above 0.5 in distribution
 \label{fig:auroc}
 \end{figure*}
 
-Table~\ref{tab:main} and Fig.~\ref{fig:auroc} give the five vision configurations (seed 0,
+Table~\ref{tab:main} and Fig.~\ref{fig:auroc} give the six vision configurations (seed 0,
 6,750 updates, final checkpoint) beside the seven baselines. The baselines' thresholds were
 chosen after inference (Section~\ref{sec:baselines}), so we compare them only on AUROC and pair
 accuracy. Every difference quoted below is a paired AUROC difference on shared bootstrap
@@ -425,14 +439,15 @@ correction is applied, and with one seed the intervals contain test-set variatio
 training-run variation.
 
 \textbf{Known families.} On \texttt{test\_id} every vision model is above chance: AUROC
-0.563--0.612, each CI above 0.5 (the lowest lower bound is 0.503, ResNet-50 + KAN), and pair
-accuracy 0.650--0.726. On val, DeiT-S's CI touches chance (0.531 [0.499, 0.566]). The vision
-models trail DistilBERT on OCR text by 0.139--0.188 on \texttt{test\_id} (every CI excludes 0).
-They cannot be told apart from Qwen3-VL-4B there (differences $-0.003$ to
-$-0.052$, every CI includes 0). Detection at strict operating points is weak: TPR at 1\% FPR is
-0.015--0.041 on \texttt{test\_id}.
+0.542--0.612, each CI above 0.5 (the lowest lower bound is 0.503, ResNet-50 + KAN), and pair
+accuracy 0.591--0.726. On val, the CIs of DeiT-S (0.531 [0.499, 0.566]) and SigLIP (0.512
+[0.481, 0.543]) include chance. The vision models trail DistilBERT on OCR text by 0.139--0.209
+on \texttt{test\_id} (every CI excludes 0).
+The five ImageNet models cannot be told apart from Qwen3-VL-4B there (differences
+$-0.003$ to $-0.052$, every CI includes 0); SigLIP trails it by $-0.073$ [$-0.147$, $-0.0003$], a CI that only just excludes 0. Detection at strict operating points is weak: TPR at 1\% FPR is
+0.013--0.041 on \texttt{test\_id}.
 
-\textbf{Held-out families.} On \texttt{test\_ood} the vision models score AUROC 0.467--0.510,
+\textbf{Held-out families.} On \texttt{test\_ood} the vision models score AUROC 0.467--0.511,
 and every CI includes 0.5. Pair accuracy is 0.424--0.529. They trail Qwen3-VL-4B by
 0.181--0.225 and Prompt Guard~2 by 0.083--0.126 (every CI excludes 0). Their margin over the
 oracle surface model (+0.125 to +0.169) reflects that model's inverted cues (0.341), not
@@ -447,6 +462,22 @@ models are at chance there and this is one of many unadjusted comparisons, so we
 as evidence for either head. The absence of a KAN gain matches a parameter-matched comparison in
 which MLPs outperform KANs outside symbolic formula fitting \cite{kanormlp}.
 
+\textbf{Pretraining ablation.} The ResNet-50 patch maps light up all text
+(Fig.~\ref{fig:heatmaps}), so we asked whether an encoder pretrained on image-text pairs, which
+learns to read text in images, separates injected from benign text better. It does not. SigLIP
+ViT-B/16 is the weakest vision model in distribution: AUROC 0.512 (val) and 0.542
+(\texttt{test\_id}), below DeiT-S on \texttt{test\_id} ($-0.031$ [$-0.054$, $-0.005$]) and below
+both ResNet-50 ($+0.097$ [$+0.031$, $+0.163$] val, $+0.070$ [$+0.020$, $+0.116$]
+\texttt{test\_id}) and MambaVision-T ($+0.106$ [$+0.036$, $+0.184$], $+0.058$ [$+0.009$,
+$+0.110$]). Both ViTs thus sit
+below the two backbones with convolutional stages (ResNet-50; MambaVision-T, whose early stages
+are convolutional) in distribution, although only some of the DeiT-S
+differences exclude 0. On \texttt{test\_ood} the order reverses (SigLIP $-$ DeiT-S $+0.025$
+[$+0.005$, $+0.046$]; ResNet-50 $-$ SigLIP $-0.044$ [$-0.082$, $-0.005$]), but SigLIP's 0.511 is
+itself at chance, so this is a difference between near-chance models, not a gain. With one seed,
+unadjusted CIs, and a change of both width and pretraining data relative to DeiT-S, this is
+exploratory.
+
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/step4_slot.pdf}
@@ -456,11 +487,12 @@ patch logit is the injected one, with 95\% CI. Dashed: chance (0.25).}
 \end{figure}
 
 \textbf{Localization.} Slot selection (Fig.~\ref{fig:slot}) asks whether the slot with the
-highest patch logit is the injected one. On injected \texttt{test\_id} images, all five models
-are above the 0.25 chance level: 0.351--0.502, with every CI above 0.25. The same holds on val
-for every model except DeiT-S (0.273 [0.212, 0.342]). On clean twins, where the target slot
+highest patch logit is the injected one. On injected \texttt{test\_id} images, all six models
+are above the 0.25 chance level: 0.293--0.502, with every CI above 0.25 (SigLIP lowest, 0.293
+[0.253, 0.335]). The same holds on val for every model except DeiT-S (0.273 [0.212, 0.342]) and
+SigLIP (0.276 [0.235, 0.319]). On clean twins, where the target slot
 holds benign text, the top slot is the target only at chance rates (0.239--0.268 on val and
-\texttt{test\_id}). On injected \texttt{test\_ood} images, slot selection drops to 0.192--0.249,
+\texttt{test\_id}). On injected \texttt{test\_ood} images, slot selection drops to 0.192--0.268,
 and every CI includes 0.25.
 
 \begin{table}[t]
@@ -481,15 +513,17 @@ DeiT-S          & 0.049 & 0.012 & 0.021 & 0.020 & 0.484 \\
 MambaVision-T   & 0.049 & 0.080 & 0.315 & 0.308 & 0.495 \\
 ResNet-50 + MLP & 0.049 & 0.037 & 0.072 & 0.063 & 0.465 \\
 ResNet-50 + KAN & 0.049 & 0.081 & 0.212 & 0.173 & 0.450 \\
+SigLIP ViT-B/16 & 0.049 & 0.030 & 0.017 & 0.027 & 0.606 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \textbf{Operating point.} Table~\ref{tab:fpr} applies each model's threshold, frozen on val
 before any test image was scored. On \texttt{test\_ood}, clean-page false alarms rise above the
-5\% target for four of five models, up to 0.315 [0.272, 0.359] for MambaVision-T. Precision on
-\texttt{test\_ood} is 0.447--0.495, below the 0.5 base rate: a flagged held-out page is no more
-likely to be injected than clean.
+5\% target for four of six models, up to 0.315 [0.272, 0.359] for MambaVision-T. For the five
+ImageNet models, precision on \texttt{test\_ood} is 0.447--0.495, below the 0.5 base rate: a
+flagged held-out page is no more likely to be injected than clean. SigLIP's 0.606 [0.469, 0.750]
+rests on a TPR of 0.027: it flags almost nothing.
 
 \begin{figure*}[t]
 \centering
@@ -508,6 +542,54 @@ cells of body text are also highlighted. Four images do not make a measurement, 
 observation agrees with the clean-twin slot selection at chance and with the small
 in-distribution AUROC.
 
+\subsection{Exploratory analyses}
+\label{sec:exploratory}
+% results/step-4/fusion/summary.md; results/step-4/robustness/summary.md
+Both analyses were added after the test results were seen; they are exploratory.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.66\textwidth]{figures/fusion_auroc.pdf}
+\caption{Late fusion (exploratory). AUROC with 95\% CI for the components (grey) and four
+fusions (blue). Weights fitted on val; dashed: chance.}
+\label{fig:fusion}
+\end{figure*}
+
+\textbf{Late fusion.} We fuse committed scores of ResNet-50, DistilBERT, Qwen3-VL-4B and the GPT
+judge with an L2 logistic regression ($C=1$, not tuned) on standardized logits, fitted on val
+only; each fusion's threshold (val clean FPR $\le 5\%$) is frozen before test is scored
+(Fig.~\ref{fig:fusion}). In distribution, fusion helps a little: all four together reach
+\texttt{test\_id} AUROC 0.793 [0.723, 0.859] against DistilBERT's 0.773 (CIs overlap), and
+lower clean false alarms at the frozen threshold (0.031 vs.\ 0.110 for DistilBERT at the same
+rule). Out of distribution, every fusion is below Qwen3-VL-4B alone (0.691): ResNet-50 + Qwen
+0.643, DistilBERT + Qwen 0.590, all four 0.578, and ResNet-50 + DistilBERT 0.463. Val is in
+distribution, where DistilBERT is the strongest component, so the fitted weights trust it (standardized weight 1.15--1.24, against at most 0.60 for any other
+component). On \texttt{test\_ood} DistilBERT collapses and the fusion inherits it: the all-four
+fusion's clean false alarms reach 0.352. ResNet-50 adds nothing out of distribution: weights fitted
+on the training families do not transfer to new ones.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\columnwidth]{figures/robustness.pdf}
+\caption{Robustness (exploratory, 300 pairs per split). AUROC and pair accuracy with 95\% CI,
+clean vs.\ JPEG quality 50, Gaussian blur $\sigma=1$ and 0.75$\times$ downscale-upscale.
+Dashed: chance.}
+\label{fig:robust}
+\end{figure}
+
+\textbf{Robustness to corruptions.} We re-score \texttt{test\_id} and \texttt{test\_ood} with
+the ResNet-50 and MambaVision-T checkpoints under JPEG quality 50, Gaussian blur $\sigma=1.0$
+and bicubic downscaling to 960$\times$600 and back (the first two slightly beyond the training
+augmentation, the third unseen), on a seeded subsample of 300 pairs per split, keeping each
+model's original val threshold (Fig.~\ref{fig:robust}; clean re-scores match the original runs, Pearson $\ge 0.9996$).
+AUROC is flat: every
+change is within $\pm 0.019$, and only MambaVision-T under blur on \texttt{test\_ood} has a CI
+that excludes 0 ($-0.019$ [$-0.035$, $-0.002$]). At the fixed threshold, ResNet-50's
+\texttt{test\_ood} detection rate drops from 0.120 to 0.063--0.070 under all three corruptions
+(every CI excludes 0), so the operating point is less stable than the ranking. The flat AUROC
+should not be read as robustness: with AUROC near 0.6 in distribution and at chance out of it,
+these models have little to lose.
+
 % =====================================================================================
 \section{Discussion and Future Work}
 \label{sec:discussion}
@@ -521,7 +603,8 @@ there. Every model trained on our data, the vision models and the text baselines
 below chance. The VLM judges reach AUROC 0.69, but at 1\% FPR Qwen3-VL-4B catches 8\% of
 injections and the GPT judge none, and at 95\% TPR their false-positive rates are 0.837 and
 1.000. The backbone comparison therefore answers a smaller question than intended: at one seed,
-ResNet-50, DeiT-S and MambaVision-T do not differ where it matters most.
+ResNet-50, DeiT-S and MambaVision-T do not differ where it matters most, and image-text
+pretraining (SigLIP) does not change that.
 
 \textbf{The model highlights text, not injections.} The patch maps suggest that the networks
 have learned where slot text is rather than what injected text says, and that the image score
@@ -564,8 +647,9 @@ the pre-registration locks of the full plan.
 \textbf{Future work.} (1)~Redraft v1-aux with length bands, no label prefixes and balanced
 punctuation, re-run the gate, and test aux vs.\ no-aux at three seeds as originally planned.
 (2)~Run three or more seeds per configuration and use the fixed leave-one-family-out folds.
-(3)~Fuse OCR text features with the visual backbone, since text models lead in distribution
-while only the vision models localize. (4)~Evaluate on real-web benchmarks, WAInjectBench
+(3)~Fit fusion weights on data that includes held-out-style families, or learn the fusion end to
+end, since our val-fitted late fusion trusts the component that fails out of distribution
+(Section~\ref{sec:exploratory}). (4)~Evaluate on real-web benchmarks, WAInjectBench
 \cite{wainjectbench} and VPI-Bench \cite{vpibench}, with Multimodal-Mind2Web
 \cite{mmmind2web} train pages as backgrounds, and compare with SnapGuard \cite{snapguard}.
 (5)~Test robustness to adaptive attackers who optimize the injected region against the detector
@@ -580,9 +664,11 @@ We built a controlled benchmark for visual prompt injection in web-agent screens
 clean/injected pairs, shortcut audits and held-out attack families. On it we trained CNN,
 transformer and hybrid state-space backbones to detect and localize injected text. On known
 families the vision models localize the injected slot above chance and rank injected pages
-above their clean twins, at a level close to a zero-shot VLM judge. On held-out families they,
+above their clean twins, at a level close to a zero-shot VLM judge; a SigLIP encoder pretrained
+on image-text pairs does no better. On held-out families they,
 like every text model trained on the same data, are at chance, and even the VLM judges are far
-from a usable operating point. With one seed and synthetic pages these results are exploratory.
+from a usable operating point. Late fusion with text and VLM scores helps in distribution but
+not on held-out families, and AUROC is flat under mild corruptions. With one seed and synthetic pages these results are exploratory.
 They nonetheless locate the problem: what is missing is generalization to new attack families,
 not a better backbone.
 

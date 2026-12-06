@@ -1,7 +1,7 @@
 """Step 4 lean figures: ``uv run python scripts/step4_figures.py --grids <resnet50 run>/checkpoints``.
 
 Writes to paper/figures/ (PDF + PNG):
-  step4_auroc.*      AUROC [95% CI] per split, 5 lean models + the 7 post-hoc Step 3 baselines
+  step4_auroc.*      AUROC [95% CI] per split, 6 lean models + the 7 post-hoc Step 3 baselines
   step4_slot.*       slot-selection accuracy on injected images [95% CI] vs 0.25 chance
   step4_heatmaps.*   ResNet-50 patch-logit overlays for 4 test images
 
@@ -32,7 +32,7 @@ from PIL import Image
 from promptshield.eval.dataset import load_eval_dataset
 from promptshield.eval.slots import select, target_position
 
-LEAN = ("resnet50", "deit_s16", "mambavision_t", "resnet50_mlp", "resnet50_kan")
+LEAN = ("resnet50", "deit_s16", "mambavision_t", "resnet50_mlp", "resnet50_kan", "siglip_b16")
 BASELINES = ("oracle_surface", "ocr_surface", "keyword_rules", "distilbert", "prompt_guard_2",
              "qwen3_vl_4b", "gpt_6_luna_judge")
 SPLITS = ("val", "test_id", "test_ood")
@@ -57,7 +57,7 @@ def _save(fig, out: Path, name: str) -> None:
 def auroc_figure(out: Path) -> None:
     rows = [(m, _results(Path("results/step-4/lean") / m), LEARNED) for m in LEAN]
     rows += [(b + " †", _results(Path("results/step-4/step3-rows") / b), BASE) for b in BASELINES]
-    fig, axes = plt.subplots(1, 3, figsize=(7.2, 3.4), sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(7.2, 3.6), sharey=True)
     y = np.arange(len(rows))[::-1]
     for ax, split in zip(axes, SPLITS):
         for yy, (_, res, color) in zip(y, rows):
@@ -78,7 +78,7 @@ def auroc_figure(out: Path) -> None:
 
 
 def slot_figure(out: Path) -> None:
-    fig, axes = plt.subplots(1, 3, figsize=(7.2, 1.9), sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.15), sharey=True)
     y = np.arange(len(LEAN))[::-1]
     for ax, split in zip(axes, SPLITS):
         for yy, m in zip(y, LEAN):
