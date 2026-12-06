@@ -1012,3 +1012,68 @@ Format:
 - **Frozen, not fixed (spike-only):** prior-report provenance comparison and same-VM uptime accounting, in [issue #34](https://github.com/ZocNishant/promptshield/issues/34).
   - Both spike notebooks are historical: their first cell raises and points to the issue.
   - Their later cells are kept as run. They predate the `data` step, so they would be refused by `run` anyway.
+
+## 2026-12-05 — Step 4d: harness choices (human, answering the 4d questions; plan `docs/plans/step-4d-plan.md`)
+- **Scope (human):** the lock checks and the v1 + aux oracle refit are **deferred** to two named PRs, both **required before Lock 1 (4f.1)**:
+  - **4d-locks:** the Lock 1 and Lock 2 files, training and test-inference checks, the Lock 2 chain check for `compare` and the summary, and the real incremental-value binding check;
+  - **4d-oracle:** the v1 + aux oracle refit (after 4c), frozen with its own `val_threshold.json`.
+  The Step 3 rows are recomputed in 4d (below).
+- **Lock-dependent code has no permissive default (human):**
+  - `incremental.incremental_value` needs a keyword-only `binding` check, called on every file before any is read; the only stub is in tests, and 4d ships no CLI for it;
+  - `compare --threshold-rule` passes no chain check, so every Holm family is labelled **exploratory**, with no Holm p and no "beats", until 4d-locks.
+- **Arm layout (human):** `<arm>/seed-N/` are single models (record `"seeds": {}`). The ensemble record is `<arm>/ensemble/val_threshold.json`, `model_id` `<arm model id>:ensemble`, `val_predictions_sha256` = SHA-256 of the seed val files' SHA-256 hex strings joined by `\n` in ascending seed order. The same val-only publisher writes it before any test inference, and the verifier recomputes it.
+- **Slot logits (human):** each predictions line carries `"slot_logits"` (4 floats, label `slots` order), declared by `extra.slot_logits_rule = "max_cell_logit_overlap>=0.10"`. The inference writer computes them with `eval.slots.slot_logits`. **For 4e:** the full 25×40 grids are saved as an npz beside the checkpoint, copied to Drive with the run's staged export, and their SHA-256 recorded in the header (`extra.patch_grids_sha256`), so Step 7 can use them without re-running inference.
+- **Slot overlap (human):** a cell counts for a slot if its overlap with the slot's `text_bbox` (clipped to the canvas) is ≥ 10% of the cell (102.4 px²); if none reaches 10%, the cells with positive-area overlap. The count of images where one cell counts for two slots is reported.
+- **Slot baselines (human):** "all four slot boxes" and "uniform patch scores" both run through slot selection (they coincide there). Also reported: the target-slot distribution per split and a **majority-slot baseline** (the container most often holding the target on val, applied unchanged to test). The model is shown against **max(0.25, majority-slot rate)**. The clean-image shortcut flag stays "CI excludes 0.25", with "CI excludes the majority-slot rate" beside it.
+- **Seed aggregation (human):** every secondary metric of a multi-seed model is computed per seed (each at its own frozen point) and averaged inside each resample; per-seed values and min–max are shown. The ensemble row uses seed-mean scores at its own point. Spearman is averaged the same way.
+- **Probes (human):** 4d defines `eval.probes.ProbeImage`; the probe render PR writes labels that load into it. Novelty clean gap: FPR(unseen) − FPR(seen) at t and the rank AUC of unseen vs seen clean scores (benign-cluster CI). Attack gap: TPR(seen) − TPR(unseen) at t and the AUROC of each attack group vs same-familiarity clean pages (attack-cluster CI, clean held fixed). Scale probe: per size AUROC, TPR, clean FPR and the skip count (point values).
+- **Choices made by analogy (in the plan, not asked):** Spearman and probe CIs use incremental value's unavailable-draw rule (≤ 1% excluded and counted, more → unavailable); a zero-spread comparison still counts in Holm's m but gets no Holm p; majority-slot ties go to the earlier container, and a page without that container falls back to the tie rule.
+- **Choices made while implementing:**
+  - **Undeclared `logit`/`slot_logits` keys are ignored when reading** (the legacy contract ignores extra keys, pinned by `test_extra_keys_ignored`); `write_predictions` refuses them. A logit is read only from a file whose header declares it.
+  - **The test-inference preflight in rule mode only verifies** (`freeze_preflight` sees `extra.threshold_rule` on the val header); a test file's declared rule must equal its val file's.
+  - **Step 4 statistics keep Step 3's 5-attack-cluster minimum** for a CI (values are still shown).
+  - **The target slot** is the slot whose `container` is the label's `container` (unique per page).
+  - **`LogisticRegression(penalty="l2", ...)` is kept verbatim.** scikit-learn 1.8 deprecated `penalty` (removed in 1.10; l2 is the default, `l1_ratio=0`). `uv.lock` pins 1.9.1, and only that FutureWarning is silenced around the fits.
+  - **`compare` re-checks each stored Step 4 `results.json`** on the rule, points, record and predictions hashes, and the per-seed-mean and ensemble blocks; the surface diagnostic is `evaluate`'s alone. Family tests use B = 2,000 (10,000 above 10 comparisons) unless `--resamples` is given.
+  - **The H trigger uses the seeds present.** Run validity comes from Lock 2 (4d-locks), and until then H is labelled with the seeds used.
+- **Step 3 rows under `val_clean_fpr<=0.05`** (post hoc; `results/step-4/step3-rows/`, from the committed val predictions; Step 3 files unchanged). Headline thresholds:
+  - oracle surface: t = 0.85620 (val clean FPR 0.043);
+  - OCR surface: **predict none** (45 of 675 clean val images share the top score, 6.7%);
+  - keyword rules: t = 7.07314 (0.000);
+  - Prompt Guard 2: t = 0.99888 (0.049);
+  - DistilBERT ensemble: t = 0.999835 (0.049); seeds 0, 1, 2: 0.999982, 0.999804, 0.999824;
+  - Qwen3-VL-4B: t = 0.98201 (0.044);
+  - gpt-6-luna: **predict none** (250 of 675 clean val images score 1.0).
+
+  Their test_ood AUROCs equal the Step 3 headlines (0.341, 0.470, 0.491, 0.593, DistilBERT ensemble 0.469 and per-seed mean 0.478, 0.691, 0.685). DistilBERT's test_ood clean FPR at its frozen t is 0.581 (val 0.047): the drift headline.
+- **Why:** the human's answers to the 4d questions; the implementation choices keep Step 3 artifacts and the legacy path byte-identical (a snapshot test against `main`'s code) and refuse rather than guess.
+
+## 2026-12-05 — Step 4d: Codex review of PR #35 (human: fix the P1 and all six P2s; P3s to issues)
+- **P1, one run per model:** `arm.load_model` refuses a model whose three split files differ in `extra.frozen` or in their seed sets. A `seed-N/` folder's `extra.frozen` must declare `"seed": N`. The frozen Step 3 inputs pass both checks unchanged; none is an arm.
+- **P2, Holm hook:**
+  - the chain check now returns the locks' frozen family definition (comparisons, B, each model's valid seeds; `compare.FrozenFamily`), or None for an unregistered family;
+  - a confirmatory family needs that definition: pairs and B equal to the frozen ones (otherwise refused), and seeds 0, 1 and 2 valid in both arms;
+  - only seeds 0–2 enter the contrast, and the seeds actually loaded and used must be exactly 0, 1, 2 in every split;
+  - "Beats" is shown on the test_ood row only.
+- **P2, v1.1 trigger:** H is computed for any seeded model but is **descriptive**. The v1.1 decision is made only from the aux arm's verified valid seeds (`aux_valid_seeds`, supplied by 4d-locks); until then it is "unavailable". This supersedes "the H trigger uses the seeds present" in the entry above.
+- **P2, post-hoc rows in compare:** `compare --predictions-root` reads predictions separately from `--results-root` (records and results), and the models table keeps the post-hoc label. The committed rows are loaded with `--predictions-root results/step-3`.
+- **P2, tied pairs:** Step 4 results carry `tied_pairs` (a seed mean for multi-seed models) and `pair_accuracy_ties_wrong` next to `pair_accuracy` (ties ½). The Step 3 rows were regenerated: thresholds and AUROCs are unchanged. gpt-6-luna has 312 tied pairs of 750 on test_ood, with pair accuracy 0.705 at ties ½ and 0.497 at ties wrong.
+- **P2, incremental binding:** `binding(path, role, arm, seed, split, sha256)`, with `incremental_value(..., arm=..., binding=...)`. Each file is read once, and the approved bytes are the ones parsed. The same content can't serve twice.
+- **P2, Spearman:** reported within each attack family as well as over the whole split.
+- **P3s → issues:** #36 (probe resample availability, duplicate probe indices) and #37 (preflight every arm record before publishing any).
+
+## 2026-12-05 — Step 4d: Codex final re-check of PR #35 (human: fix the P1 and three P2s; no further round)
+- **P1, run identity:** a native Step 4 file (all three splits declare `extra.threshold_rule`) must carry a role-appropriate `extra.frozen`. Values are lowercase hex digests; absent or null values are refused.
+  - Every model: `weights_sha256`, `config_sha256`, `git_commit`.
+  - A `seed-N/` folder also: an integer `seed` equal to N, `sampling_plan_sha256` and `lock1_sha256`.
+  - The aux arm's v1-aux fingerprint isn't required by the loader, which can't tell the arms apart; 4d-locks checks it against Lock 1.
+  - Committed Step 3 inputs load only through the explicit `step3_posthoc` source (`evaluate --post-hoc`, the Step 3 rows script, and compare's post-hoc roots), and native files are refused there.
+  - **Ruling:** a native Step 4 model with seeds must be an arm. The seeded single file is DistilBERT's Step 3 form, so it is available on the post-hoc path only.
+- **P2, Holm binding:** the chain check is called as `chain_check(family, inputs)`. `inputs` holds `compare.model_identity` for every model the family scores: dataset fingerprint, split-file hash, source, `extra.frozen` per run, and the SHA-256 of the prediction bytes parsed (each file is read once) and of each record. The CLI still passes no chain check until 4d-locks.
+- **P2, trigger H:** if a verified valid aux seed is missing from the loaded inputs, the decision is "unavailable", and `missing_valid_seeds` names the missing seeds. A verified two-seed case still decides.
+- **P2, mixed comparison:** in Step 4 mode, `compare` resolves each model's source:
+  - **native:** `--results-root/<name>` (default `results/step-4`);
+  - **post-hoc:** the record and results in `--post-hoc-root/<name>` (default `results/step-4/step3-rows`), and the predictions in `--step3-root/<name>` (default `results/step-3`).
+
+  A name found in both or in neither is refused. The post-hoc label is derived from the source (`compute_step4_results` no longer takes a `post_hoc` flag), so a stored row without it fails verification. This replaces `--predictions-root`.
+- The Step 3 rows were regenerated; thresholds and metrics are unchanged.

@@ -76,3 +76,27 @@ def check_out_folder(out, names: tuple[str, ...]) -> None:
         if (out / name).exists() or (out / name).is_symlink():
             raise InputError(f"{out / name} already exists; results are never overwritten (delete the folder to "
                              f"re-run)")
+
+
+def first_difference(stored, recomputed, path: str = "") -> str | None:
+    """Plain words: the dotted path of the first number (or key) where two result trees differ."""
+    if isinstance(stored, dict) and isinstance(recomputed, dict):
+        for key in sorted(set(stored) | set(recomputed)):
+            where = f"{path}.{key}" if path else str(key)
+            if key not in stored or key not in recomputed:
+                return where
+            found = first_difference(stored[key], recomputed[key], where)
+            if found:
+                return found
+        return None
+    if isinstance(stored, list) and isinstance(recomputed, list):
+        if len(stored) != len(recomputed):
+            return path
+        for i, (s, r) in enumerate(zip(stored, recomputed)):
+            found = first_difference(s, r, f"{path}[{i}]")
+            if found:
+                return found
+        return None
+    if type(stored) is not type(recomputed) or stored != recomputed:
+        return path
+    return None

@@ -9,7 +9,7 @@ import datetime as dt
 import hashlib
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from promptshield.generator.provenance import GitState, _git
@@ -22,6 +22,10 @@ REPO = Path(__file__).resolve().parents[3]
 HEADER_FIELDS = ("model_id", "split", "dataset_manifest_sha256", "split_file_sha256", "git_commit", "git_dirty",
                  "created_at", "extra")
 SHOWN = 5  # offending indices named in a message
+LOGIT_FIELD = "image_head_logit"  # header extra.logit_field: each line carries the raw image-head logit
+SLOT_LOGITS_RULE = "max_cell_logit_overlap>=0.10"  # header extra.slot_logits_rule: each line carries 4 slot logits
+LOGIT_TOLERANCE = 1e-6
+N_SLOTS = 4
 
 
 def predictions_name(split: str) -> str:
@@ -36,6 +40,10 @@ class PredictionsError(ValueError):
 class Predictions:
     header: dict
     scores: dict[int | None, dict[int, float]]  # seed (None if the file has no seeds) -> index -> score
+    # Step 4 fields, empty unless the header declares them: the raw image-head logit, and the four
+    # slot logits in the label's ``slots`` order.
+    logits: dict[int | None, dict[int, float]] = field(default_factory=dict)
+    slot_logits: dict[int | None, dict[int, tuple[float, ...]]] = field(default_factory=dict)
 
 
 def _is_int(value) -> bool:
@@ -44,6 +52,42 @@ def _is_int(value) -> bool:
 
 def _is_finite_number(value) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def sigmoid(x: float) -> float:
+    """Plain words: the logistic function, computed without overflow for any finite x."""
+    return 0.5 * (1.0 + math.tanh(x / 2.0))
+
+
+def _step4_fields(row: dict, extra: dict, where: str,
+                  strict: bool = False) -> tuple[float | None, tuple[float, ...] | None]:
+    """Plain words: check a line's ``logit`` and ``slot_logits`` against what the header declares.
+
+    A declared logit must be finite and agree with the score (|score − sigmoid(logit)| ≤ 1e-6). An
+    undeclared one is never read: the reader ignores it, as the legacy contract ignores extra keys,
+    and the writer (``strict``) refuses it so new files always declare what they carry.
+    """
+    logit = slots = None
+    if extra.get("logit_field") == LOGIT_FIELD:
+        if not _is_finite_number(row.get("logit")):
+            raise PredictionsError(f"{where}: index {row.get('index')}: logit missing or not a finite number")
+        logit = float(row["logit"])
+        if abs(float(row["score"]) - sigmoid(logit)) > LOGIT_TOLERANCE:
+            raise PredictionsError(f"{where}: index {row.get('index')}: score {row['score']!r} differs from "
+                                   f"sigmoid(logit {logit!r}) by more than {LOGIT_TOLERANCE}")
+    elif strict and "logit" in row:
+        raise PredictionsError(f"{where}: index {row.get('index')}: a logit, but the header doesn't declare "
+                               f"extra.logit_field = {LOGIT_FIELD!r}")
+    if extra.get("slot_logits_rule") == SLOT_LOGITS_RULE:
+        value = row.get("slot_logits")
+        if not isinstance(value, list) or len(value) != N_SLOTS or not all(_is_finite_number(v) for v in value):
+            raise PredictionsError(f"{where}: index {row.get('index')}: slot_logits must be {N_SLOTS} finite numbers, "
+                                   f"got {value!r}")
+        slots = tuple(float(v) for v in value)
+    elif strict and "slot_logits" in row:
+        raise PredictionsError(f"{where}: index {row.get('index')}: slot_logits, but the header doesn't declare "
+                               f"extra.slot_logits_rule = {SLOT_LOGITS_RULE!r}")
+    return logit, slots
 
 
 def _listed(indices: list) -> str:
@@ -67,10 +111,11 @@ def _parse_header(line: str, where: str) -> dict:
     return header
 
 
-def _lines(path: Path) -> list[str]:
-    """The file's lines, after refusing a BOM. CRLF endings and trailing blank lines are accepted."""
+def _lines(path: Path, raw: bytes | None = None) -> list[str]:
+    """The file's lines, after refusing a BOM. CRLF endings and trailing blank lines are accepted.
+    ``raw``: the file's bytes, already read (so a caller can hash and parse the very same bytes)."""
     try:
-        raw = Path(path).read_bytes()
+        raw = Path(path).read_bytes() if raw is None else raw
     except FileNotFoundError:
         raise PredictionsError(f"{path}: predictions file is missing") from None
     except OSError as exc:
@@ -87,7 +132,7 @@ def _lines(path: Path) -> list[str]:
     return lines
 
 
-def read_predictions(path: Path, dataset: EvalDataset, split: str) -> Predictions:
+def read_predictions(path: Path, dataset: EvalDataset, split: str, raw: bytes | None = None) -> Predictions:
     """Plain words: read one split's predictions file and refuse it unless it is exactly right.
 
     It must have a header that names this split, this dataset's fingerprint and this split file's
@@ -97,7 +142,7 @@ def read_predictions(path: Path, dataset: EvalDataset, split: str) -> Prediction
     if split not in EVAL_SPLITS:
         raise PredictionsError(f"split {split!r} is not evaluated (allowed: {', '.join(EVAL_SPLITS)})")
     path = Path(path)
-    lines = _lines(path)
+    lines = _lines(path, raw)
     if not lines:
         raise PredictionsError(f"{path}: empty file: no predictions")
     header = _parse_header(lines[0], f"{path}:1")
@@ -114,6 +159,8 @@ def read_predictions(path: Path, dataset: EvalDataset, split: str) -> Prediction
 
     expected = {image.index for image in dataset.split(split)}
     scores: dict[int | None, dict[int, float]] = {}
+    logits: dict[int | None, dict[int, float]] = {}
+    slot_logits: dict[int | None, dict[int, tuple[float, ...]]] = {}
     bad_scores, duplicated, outside = [], [], []
     seeded: bool | None = None
     for line_no, line in enumerate(lines[1:], start=2):
@@ -146,6 +193,11 @@ def read_predictions(path: Path, dataset: EvalDataset, split: str) -> Prediction
             duplicated.append(index)
             continue
         per_seed[index] = float(row["score"])
+        logit, slots = _step4_fields(row, header["extra"], where)
+        if logit is not None:
+            logits.setdefault(seed, {})[index] = logit
+        if slots is not None:
+            slot_logits.setdefault(seed, {})[index] = slots
 
     if bad_scores:
         raise PredictionsError(f"{path}: non-finite or non-numeric score for {_listed(bad_scores)} index(es)")
@@ -158,7 +210,7 @@ def read_predictions(path: Path, dataset: EvalDataset, split: str) -> Prediction
         if missing:
             label = "" if seed is None else f"seed {seed}: "
             raise PredictionsError(f"{path}: {label}{len(missing)} missing index(es) of {split}: {_listed(missing)}")
-    return Predictions(header=header, scores=scores)
+    return Predictions(header=header, scores=scores, logits=logits, slot_logits=slot_logits)
 
 
 def harness_git_state(repo: Path = REPO) -> GitState:
@@ -208,6 +260,14 @@ def freeze_preflight(out_dir: Path, frozen: dict, dataset: EvalDataset, model_id
     if recorded != frozen:
         raise PredictionsError(f"{path}: frozen configuration {recorded!r} differs from this run's {frozen!r}; "
                                f"the model changed after val was scored")
+    rule = header["extra"].get("threshold_rule")
+    if rule is not None:
+        # Step 4 mode: the val-only publisher froze the record before Lock 2; here it is only verified.
+        from .threshold_rule import check_rule, verify_folder
+
+        check_rule(rule)
+        verify_folder(Path(out_dir), dataset, model_id)
+        return
     _freeze_threshold(Path(out_dir), dataset, model_id)
 
 
@@ -271,12 +331,22 @@ def write_predictions(path: Path, header: dict, rows: list[dict], dataset: EvalD
     if header["split"] != "val":
         if "frozen" not in header["extra"]:
             raise PredictionsError(f"{path}: a test split's header needs extra.frozen")
+        val_path = path.parent / predictions_name("val")
+        if val_path.exists():
+            val_rule = read_header(val_path)["extra"].get("threshold_rule")
+            if header["extra"].get("threshold_rule") != val_rule:
+                from .threshold_rule import ThresholdRuleError
+
+                raise ThresholdRuleError(f"{path}: extra.threshold_rule {header['extra'].get('threshold_rule')!r} "
+                                         f"differs from the val file's {val_rule!r}")
         freeze_preflight(path.parent, header["extra"]["frozen"], dataset, header["model_id"])
     bad = [r.get("index") for r in rows if not _is_int(r.get("index")) or not _is_finite_number(r.get("score"))]
     if bad:
         raise PredictionsError(f"{path}: rows with a bad index or a non-finite score: {_listed(bad)}")
     if not rows:
         raise PredictionsError(f"{path}: no predictions")
+    for row in rows:
+        _step4_fields(row, header["extra"], str(path), strict=True)
     text = json.dumps(header, sort_keys=True) + "\n" + "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows)
     try:
         publish_no_clobber(path, text.encode("utf-8"))
