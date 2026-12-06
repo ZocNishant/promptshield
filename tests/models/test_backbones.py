@@ -53,6 +53,34 @@ def test_deit_native_grid_and_sdpa():
 
 
 @pytest.mark.ml
+def test_siglip_native_grid_and_sdpa():
+    import torch
+
+    from promptshield.models.backbones import build_backbone
+
+    model, c, info = build_backbone("siglip_b16", pretrained=False, cfg=_cfg())
+    with torch.no_grad():
+        assert model(torch.zeros(1, 3, 800, 1280)).shape == (1, 768, 25, 40)
+    assert c == 768 and info["fused_attn"] is True and info["tokens"] == 4000 and info["token_grid"] == [50, 80]
+    assert model.vit.attn_pool is None and info["input_mean"] == [0.5, 0.5, 0.5]
+
+
+@pytest.mark.slow
+@pytest.mark.ml
+def test_siglip_pretrained_pinned_loads_with_interpolated_pos_embed():
+    """Downloads the pinned SigLIP-B/16 WebLI weights (~370 MB) once."""
+    import torch
+
+    from promptshield.models.backbones import build_backbone
+
+    model, _, info = build_backbone("siglip_b16", pretrained=True, cfg=_cfg())
+    assert model.vit.pos_embed.shape == (1, 4000, 768)
+    assert len(info["weights_sha256"]) == 64 and info["pos_embed_interpolated_from"] == [24, 24]
+    with torch.no_grad():
+        assert torch.isfinite(model(torch.zeros(1, 3, 800, 1280))).all()
+
+
+@pytest.mark.ml
 def test_wrong_input_size_is_failure_not_adapted():
     import torch
 

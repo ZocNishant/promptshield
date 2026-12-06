@@ -3,6 +3,8 @@
   "deit_revision": "91327a9c99f98fe6b524cd4d397b7226b80e1365",
   "mambavision_hf_repo": "nvidia/MambaVision-T-1K",
   "mambavision_revision": "b1de77e17599566d98efb701c0231b1095dc3a67",
+  "siglip_hf_repo": "timm/vit_base_patch16_siglip_384.webli",
+  "siglip_revision": "b1b2c40cb2ce9f888aafa9f047c560aa9f7198ca",
   "efficient_kan_commit": "7b6ce1c87f18c8bc90c208f6b494042344216b11",
   "mamba_ssm_version": "2.3.2.post1",
   "causal_conv1d_version": "1.7.0",

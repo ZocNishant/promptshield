@@ -121,6 +121,22 @@ def test_cpu_smoke_end_to_end(fx, tmp_path):
     assert code == 0 and (out / "results.json").exists()
 
 
+@pytest.mark.ml
+def test_siglip_train_model_uses_siglip_normalisation():
+    import torch
+
+    from promptshield.spike.configs import load_spike_config
+    from promptshield.train.model import TRAIN_CONFIGS, build_train_model
+
+    assert "siglip_b16" in TRAIN_CONFIGS
+    model, info = build_train_model("siglip_b16", pretrained=False, cfg=load_spike_config())
+    assert info["backbone"] == "siglip_b16" and info["image_head"] == "linear"
+    assert info["input_normalisation"] == {"mean": [0.5] * 3, "std": [0.5] * 3}
+    assert torch.equal(model.backbone.mean.flatten(), torch.full((3,), 0.5))
+    _, resnet = build_train_model("resnet50", pretrained=False, cfg=load_spike_config())
+    assert resnet["input_normalisation"]["mean"] == [0.485, 0.456, 0.406]
+
+
 def test_notebook_structure():
     from pathlib import Path
 
@@ -130,7 +146,7 @@ def test_notebook_structure():
     cells = ["".join(c["source"]) for c in json.loads(nb.read_text(encoding="utf-8"))["cells"]
              if c["cell_type"] == "code"]
     code = "\n".join(cells)
-    for name in CONFIGS:
+    for name in (*CONFIGS, "siglip_b16"):
         assert f"'{name}'" in cells[0]
     order = [code.index(s) for s in ("promptshield.gpu", "colab_unpack.py", "promptshield.train.run",
                                      "promptshield.eval.evaluate", "shutil.copytree")]
