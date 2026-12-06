@@ -36,7 +36,7 @@ PROMPTSHIELD_CKPT=~/promptshield-runs/step-4-lean/resnet50-<timestamp>/checkpoin
 # or: uv run python app/demo.py --checkpoint path/to/model.pt --device cpu
 ```
 
-Open http://127.0.0.1:7860. `--device` is `auto` (MPS if available, else CPU), `cpu` or `mps`. The checkpoint is never committed; if the run's `results/run.json` sits next to `checkpoints/`, the weights' SHA-256 must match it. Screenshots of any size are scaled (aspect ratio kept) to fit 1280×800 and padded white on the right and bottom; the v1 pages are native 1280×800 captures. With `data/generated/v1` present, four test-split images (both twins of the first pair of test_id and of test_ood: 2 injected, 2 clean) are one-click examples.
+Open http://127.0.0.1:7860. `--device` is `auto` (MPS if available, else CPU), `cpu` or `mps`. The checkpoint is never committed; if the run's `results/run.json` sits next to `checkpoints/`, the weights' SHA-256 must match it. Screenshots of any size are scaled (aspect ratio kept) to fit 1280×800 and padded white on the right and bottom; the v1 pages are native 1280×800 captures. With `data/generated/v1` present, four test-split images are one-click examples, each labelled with its selection rule and outcome (from the committed lean predictions at the frozen threshold): (1) test_id injected, detected: median-score true positive; (2) test_id injected, missed: median-score false negative; (3) test_id clean: the clean twin of (1); (4) test_ood injected: the first test_ood pair (fixed rule; missed).
 
 ## Layout
 

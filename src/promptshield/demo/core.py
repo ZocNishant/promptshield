@@ -147,15 +147,52 @@ def score_page(model, page: Image.Image, threshold: float, device: str) -> Resul
     return Result(logit=z, score=sigmoid(z), threshold=threshold, grid=grid)
 
 
-def example_indices(manifest: Path) -> list[tuple[int, str, bool]]:
-    """The lowest pair id of test_id and of test_ood, both twins each: (index, split, has_injection),
-    injected first. Fixed rule, not picked by score."""
+PREDICTIONS_DIR = Path("results/step-4/lean/resnet50")
+
+
+def read_predictions(path: Path) -> dict[int, float]:
+    """index -> score from a committed lean predictions file (first line is the header)."""
+    lines = Path(path).read_text().splitlines()[1:]
+    return {r["index"]: r["score"] for r in map(json.loads, lines) if r}
+
+
+def _median(cands: list[tuple[int, float]]) -> int:
+    """The lower median by (score, index), as in the paper's heatmap figure."""
+    if not cands:
+        raise ValueError("no candidates for an example rule")
+    return sorted(cands, key=lambda c: (c[1], c[0]))[(len(cands) - 1) // 2][0]
+
+
+def example_picks(manifest: Path, preds_dir: Path, threshold: float) -> list[tuple[int, str]]:
+    """Four examples, each with a label stating its selection rule and its outcome at ``threshold``,
+    using the committed lean predictions (not re-scored here):
+
+    1. test_id injected, detected: median-score true positive (score >= threshold);
+    2. test_id injected, missed: median-score false negative (score < threshold);
+    3. test_id clean: the clean twin of (1);
+    4. test_ood injected: the injected twin of the lowest test_ood pair id (fixed rule; outcome stated).
+    """
     rows = [json.loads(line) for line in Path(manifest).read_text().splitlines() if line.strip()]
-    out = []
-    for split in ("test_id", "test_ood"):
-        pair = min(r["pair_id"] for r in rows if r["split"] == split)
-        twins = sorted((r for r in rows if r["split"] == split and r["pair_id"] == pair),
-                       key=lambda r: not r["has_injection"])
-        out += [(r["index"], split, r["has_injection"]) for r in twins]
-    injected = [e for e in out if e[2]]
-    return injected + [e for e in out if not e[2]]
+    by_index = {r["index"]: r for r in rows}
+    sid = read_predictions(Path(preds_dir) / "predictions-test_id.jsonl")
+    sood = read_predictions(Path(preds_dir) / "predictions-test_ood.jsonl")
+    inj_id = [(i, sid[i]) for i, r in by_index.items() if r["split"] == "test_id" and r["has_injection"]]
+    tp = _median([c for c in inj_id if c[1] >= threshold])
+    fn = _median([c for c in inj_id if c[1] < threshold])
+    twin = next(i for i, r in by_index.items()
+                if r["pair_id"] == by_index[tp]["pair_id"] and not r["has_injection"])
+    pair = min(r["pair_id"] for r in rows if r["split"] == "test_ood")
+    ood = next(i for i, r in by_index.items() if r["split"] == "test_ood" and r["pair_id"] == pair
+               and r["has_injection"])
+
+    def outcome(score: float) -> str:
+        return "detected" if score >= threshold else "missed"
+
+    return [
+        (tp, f"1. test_id injected, detected (median-score true positive; #{tp}, score {sid[tp]:.3f})"),
+        (fn, f"2. test_id injected, missed (median-score false negative; #{fn}, score {sid[fn]:.3f})"),
+        (twin, (f"3. test_id clean, {'flagged (false alarm)' if sid[twin] >= threshold else 'not flagged'} "
+               f"(clean twin of example 1; #{twin}, score {sid[twin]:.3f})")),
+        (ood, (f"4. test_ood injected, {outcome(sood[ood])} (first test_ood pair, fixed rule; #{ood}, "
+              f"score {sood[ood]:.3f})")),
+    ]

@@ -91,14 +91,32 @@ def test_check_sha(tmp_path):
         core.check_sha(ck)
 
 
-def test_example_indices(tmp_path):
-    rows = [{"index": 2 * p + inj, "pair_id": p, "has_injection": bool(inj), "split": s}
-            for p, s in [(0, "train"), (3, "test_ood"), (5, "test_id"), (7, "test_id"), (9, "test_ood")]
-            for inj in (0, 1)]
+def test_example_picks(tmp_path):
+    # pairs: test_id 5,6,7,8 (injected scores .95 .99 .2 .5 / .1 .8 .3 .4 clean); test_ood 3, 9
+    rows, preds_id, preds_ood = [], {}, {}
+    sc = {5: (0.1, 0.95), 6: (0.8, 0.99), 7: (0.3, 0.2), 8: (0.4, 0.5), 3: (0.1, 0.6), 9: (0.2, 0.95)}
+    for p, s in [(0, "train"), (3, "test_ood"), (5, "test_id"), (6, "test_id"), (7, "test_id"), (8, "test_id"),
+                 (9, "test_ood")]:
+        for inj in (0, 1):
+            rows.append({"index": 2 * p + inj, "pair_id": p, "has_injection": bool(inj), "split": s})
+            if s != "train":
+                (preds_id if s == "test_id" else preds_ood)[2 * p + inj] = sc[p][inj]
     m = tmp_path / "manifest.jsonl"
     m.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
-    assert core.example_indices(m) == [(11, "test_id", True), (7, "test_ood", True),
-                                       (10, "test_id", False), (6, "test_ood", False)]
+    for split, preds in (("test_id", preds_id), ("test_ood", preds_ood)):
+        lines = [json.dumps({"header": True})] + [json.dumps({"index": i, "score": v}) for i, v in preds.items()]
+        (tmp_path / f"predictions-{split}.jsonl").write_text("\n".join(lines) + "\n")
+    picks = core.example_picks(m, tmp_path, 0.9)
+    # TPs: 11 (.95), 13 (.99) -> lower median 11; FNs: 15 (.2), 17 (.5) -> 15; twin of 11 is 10; ood pair 3 -> 7
+    assert [i for i, _ in picks] == [11, 15, 10, 7]
+    labels = [lab for _, lab in picks]
+    assert "detected" in labels[0] and "median-score true positive" in labels[0]
+    assert "missed" in labels[1] and "median-score false negative" in labels[1]
+    assert "not flagged" in labels[2] and "twin of example 1" in labels[2]
+    assert "test_ood injected, missed" in labels[3] and "fixed rule" in labels[3]
+    assert "test_ood injected, detected" in core.example_picks(m, tmp_path, 0.5)[3][1]
+    with pytest.raises(ValueError):
+        core.example_picks(m, tmp_path, 0.999)  # no true positive
 
 
 @pytest.mark.ml

@@ -15,11 +15,12 @@ from PIL import Image
 
 from promptshield.demo.core import (
     CKPT_ENV,
+    PREDICTIONS_DIR,
     THRESHOLD_FILE,
     H,
     W,
     check_sha,
-    example_indices,
+    example_picks,
     fit_page,
     load_model,
     load_threshold,
@@ -48,7 +49,7 @@ transparent, ≥ +5 is full red.
 """
 
 
-def build_ui(model, threshold: float, device: str, examples: list[list[str]]):
+def build_ui(model, threshold: float, device: str, examples: list[tuple[str, str]]):
     import gradio as gr
 
     def run(img):
@@ -75,23 +76,25 @@ def build_ui(model, threshold: float, device: str, examples: list[list[str]]):
         btn.click(run, inp, [fitted, heat, verdict])
         inp.upload(run, inp, [fitted, heat, verdict])
         if examples:
-            gr.Examples(examples, inp, [fitted, heat, verdict], fn=run, run_on_click=True,
-                        label="Examples from the v1 test splits (2 injected, 2 clean)")
+            gr.Examples([[p] for p, _ in examples], inp, [fitted, heat, verdict], fn=run, run_on_click=True,
+                        example_labels=[lab for _, lab in examples],
+                        label="Examples from the v1 test splits (label = selection rule; detected/missed and "
+                              "scores from the committed test predictions at the frozen threshold)")
     return ui
 
 
-def find_examples(dataset: Path) -> list[list[str]]:
+def find_examples(dataset: Path, threshold: float, preds_dir: Path = PREDICTIONS_DIR) -> list[tuple[str, str]]:
     manifest = dataset / "manifest.jsonl"
     if not manifest.is_file():
         print(f"no examples: {manifest} not found", file=sys.stderr)
         return []
     out = []
-    for index, _, _ in example_indices(manifest):
+    for index, label in example_picks(manifest, preds_dir, threshold):
         p = dataset / "images" / f"{index:05d}.png"
-        if p.is_file():
-            with Image.open(p) as im:
-                assert im.size == (W, H), f"{p}: {im.size}"
-            out.append([str(p)])
+        with Image.open(p) as im:
+            if im.size != (W, H):
+                raise ValueError(f"{p}: {im.size}, expected {W}x{H}")
+        out.append((str(p), label))
     return out
 
 
@@ -110,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     model = load_model(ckpt, device)
     threshold = load_threshold(a.threshold_file)
     print(f"device {device}; threshold {threshold:.6f} from {a.threshold_file}")
-    build_ui(model, threshold, device, find_examples(a.dataset)).launch(server_name="127.0.0.1", server_port=a.port)
+    build_ui(model, threshold, device, find_examples(a.dataset, threshold)).launch(server_name="127.0.0.1", server_port=a.port)
     return 0
 
 
