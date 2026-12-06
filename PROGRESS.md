@@ -503,3 +503,8 @@ Format:
 - **Acknowledgments:** CSC 761: Advanced Artificial Intelligence, University of South Dakota; instructor Dr. Rizk; AI-assistance statement kept.
 - **Next:** Codex review; the human reads the diff. The report lists four related papers it did not review (Repeat-After-Me, DIBench, PVDetector, RedVisor); check them before claiming novelty outside the course.
 - **Blockers:** none.
+
+## PR #42 — step-4-fusion — 2026-12-06
+- **Done:** Exploratory late fusion (human request) of committed predictions, CPU only: resnet50 + distilbert, resnet50 + qwen3_vl_4b, distilbert + qwen3_vl_4b, and all four (plus gpt_6_luna_judge). L2 logistic regression (C = 1.0) on standardized logits, fitted on val only and frozen. Threshold record frozen from val before test was scored. Evaluated with `write_step4_results`. Outputs: `results/step-4/fusion/`, `paper/figures/fusion_auroc.{pdf,png}`, `scripts/step4_fusion.py`. Finding: test_id improves slightly (all four 0.793 AUROC); test_ood is worse than Qwen alone (0.691) for every fusion (best: resnet + qwen 0.643), because val-fitted weights lean on DistilBERT, which collapses OOD.
+- **Next:** Codex review; the human runs `uv run pytest` and reads the diff. Decide whether the paper mentions it (as exploratory only).
+- **Blockers:** none.
