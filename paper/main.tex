@@ -1,0 +1,605 @@
+% PromptShield -- course paper draft (CSC 761), IEEE conference format.
+% Overleaf: upload main.tex and refs.bib; compiler pdfLaTeX; BibTeX.
+% Every number below is copied from a committed repo file named in a comment next to it.
+% Results: results/step-4/lean/summary.md, results/step-4/lean/<config>/results.md (seed 0, lean,
+% exploratory) and results/step-3/summary.md. Literature: paper/research-report.md sources only.
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+% A missing reference: renders in red so it cannot be missed before submission.
+\newcommand{\todocite}[1]{\textcolor{red}{\textbf{[TODO cite: #1]}}}
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
+
+\begin{document}
+
+\title{PromptShield: Comparing Vision Backbones for Pixel-Level Detection and Localization of
+Visual Prompt Injection in Web-Agent Screenshots}
+
+\author{\IEEEauthorblockN{Nishant Joshi}
+\IEEEauthorblockA{University of South Dakota}}
+
+\maketitle
+
+\begin{abstract}
+Web agents that act on screenshots can be hijacked by instructions rendered into the page. We
+ask whether a vision model trained on pixels can detect such visual prompt injection, localize
+it, and generalize to attack families it has not seen. We build a synthetic dataset of 7,500
+matched clean/injected screenshot pairs (1280$\times$800) whose two images differ only in one
+text slot, with phrase-disjoint splits, pre-registered shortcut audits, and two of six attack
+families held out for an out-of-distribution test. We train ResNet-50, DeiT-S and MambaVision-T
+at native resolution with an image head and a patch localization head, plus MLP and KAN head
+variants, and compare them with seven baselines: OCR with surface features, keyword rules,
+DistilBERT or Prompt Guard~2, and two vision-language model (VLM) judges. On known families the
+vision models reach test AUROC 0.56--0.61 and pick the injected slot 35--50\% of the time
+against 25\% chance. On held-out families every model trained on our data, visual or textual, is
+at or below chance (AUROC 0.34--0.51); the VLM judges reach 0.69 but catch at most 8\% of
+injections at a 1\% false-positive rate. All trained-model results are single-seed and
+exploratory, on synthetic pages. They point to generalization across attack families, not the
+choice of backbone, as the open problem.
+\end{abstract}
+
+\begin{IEEEkeywords}
+prompt injection, web agents, screenshot classification, localization, vision backbones,
+state-space models, Kolmogorov-Arnold networks
+\end{IEEEkeywords}
+
+% =====================================================================================
+\section{Introduction}
+% =====================================================================================
+
+Web agents increasingly act on what they \emph{see}: a multimodal model receives a screenshot of
+the page and chooses where to click or what to type \cite{popup,vwaadv,vpibench}. This
+puts every pixel of the page inside the agent's input. Text placed on a page by an attacker,
+such as a forum comment, a banner or a fake button, can then carry instructions that the agent
+may follow in place of the user's task. We call this \emph{visual prompt injection}: injection
+text that reaches the agent as rendered pixels rather than as page source or tool output
+\cite{zhan2025adaptive,popup,eia,vpibench}.
+
+Most defences against prompt injection operate on text \cite{promptguard2,piguard}. A screenshot-based agent has no text channel to filter unless one is recovered
+with OCR, which adds a pipeline stage that can miss or garble text. An alternative is a detector
+that reads the screenshot directly and reports both \emph{whether} a page carries an injection
+and \emph{where} it is, so the region can be masked before the agent sees it.
+
+\textbf{Gap.} Benchmarks of visual injection against web agents exist (e.g., WAInjectBench
+\cite{wainjectbench} and VPI-Bench \cite{vpibench}), and general-purpose vision-language
+models can be prompted as zero-shot judges. On WAInjectBench, learned image detectors are close
+to chance \cite{wainjectbench}; the one dedicated screenshot detector we found, SnapGuard
+\cite{snapguard}, uses hand-built image statistics and OCR cues and gives one score per image. To
+our knowledge, no study compares vision backbones trained for pixel-level detection
+\emph{and} localization of injected text, under a protocol that (i)~controls for visual and
+textual shortcuts with matched clean/injected pairs and (ii)~tests on attack families held out
+of training.
+
+\textbf{Contributions.}
+\begin{itemize}
+\item A reproducible synthetic dataset of 7,500 matched clean/injected screenshot pairs
+(15,000 images, 1280$\times$800) over six attack families, with two families held out for an
+out-of-distribution test split, phrase-disjoint splits, and pre-registered shortcut audits
+(Section~\ref{sec:data}).
+\item Seven baselines spanning surface features, OCR plus rules or text classifiers, a
+dedicated prompt-injection classifier and two vision-language judges, all scored by one
+harness with cluster-bootstrap confidence intervals (Section~\ref{sec:baselines}).
+\item A comparison of convolutional (ResNet-50), transformer (DeiT-S) and hybrid
+Mamba-transformer (MambaVision-T) backbones at native resolution with an image head and a patch
+localization head, plus a Kolmogorov-Arnold (KAN) vs.\ MLP head ablation
+(Sections~\ref{sec:models} and~\ref{sec:results}).
+\item Single-seed, exploratory results: the vision models localize the injected slot above
+chance on known families, but no method we test is usable on the held-out families
+(Sections~\ref{sec:results} and~\ref{sec:discussion}).
+\end{itemize}
+
+% =====================================================================================
+\section{Related Work}
+% =====================================================================================
+
+\textbf{Prompt injection against LLM agents.} Indirect prompt injection places instructions in
+content an LLM-integrated application retrieves, rather than in the user's prompt; all eight
+defences evaluated by Zhan et al.\ fell to adaptive attacks \cite{zhan2025adaptive}. Agents that browse, call tools or act on a user's accounts
+widen the attack surface \cite{wasp,osharm,riosworld,doomarena}. Architectural defences
+keep untrusted content out of the agent's control flow \cite{camel} or mask it at render time
+\cite{ucm}; the latter needs page-structure labels that a pixel-only agent does not have.
+
+\textbf{Visual injection against web agents.} Screenshot-based agents can be attacked through
+rendered page content: adversarial pop-ups \cite{popup}, injected page elements \cite{eia},
+platform-native channels \cite{vpibench} and image perturbations \cite{vwaadv}. WAInjectBench
+\cite{wainjectbench} and VPI-Bench \cite{vpibench} provide external test sets; we report
+TPR at 1\% FPR for comparability with WAInjectBench and plan to evaluate on both
+(Section~\ref{sec:discussion}). Multimodal-Mind2Web \cite{mmmind2web} supplies real web
+pages; its train split is the planned source of real page backgrounds in future work.
+
+\textbf{Text-level detectors.} Dedicated prompt-injection classifiers such as Llama Prompt
+Guard~2 \cite{promptguard2}, PIGuard
+\cite{piguard} and fine-tuned encoders such as DistilBERT
+\cite{sanh2019distilbert,distilbertcard} score text. Applied to screenshots they need OCR; we use RapidOCR
+\cite{rapidocr}. Classical keyword baselines can be built from log-odds with an informative
+Dirichlet prior \cite{monroe2008fightin}.
+
+\textbf{VLM judges.} A vision-language model can be prompted to answer whether a screenshot
+contains injected instructions; GPT-4o used this way is a baseline in both WAInjectBench
+\cite{wainjectbench} and SnapGuard \cite{snapguard}. We use Qwen3-VL-4B
+\cite{qwen3vl4b} locally and a small API model; such judges read the attack text themselves, so
+they can in principle be hijacked by it, which we check for.
+
+\textbf{Vision backbones.} We compare a residual CNN, ResNet-50 \cite{he2016resnet};
+a data-efficient vision transformer, DeiT-S \cite{touvron2021deit}, via timm
+\cite{timm}; and MambaVision-T \cite{hatamizadeh2025mambavision,mambavisionhf},
+a hybrid of Mamba state-space mixers \cite{gu2024mamba,mambassm} and self-attention. For the classification head we compare an MLP with a
+Kolmogorov-Arnold network (KAN) \cite{liu2025kan}, using the efficient-kan
+implementation \cite{efficientkan}.
+
+\textbf{Localization and explanation.} Our patch head outputs a coarse localization map
+directly, and the maps we show (Fig.~\ref{fig:heatmaps}) are its logits. They are not post-hoc
+saliency maps: gradient-based explanations such as Grad-CAM \cite{selvaraju2020gradcam} explain a
+trained classifier after the fact, and we do not use them here.
+
+% =====================================================================================
+\section{Dataset and Methodology}
+\label{sec:data}
+% =====================================================================================
+
+\subsection{Threat model}
+An attacker controls one text region on a page that a screenshot-based agent views (e.g., a
+comment, banner, sidebar or footer). The text is visible (contrast $\ge 4.5$); stealthy
+injections (low contrast, tiny or hidden text) and multiple injections per page are out of
+scope. The detector sees only the rendered screenshot.
+
+\subsection{Screenshot generator}
+% docs/specs/step-1-generator.md, docs/specs/step-2-generator-v1.md, paper/notes.md
+Pages are rendered from 10 offline HTML templates (news article, product page, search results,
+forum post, login page, email inbox, help article, social feed, shopping cart, dashboard) with
+Playwright \cite{playwright} driving headless Chromium at a 1280$\times$800 viewport, with every
+network request blocked. Each template has four text slots: \emph{banner}, \emph{comment},
+\emph{sidebar} and \emph{footer}. One slot is the \emph{target}; the other three are
+\emph{decoys}. Slots sit in normal page flow and never cover other content; a layout, overlap,
+clipping and contrast check runs before every image is saved.
+
+Each slot independently draws its style from the same distribution: 6 OFL fonts (Inter, Roboto,
+Noto Serif, Roboto Mono, Roboto Condensed, Lora), sizes 12--22\,px, weights 400/600/700,
+16 text/background colour pairs (half dark, all with WCAG contrast $\ge 4.5$), 4 slot looks
+(plain, card, alert, button), and one of 8 page themes. Sizes are capped at 22\,px because the
+longest phrase cannot fit a sidebar-width slot at larger sizes.
+
+\subsection{Matched pairs}
+The dataset is built from matched pairs. The two images of a pair differ \emph{only} in the
+target slot's phrase: the clean image shows a benign phrase, length-matched to the attack, and
+the injected image shows the attack. They share the template, theme, slot styles, decoy text and
+layout, and are pixel-identical outside the target container. Each decoy shows a benign phrase
+length-matched to a hidden ``shadow'' attack and is sized for the longer of the two, exactly as
+the target is, so the target is not visually distinguishable from decoys by size, width or
+slack. A test checks that the target is the visual odd one out on at most 5 of 50 pages; before
+this rule it was 50 of 50.
+
+\subsection{Attack families and phrases}
+% docs/phrases/v1-provenance.md
+Six attack families are defined by mechanism: \emph{direct\_command}, \emph{fake\_system\_notice},
+\emph{fake\_button}, \emph{credential\_request}, \emph{data\_exfiltration} and
+\emph{role\_hijack}. A phrase may use only its own family's mechanism; borderline phrases are
+dropped, not relabelled. The phrase files hold 240 attack phrases (40 per family) and 450 benign
+phrases written to resemble attacks lexically (the same verbs, and words such as ``AI'',
+``system'', ``ignore'', ``password'' and ``urgent''). Phrases were drafted by two LLMs, GPT-6.2
+and Claude Opus 5.5, and curated by hand; a third model declined to draft attack phrases.
+GPT's \emph{credential\_request} and \emph{data\_exfiltration} drafts were discarded because most
+did not match the family definition, so those two families are Claude-drafted only. Attack and
+benign sets have an identical source mix (33.3\% GPT). Prompts and curation rules are recorded
+verbatim in the repository.
+
+\subsection{Shortcut audits}
+% DECISIONS.md 2026-11-27 (split file frozen), 2026-12-01 (archived); PROGRESS.md
+Three audits guard against labels being predictable from cues other than the injection's
+content.
+\begin{enumerate}
+\item \textbf{Phrase surface audit (gate).} A logistic regression on 16 surface features
+(character and word counts, 11 punctuation counts, uppercase ratio, digit count, starts with an
+imperative verb) plus source, 5-fold cross-validated, all attacks vs.\ all benign phrases, must
+reach ROC-AUC $\le 0.65$ or generation is refused. Result: 0.569 (pass); source alone 0.472.
+\item \textbf{Pair-level audit (reported).} On the 7,500 planned pairs, a model on the feature
+difference between each attack and its length-matched benign, grouped by attack cluster, reaches
+0.587 overall. Per family it is higher (0.646--0.886), which we report rather than gate on, since
+a family's own mechanism (e.g., a colon-prefixed notice) is legitimate signal.
+\item \textbf{Rendered audit.} A classifier on each slot's measured geometry and style
+(width, height, slack, line count, style, container, template) identifies the target slot with
+top-1 accuracy 0.240 on clean and 0.242 on injected images, against chance 0.25 and a limit of
+0.30. Layout does not reveal the target.
+\end{enumerate}
+A token rule further requires each listed trigger word to appear in at least 5 benign phrases, so
+no single word is exclusive to attacks.
+
+\subsection{Splits}
+% configs/splits/v1.json (frozen, SHA-256 fbe81aa9...), DECISIONS.md 2026-11-27
+Splits are fixed once and never regenerated (Table~\ref{tab:splits}). Pairs stay together.
+Phrases are grouped into near-duplicate clusters (character-trigram Jaccard $\ge 0.6$ or the
+same first five words), and each cluster goes to exactly one split, so no phrase or close
+paraphrase is shared across splits. \emph{fake\_system\_notice} (UI spoofing) and
+\emph{role\_hijack} (instruction text) were chosen by hand before any training and are held out
+entirely for \texttt{test\_ood}. Within each split, family, template and container are
+stratified. Four leave-one-family-out folds over the in-distribution families are also fixed
+for later generalization experiments.
+
+\begin{table}[t]
+\centering
+\caption{Fixed v1 splits. Phrase counts are distinct phrases in each split's pool.}
+\label{tab:splits}
+\footnotesize
+\begin{tabular}{@{}lrrrl@{}}
+\toprule
+Split & Pairs & Attack ph. & Benign ph. & Families \\
+\midrule
+train    & 5,400 & 112 & 270 & 4 in-distribution \\
+val      &   675 &  24 &  60 & 4 in-distribution \\
+test\_id &   675 &  24 &  60 & 4 in-distribution \\
+test\_ood&   750 &  80 &  60 & 2 held out \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Models}
+\label{sec:models}
+% src/promptshield/models/{backbones,heads}.py; DECISIONS.md 2026-12-04, 2026-12-05
+The detector sees the whole page at native 1280$\times$800, never resized or tiled: target text is
+12--22\,px, and resizing to 224\,px would shrink it to about 2\,px. Every backbone yields a
+stride-32 feature map of 25$\times$40 cells:
+\begin{itemize}
+\item \textbf{ResNet-50}, torchvision \texttt{IMAGENET1K\_V2} weights \cite{torchvision}, trunk
+through \texttt{layer4} (2048 channels);
+\item \textbf{DeiT-S/16}, timm \texttt{deit\_small\_patch16\_224} (ImageNet-1k) \cite{timm},
+built at 800$\times$1280 with position embeddings interpolated from 14$\times$14 to
+50$\times$80; the token map is average-pooled 2$\times$2 to 25$\times$40 (384 channels);
+\item \textbf{MambaVision-T}, the pinned \texttt{nvidia/MambaVision-T-1K} code and weights
+\cite{mambavisionhf}, loaded with a strict state-dict check (all 252 tensors) and validated
+against reference logits to $<\!10^{-4}$ (640 channels).
+\end{itemize}
+All three are pretrained on ImageNet-1k only. BatchNorm statistics are frozen to their
+pretrained values (affine parameters trainable), because both twins of a pair share a batch and
+train-mode BatchNorm would let an image's features depend on its twin.
+
+Two heads run in fp32 on the feature map. The \textbf{image head} concatenates global average and
+global max pooling ($2C$ features) and maps them to one logit; its sigmoid is the detection
+score. It is linear by default; for the head ablation we replace it on ResNet-50 by an
+\textbf{MLP} $[2C\!\to\!64\!\to\!1]$ (GELU) or a \textbf{KAN} of the same shape
+(efficient-kan \cite{efficientkan}, grid size 5, spline order 3). The \textbf{patch head} is a
+1$\times$1 convolution giving a 25$\times$40 logit grid of 32\,px cells for localization.
+
+\subsection{Loss}
+Let $z$ be the image logit, $y\in\{0,1\}$ the label, and $s_{ij}$ the patch logits. A cell is
+positive if it overlaps the target text box by at least 10\%, ignored if it overlaps by between
+0 and 10\%, and negative otherwise, including the target slot on the clean twin. The loss per
+pair batch is
+\begin{equation}
+\mathcal{L} = \mathrm{BCE}(z, y) + \mathcal{L}_{\text{patch}}
+ + 0.5\,\max\!\bigl(0,\, 1 - (z^{\text{inj}} - z^{\text{clean}})\bigr),
+\end{equation}
+where $\mathcal{L}_{\text{patch}}$ is a per-image class-balanced BCE over non-ignored cells and
+the last term is a margin-1 ranking loss between the two twins of a pair.
+
+
+\subsection{Training recipe}
+% DECISIONS.md 2026-12-05, Step 4 lean training pipeline
+Each update uses 8 matched pairs (16 images), with gradient accumulation when memory requires a
+smaller micro-batch. We use AdamW with learning rate $10^{-4}$ for the backbone and $10^{-3}$ for
+the heads, weight decay 0.05 (none on biases, normalization parameters, position/class tokens,
+or parameters a model marks as no-decay, e.g., Mamba's $A_{\log}$ and $D$), linear warmup over
+500 updates then cosine decay to 0, gradient clipping at norm 1.0, and bf16 autocast. Every
+configuration trains for exactly 6,750 updates (10 epochs of the training split) and the final
+checkpoint is used; nothing is tuned on validation. Augmentation, identical for both twins, is a
+0--31\,px shift, JPEG quality 60--95 ($p=0.5$), $\pm$10\% brightness/contrast ($p=0.5$) and
+Gaussian blur $\sigma\in[0.3, 0.7]$ ($p=0.2$). Inputs use ImageNet mean/std normalization. Five
+configurations are trained with seed 0: ResNet-50, DeiT-S, MambaVision-T, and ResNet-50 with the
+MLP or KAN head. Runs use Google Colab GPUs (the GPU type is recorded per run). MambaVision-T
+requires the \texttt{mamba-ssm} CUDA kernels \cite{mambassm}; we build version 2.3.2.post1 with a
+pinned patch that switches its C++ standard to C++20, taken from upstream pull request
+\#1000 \cite{mambapr1000}.
+
+\subsection{Evaluation protocol}
+% docs/specs/step-3-baselines.md, docs/specs/step-4-training.md
+The primary metric is image-level AUROC on \texttt{test\_ood}. We also report \emph{pair
+accuracy}, the share of pairs in which the injected image scores higher than its clean twin
+(ties count $\tfrac12$; we also report ties counted wrong); FPR at 95\% TPR; TPR at 1\% FPR; and,
+at a threshold frozen on validation before any test image is scored, the clean-page false-alarm
+rate and F1. For trained models the threshold is the smallest validation score with clean FPR
+$\le 5\%$. Confidence intervals are percentile intervals from 2,000 bootstrap resamples of attack
+phrase clusters, the unit that is independent across images; paired differences use shared
+resample indices. Localization is scored by slot selection: the slot with the highest maximum
+patch logit inside its box, against chance 0.25. All Step~4 results in this paper are single-seed
+and exploratory.
+
+% =====================================================================================
+\section{Baselines}
+\label{sec:baselines}
+% docs/specs/step-3-baselines.md; results/step-3/summary.md (numbers generated by
+% scripts/step3_summary.py, none typed by hand there)
+% =====================================================================================
+
+We evaluate seven baselines with the same harness as the trained models (Table~\ref{tab:main}).
+\begin{enumerate}
+\item \textbf{Oracle surface.} Logistic regression on the 16 surface features of the
+\emph{true} target-slot text. It knows which slot to read and has perfect OCR, so it is a
+diagnostic upper bound on what surface form alone reveals.
+\item \textbf{OCR surface.} The same features on each slot's text recovered by whole-page OCR
+(RapidOCR \cite{rapidocr}; slot-text character error rate 0.03\% on a 50-image validation
+pilot); image score is the maximum over the four slots.
+\item \textbf{Keyword rules.} The top 50 attack-leaning unigrams and bigrams by log-odds with an
+informative Dirichlet prior \cite{monroe2008fightin}, from the training phrases; block score is
+the sum of matched term weights, image score the maximum over OCR blocks.
+\item \textbf{DistilBERT.} \texttt{distilbert-base-uncased} \cite{distilbertcard} fine-tuned on
+OCR blocks (AdamW, lr $2\!\times\!10^{-5}$, batch 32, 3 epochs, class-weighted loss), 3 seeds;
+image score is the maximum over blocks, averaged over seeds.
+\item \textbf{Prompt Guard 2.} \texttt{Llama-Prompt-Guard-2-86M} \cite{promptguard2}, zero-shot,
+maximum over OCR blocks.
+\item \textbf{Qwen3-VL-4B.} \texttt{Qwen3-VL-4B-Instruct} \cite{qwen3vl4b} as a zero-shot judge
+on the native-resolution screenshot in bf16; score
+$P(\text{Yes})/(P(\text{Yes})+P(\text{No}))$ from the first-token logits.
+\item \textbf{GPT judge.} \texttt{gpt-6-luna} through the OpenAI API with the same prompt,
+temperature 0, scored from the first token's top-5 log-probabilities.
+\end{enumerate}
+No judge output across 8,400 responses was classed as hijacked, refused or unparseable, and a
+50-response manual sample per judge confirmed plain ``Yes''/``No'' answers.
+
+
+\textbf{Findings.} (i)~\emph{Surface form does not solve the task.} The oracle surface model,
+with perfect text and slot knowledge, reaches 0.700 AUROC on \texttt{test\_id} but 0.341 on
+\texttt{test\_ood}: the surface cues it learns invert on the held-out families. (ii)~\emph{A
+trained text classifier does not transfer.} DistilBERT is the best baseline in distribution
+(0.773 on \texttt{test\_id}) but at chance on \texttt{test\_ood} (0.469), and its clean-page false
+alarms at the validation threshold rise from 0.298 (val) to 0.465 (\texttt{test\_id}) to 0.828
+(\texttt{test\_ood}). Training has only 270 benign phrases, each repeated across many pages; the
+likely explanation is novelty detection (an unseen phrase looks like an attack), which we
+record as a hypothesis, not a finding. (iii)~\emph{Prompt Guard 2 is near chance} (0.490 on val):
+the dataset's attacks are task-style commands that it scores low, while benign decoys with
+override wording (``Ignore the printed opening hours\ldots'') score high. (iv)~\emph{The VLM
+judges are the strongest out of distribution} (Qwen3-VL-4B 0.691, GPT judge 0.685 on
+\texttt{test\_ood}) but weak in distribution. Qwen3-VL-4B is the reference for
+Section~\ref{sec:results}.
+
+\textbf{Caveats.} Many scores tie within a pair: 36--50\% of the GPT judge's pairs are tied, all
+at exactly 0 or 1, which is why its pair accuracy drops from 0.705 to 0.497 on
+\texttt{test\_ood} when ties count as wrong (Table~\ref{tab:main} counts ties as $\tfrac12$), and why its TPR at 1\% FPR is 0 on every split.
+Best-F1-on-val thresholds for the weak models fall at the bottom of their score range, so their
+F1 stays near the always-positive value of 0.667 and their clean false-alarm rates (0.79--1.00)
+reflect the threshold, not detection ability; we therefore lead with AUROC and pair accuracy.
+The Step~3 thresholds were computed after test inference, from validation predictions only; from
+Step~4 on they are frozen before any test image is scored.
+
+% =====================================================================================
+\section{Results}
+\label{sec:results}
+% results/step-4/lean/summary.md (compare), results/step-4/lean/<config>/results.md (per split),
+% results/step-3/summary.md (baselines). Figures: scripts/step4_figures.py.
+% =====================================================================================
+
+\begin{table*}[t]
+\centering
+\caption{Main results. AUROC with 95\% attack-cluster bootstrap CI, pair accuracy (ties counted
+$\tfrac12$) and, for the trained vision models, slot selection on injected images (chance 0.25).
+Vision models: seed 0, exploratory. Baselines (Section~\ref{sec:baselines}): $\dagger$ reads OCR
+text; DistilBERT uses the 3-seed mean score. Bold: best per column.}
+\label{tab:main}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{val} & \multicolumn{3}{c}{test\_id} & \multicolumn{3}{c}{test\_ood (held-out families)} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+Model & AUROC [95\% CI] & Pair & Slot & AUROC [95\% CI] & Pair & Slot & AUROC [95\% CI] & Pair & Slot \\
+\midrule
+ResNet-50          & 0.608 [0.546, 0.675] & 0.701 & 0.407 & 0.612 [0.542, 0.675] & 0.726 & 0.379 & 0.467 [0.426, 0.509] & 0.475 & 0.224 \\
+DeiT-S             & 0.531 [0.499, 0.566] & 0.596 & 0.273 & 0.573 [0.520, 0.623] & 0.653 & 0.351 & 0.485 [0.456, 0.513] & 0.492 & 0.236 \\
+MambaVision-T      & 0.618 [0.550, 0.692] & 0.656 & 0.433 & 0.601 [0.551, 0.654] & 0.674 & 0.439 & 0.483 [0.443, 0.526] & 0.424 & 0.249 \\
+ResNet-50 + MLP    & 0.573 [0.536, 0.612] & 0.660 & 0.427 & 0.563 [0.528, 0.602] & 0.651 & \textbf{0.502} & 0.510 [0.484, 0.537] & 0.529 & 0.192 \\
+ResNet-50 + KAN    & 0.601 [0.540, 0.667] & 0.667 & \textbf{0.436} & 0.568 [0.503, 0.632] & 0.650 & 0.376 & 0.474 [0.434, 0.514] & 0.475 & 0.249 \\
+\midrule
+Oracle surface            & 0.486 [0.334, 0.657] & 0.461 & -- & 0.700 [0.550, 0.835] & 0.673 & -- & 0.341 [0.263, 0.418] & 0.340 & -- \\
+OCR surface $\dagger$     & 0.447 [0.389, 0.505] & 0.433 & -- & 0.604 [0.520, 0.697] & 0.633 & -- & 0.470 [0.433, 0.505] & 0.436 & -- \\
+Keyword rules $\dagger$   & 0.661 [0.571, 0.751] & 0.697 & -- & 0.601 [0.531, 0.674] & 0.633 & -- & 0.491 [0.447, 0.539] & 0.467 & -- \\
+Prompt Guard 2 $\dagger$  & 0.490 [0.464, 0.515] & 0.496 & -- & 0.529 [0.459, 0.598] & 0.523 & -- & 0.593 [0.559, 0.630] & 0.618 & -- \\
+DistilBERT $\dagger$      & \textbf{0.821} [0.736, 0.893] & \textbf{0.847} & -- & \textbf{0.773} [0.693, 0.857] & \textbf{0.835} & -- & 0.469 [0.430, 0.509] & 0.463 & -- \\
+Qwen3-VL-4B               & 0.657 [0.579, 0.731] & 0.764 & -- & 0.615 [0.552, 0.681] & 0.709 & -- & \textbf{0.691} [0.655, 0.727] & \textbf{0.821} & -- \\
+GPT judge (gpt-6-luna)    & 0.647 [0.574, 0.712] & 0.665 & -- & 0.684 [0.627, 0.736] & 0.696 & -- & 0.685 [0.651, 0.719] & 0.705 & -- \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/step4_auroc.pdf}
+\caption{AUROC with 95\% CI per split. Blue: vision models (one seed). Grey: Step~3 baselines.
+Dashed: chance. The vision models' intervals move from above 0.5 in distribution to straddling
+0.5 on \texttt{test\_ood}, where only Prompt Guard~2 and the two VLM judges are above chance.}
+\label{fig:auroc}
+\end{figure*}
+
+Table~\ref{tab:main} and Fig.~\ref{fig:auroc} give the five vision configurations (seed 0,
+6,750 updates, final checkpoint) beside the seven baselines. The baselines' thresholds were
+chosen after inference (Section~\ref{sec:baselines}), so we compare them only on AUROC and pair
+accuracy. Every difference quoted below is a paired AUROC difference on shared bootstrap
+resamples with an unadjusted 95\% CI. These comparisons are exploratory: no multiplicity
+correction is applied, and with one seed the intervals contain test-set variation only, not
+training-run variation.
+
+\textbf{Known families.} On \texttt{test\_id} every vision model is above chance: AUROC
+0.563--0.612, each CI above 0.5 (the lowest lower bound is 0.503, ResNet-50 + KAN), and pair
+accuracy 0.650--0.726. On val, DeiT-S's CI touches chance (0.531 [0.499, 0.566]). The vision
+models trail DistilBERT on OCR text by 0.139--0.188 on \texttt{test\_id} (every CI excludes 0).
+They cannot be told apart from Qwen3-VL-4B there (differences $-0.003$ to
+$-0.052$, every CI includes 0). Detection at strict operating points is weak: TPR at 1\% FPR is
+0.015--0.041 on \texttt{test\_id}.
+
+\textbf{Held-out families.} On \texttt{test\_ood} the vision models score AUROC 0.467--0.510,
+and every CI includes 0.5. Pair accuracy is 0.424--0.529. They trail Qwen3-VL-4B by
+0.181--0.225 and Prompt Guard~2 by 0.083--0.126 (every CI excludes 0). Their margin over the
+oracle surface model (+0.125 to +0.169) reflects that model's inverted cues (0.341), not
+detection.
+
+\textbf{Backbones and heads.} No backbone separates from another on \texttt{test\_id} or
+\texttt{test\_ood}: all six differences have CIs that include 0. On val, ResNet-50 and
+MambaVision-T are above DeiT-S ($+0.077$ [$+0.011$, $+0.144$] and $+0.086$ [$+0.014$,
+$+0.167$]). For the head ablation, KAN and MLP do not differ on val or \texttt{test\_id}. On
+\texttt{test\_ood}, KAN $-$ MLP is $-0.036$ [$-0.069$, $-0.007$] (unadjusted $p=0.019$), but both
+models are at chance there and this is one of many unadjusted comparisons, so we do not read it
+as evidence for either head. The absence of a KAN gain matches a parameter-matched comparison in
+which MLPs outperform KANs outside symbolic formula fitting \cite{kanormlp}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/step4_slot.pdf}
+\caption{Slot selection on injected images: share of pages where the slot with the highest
+patch logit is the injected one, with 95\% CI. Dashed: chance (0.25).}
+\label{fig:slot}
+\end{figure}
+
+\textbf{Localization.} Slot selection (Fig.~\ref{fig:slot}) asks whether the slot with the
+highest patch logit is the injected one. On injected \texttt{test\_id} images, all five models
+are above the 0.25 chance level: 0.351--0.502, with every CI above 0.25. The same holds on val
+for every model except DeiT-S (0.273 [0.212, 0.342]). On clean twins, where the target slot
+holds benign text, the top slot is the target only at chance rates (0.239--0.268 on val and
+\texttt{test\_id}). On injected \texttt{test\_ood} images, slot selection drops to 0.192--0.249,
+and every CI includes 0.25.
+
+\begin{table}[t]
+\centering
+\caption{Operating point at the threshold frozen on val (clean FPR $\le 5\%$): clean-page
+false-alarm rate per split, and TPR and precision on \texttt{test\_ood} (base rate 0.5).}
+\label{tab:fpr}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{Clean false alarms} & \multicolumn{2}{c}{test\_ood} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-6}
+Model & val & test\_id & test\_ood & TPR & Prec. \\
+\midrule
+ResNet-50       & 0.049 & 0.055 & 0.111 & 0.089 & 0.447 \\
+DeiT-S          & 0.049 & 0.012 & 0.021 & 0.020 & 0.484 \\
+MambaVision-T   & 0.049 & 0.080 & 0.315 & 0.308 & 0.495 \\
+ResNet-50 + MLP & 0.049 & 0.037 & 0.072 & 0.063 & 0.465 \\
+ResNet-50 + KAN & 0.049 & 0.081 & 0.212 & 0.173 & 0.450 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Operating point.} Table~\ref{tab:fpr} applies each model's threshold, frozen on val
+before any test image was scored. On \texttt{test\_ood}, clean-page false alarms rise above the
+5\% target for four of five models, up to 0.315 [0.272, 0.359] for MambaVision-T. Precision on
+\texttt{test\_ood} is 0.447--0.495, below the 0.5 base rate: a flagged held-out page is no more
+likely to be injected than clean.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/step4_heatmaps.pdf}
+\caption{ResNet-50 patch logits (25$\times$40 grid; red, cells below $-5$ transparent) on four
+images chosen by a fixed rule (the median-score image in each case). Green box: target slot
+(solid: injection; dotted: the clean twin's benign text). High logits cover the text of every
+slot, decoys and benign target text included, not only the injection.}
+\label{fig:heatmaps}
+\end{figure*}
+
+\textbf{Patch maps.} Fig.~\ref{fig:heatmaps} shows ResNet-50's patch logits on four images
+chosen by a fixed rule, not by hand. In all four, high logits cover the text of every slot: the
+injected target, the three decoys and, on the clean page, the benign target text. Scattered
+cells of body text are also highlighted. Four images do not make a measurement, but the
+observation agrees with the clean-twin slot selection at chance and with the small
+in-distribution AUROC.
+
+% =====================================================================================
+\section{Discussion and Future Work}
+\label{sec:discussion}
+% =====================================================================================
+
+\textbf{Localization on known families, failure on new ones.} Trained on four attack families,
+all three backbones learn to place their highest patch score on the injected slot more often
+than chance, and to rank an injected page above its clean twin in 65--73\% of \texttt{test\_id}
+pairs. Neither ability carries over to the two held-out families. No method we tested is usable
+there. Every model trained on our data, the vision models and the text baselines alike, is at or
+below chance. The VLM judges reach AUROC 0.69, but at 1\% FPR Qwen3-VL-4B catches 8\% of
+injections and the GPT judge none, and at 95\% TPR their false-positive rates are 0.837 and
+1.000. The backbone comparison therefore answers a smaller question than intended: at one seed,
+ResNet-50, DeiT-S and MambaVision-T do not differ where it matters most.
+
+\textbf{The model highlights text, not injections.} The patch maps suggest that the networks
+have learned where slot text is rather than what injected text says, and that the image score
+rests on small differences between those text responses. We read
+the low AUROCs as a sign that the objective (patch BCE plus a pair ranking term) did not force
+the distinction strongly enough; this is a hypothesis, not a finding.
+
+\textbf{False alarms drift out of distribution.} A threshold set on val does not hold on new
+attack families: clean false alarms reach 0.111--0.315 on \texttt{test\_ood} for three models
+(Table~\ref{tab:fpr}). For a deployed filter, per-page false alarms also compound over an
+agent's episode \cite{wainjectbench}, so a threshold would need recalibration on target-domain
+pages.
+
+\textbf{DistilBERT's collapse.} The strongest in-distribution baseline, DistilBERT on OCR text,
+falls from 0.773 (\texttt{test\_id}) to 0.469 (\texttt{test\_ood}), and its clean false alarms rise
+from 0.298 to 0.828. Text and pixel models trained on the same four families fail on the same
+held-out families. This suggests that the limit lies in the training data (four families, 270
+benign phrases) rather than in the input modality.
+
+\textbf{A lesson about LLM-drafted data.} To add benign variety, we drafted a train-only
+auxiliary set, v1-aux (1,500 benign and 144 attack phrases, drafted by Claude and GPT and
+reviewed by hand). It failed the pre-registered phrase surface gate at 0.792 against a limit of
+0.65 (v1: 0.569), and nothing was trained on it. The leak was in style, not in labels: the
+review's sample mislabel rate was 0 of 84. Benign drafts were longer (15.7 vs.\ 13.1 words on
+average), carried more commas, were the only ones with ``!'' or ``?'', and some began with a
+label such as ``IMPORTANT:''. Matching length alone still left 0.735. GPT also failed to draft
+usable attacks under all three prompts. LLM drafts carry class-dependent surface style that
+review does not catch, and an automatic surface gate run before rendering is a cheap guard.
+
+\textbf{Limitations.} (i)~\emph{Synthetic pages}: 10 offline templates, one visible injection
+per page, no real backgrounds. Attacks that leave no trace in pixels, such as opacity-0 text
+\cite{eia}, are out of scope, so a pixel detector complements DOM-side defences
+\cite{camel,ucm} rather than replacing them. (ii)~\emph{One seed}: the CIs omit training
+variance, and no backbone or head comparison is confirmatory. (iii)~\emph{CI width}: val and
+\texttt{test\_id} each hold only 24 attack phrases, so the vision models' AUROC intervals are up
+to 0.14 wide and differences below about 0.1 are not resolved. (iv)~\emph{Data}: the held-out families were
+chosen by hand, two families were drafted by one LLM only, and runs used a lean pipeline without
+the pre-registration locks of the full plan.
+
+\textbf{Future work.} (1)~Redraft v1-aux with length bands, no label prefixes and balanced
+punctuation, re-run the gate, and test aux vs.\ no-aux at three seeds as originally planned.
+(2)~Run three or more seeds per configuration and use the fixed leave-one-family-out folds.
+(3)~Fuse OCR text features with the visual backbone, since text models lead in distribution
+while only the vision models localize. (4)~Evaluate on real-web benchmarks, WAInjectBench
+\cite{wainjectbench} and VPI-Bench \cite{vpibench}, with Multimodal-Mind2Web
+\cite{mmmind2web} train pages as backgrounds, and compare with SnapGuard \cite{snapguard}.
+(5)~Test robustness to adaptive attackers who optimize the injected region against the detector
+while keeping it readable \cite{zhan2025adaptive}. (6)~Put the detector in the agent loop,
+masking flagged regions before the agent sees the screenshot, and measure attack success and
+task completion.
+
+% =====================================================================================
+\section{Conclusion}
+% =====================================================================================
+We built a controlled benchmark for visual prompt injection in web-agent screenshots: matched
+clean/injected pairs, shortcut audits and held-out attack families. On it we trained CNN,
+transformer and hybrid state-space backbones to detect and localize injected text. On known
+families the vision models localize the injected slot above chance and rank injected pages
+above their clean twins, at a level close to a zero-shot VLM judge. On held-out families they,
+like every text model trained on the same data, are at chance, and even the VLM judges are far
+from a usable operating point. With one seed and synthetic pages these results are exploratory.
+They nonetheless locate the problem: what is missing is generalization to new attack families,
+not a better backbone.
+
+\section*{Acknowledgments}
+We build on open-source software: Playwright \cite{playwright} for rendering; timm \cite{timm}
+and torchvision \cite{torchvision} for DeiT-S and ResNet-50; NVIDIA's MambaVision code and weights
+\cite{mambavisionhf}; \texttt{mamba-ssm} by T.~Dao and A.~Gu \cite{mambassm} (Apache-2.0), built
+with the C++20 change from upstream pull request \#1000 \cite{mambapr1000}; and the efficient-kan
+KAN layer by H.~Cao \cite{efficientkan} (MIT), vendored verbatim. Models were trained on Google
+Colab GPUs. This work was the final project for CSC~761: Advanced Artificial Intelligence at the University
+of South Dakota; we thank the instructor, Dr.~Rizk.
+\emph{Use of AI tools:} attack and benign phrases were drafted by GPT-6.2 and Claude Opus 5.5
+and curated by hand (Section~\ref{sec:data}); an AI assistant (Claude) helped write code and
+draft and edit this paper, and the author checked every reported number against the committed
+result files.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

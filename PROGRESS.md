@@ -490,3 +490,16 @@ Format:
 - **Done:** Committed the five lean runs' result files to `results/step-4/lean/<config>/` (KAN: the re-run `20261206T151400Z`; the `091425Z` Colab disconnect is excluded, see DECISIONS). Ran Step 4 `compare` against the seven post-hoc Step 3 rows, with exploratory backbone and head families: `results/step-4/lean/summary.{md,json}`. Added `scripts/step4_figures.py` and `paper/figures/step4_{auroc,slot,heatmaps}.{pdf,png}`.
 - **Next:** Codex review; human reads the diff and runs `uv run pytest`.
 - **Blockers:** None. All lean models are near chance on test_ood AUROC (0.47–0.51).
+
+## PR #39 — paper-draft — 2026-12-06
+- **Done:**
+  - Rebased onto main (after #40); PROGRESS.md conflict resolved by keeping both entries.
+  - `paper/main.tex` (IEEEtran conference, Overleaf-ready: pdfLaTeX + BibTeX) and `paper/refs.bib`. Author: Nishant Joshi, University of South Dakota.
+  - All sections written: Abstract; Introduction; Related Work; Dataset & Methodology; Baselines; Results (Table II: five lean models and seven Step 3 baselines, AUROC [CI], pair accuracy and slot selection per split; Table III: operating point at the val threshold; Figs. 1–3 = `paper/figures/step4_{auroc,slot,heatmaps}`); Discussion and Future Work (with limitations); Conclusion. Every number is copied from `results/step-4/lean/` or `results/step-3/summary.md`; the v1-aux numbers come from the DECISIONS entry "v1-aux parked" on branch `step-4b-aux-phrases`.
+  - The old baseline-only table was merged into the main results table (no duplicated rows).
+  - `paper/research-report.md` (the literature review) committed; it is the only source for new citations.
+  - Compiled locally with tectonic: no errors, no overfull boxes, 8 pages (7 pages of text plus a page of references).
+- **Citations:** 24 new bib entries. 17 come from sources listed in the research report, with titles, authors and venues checked on 2026-12-06 against arXiv, the ACL Anthology and the ICLR proceedings PDF. Seven model and method papers were added at the human's request and verified online the same day: ResNet (Crossref, CVPR 2016), DeiT (PMLR 139, ICML 2021), MambaVision (CVF, CVPR 2025), Mamba (OpenReview, COLM 2024), KAN (ICLR 2025 proceedings), DistilBERT (arXiv preprint; its workshop has no proceedings record) and Grad-CAM (Crossref, IJCV). Grad-CAM is cited only as related work: the paper says its heatmaps are patch-head logits, not Grad-CAM. Monroe et al. 2008 verified via Crossref (DOI 10.1093/pan/mpn018) and fixed. RapidOCR now points to its PyPI page. No `\todocite` or `\todo` remains.
+- **Acknowledgments:** CSC 761: Advanced Artificial Intelligence, University of South Dakota; instructor Dr. Rizk; AI-assistance statement kept.
+- **Next:** Codex review; the human reads the diff. The report lists four related papers it did not review (Repeat-After-Me, DIBench, PVDetector, RedVisor); check them before claiming novelty outside the course.
+- **Blockers:** none.
