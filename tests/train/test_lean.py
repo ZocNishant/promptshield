@@ -151,6 +151,7 @@ def test_sigmoid_keeps_strongly_negative_logits_distinct():
     assert sigmoid(40.0) == pytest.approx(1.0) and sigmoid(-1.5) == pytest.approx(1 / (1 + math.exp(1.5)))
 
 
+@pytest.mark.ml
 def test_serialized_scores_distinct_for_negative_logits(fx):
     from types import SimpleNamespace
 

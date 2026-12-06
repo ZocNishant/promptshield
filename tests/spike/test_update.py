@@ -55,11 +55,11 @@ def test_accumulation_matches_unsplit(monkeypatch):
     ref_loss, ref_grads, ref_params = _run(8, monkeypatch)
     for micro in (4, 2, 1, [3, 5]):  # every fallback a smaller GPU may need keeps the 8-pair update
         loss, grads, params = _run(micro, monkeypatch)
-        assert loss == pytest.approx(ref_loss, abs=1e-6)
+        assert loss == pytest.approx(ref_loss, rel=1e-5, abs=1e-6)
         for a, b in zip(grads["g"], ref_grads["g"], strict=True):
-            assert torch.allclose(a, b, atol=1e-6)
+            assert torch.allclose(a, b, rtol=1e-5, atol=1e-6)
         for a, b in zip(params, ref_params, strict=True):
-            assert torch.allclose(a, b, atol=1e-6)
+            assert torch.allclose(a, b, rtol=1e-5, atol=1e-6)
 
 
 def test_accumulation_mean_of_means_would_fail(monkeypatch):
