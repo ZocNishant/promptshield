@@ -526,7 +526,7 @@ Format:
 - **Next:** Codex review; the human reads the diff and runs `uv run pytest`.
 - **Blockers:** None.
 
-## PR #TBD — demo — 2026-12-06
+## PR #45 — demo — 2026-12-06
 - **Done:** Local Gradio demo `app/demo.py` (`demo` dependency group) with logic in `src/promptshield/demo/core.py`: fit/pad to 1280×800, lean ResNet-50 score with the frozen val-threshold verdict, patch-logit heatmap overlay, four fixed test-split examples, honest prototype notice. Checkpoint via `--checkpoint` / `$PROMPTSHIELD_CKPT` with SHA-256 check against `run.json`. Fast tests in `tests/demo/`. README "Demo" section; DECISIONS entry. Checked locally on MPS: example scores match the committed lean predictions within 0.02 (MPS fp32 vs CUDA bf16).
 - **Next:** Codex review; human runs `uv run pytest`. Step 8 masking is not part of this PR.
 - **Blockers:** None.
