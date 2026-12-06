@@ -55,8 +55,15 @@ def _is_finite_number(value) -> bool:
 
 
 def sigmoid(x: float) -> float:
-    """Plain words: the logistic function, computed without overflow for any finite x."""
-    return 0.5 * (1.0 + math.tanh(x / 2.0))
+    """Plain words: the logistic function in float64, computed without overflow for any finite x and
+    without cancellation: for x < 0 it is exp(x) / (1 + exp(x)), so strongly negative logits keep
+    distinct, non-zero scores (Codex P1 on PR #38: the earlier 0.5 * (1 + tanh(x / 2)) rounded
+    sigmoid(-40) and sigmoid(-45) both to 0.0, tying them)."""
+    x = float(x)
+    if x >= 0:
+        return 1.0 / (1.0 + math.exp(-x))
+    e = math.exp(x)
+    return e / (1.0 + e)
 
 
 def _step4_fields(row: dict, extra: dict, where: str,

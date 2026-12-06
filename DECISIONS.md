@@ -1118,3 +1118,10 @@ Format:
   - v1 is SHA-256-checked and unpacked to local disk.
   - Results and checkpoints are copied to `MyDrive/promptshield/results/step-4-lean/<config>-<stamp>/`.
 - **CI (chosen):** a new `train-smoke` job installs the `ml` group (CPU torch) and runs `tests/train` and `tests/spike/test_update.py`. Until now, CI skipped every torch test. The smoke test trains the tiny `smoke` stand-in backbone for 3 updates on the fixture dataset at 1280×800, writes all outputs, and runs `evaluate --threshold-rule` on them.
+
+## 2026-12-05 — Step 4 lean: Codex P1s on PR #38 (human: fix #3 only; no re-review)
+- **P1 #3, fixed:** `eval.predictions.sigmoid` is now sign-stable in float64: 1 / (1 + e^−x) for x ≥ 0, and e^x / (1 + e^x) for x < 0. The old 0.5·(1 + tanh(x/2)) rounded scores such as sigmoid(−40) and sigmoid(−45) to exactly 0.0, which tied them.
+  - Writers and the reader's ±1e-6 logit check both use it. The two forms differ by far less than the tolerance, so existing files still read.
+  - New `scripts/step4_lean_rescore.py` rewrites a lean folder's scores from its stored raw logits, on CPU. It refuses a file without declared logits. It also refuses a folder that already has a `val_threshold.json` or `results.json`, which were computed from the old scores.
+  - The tests cover distinct strongly negative logits, the serialized scores, and the rescore script.
+- **P1 #1 (stale outputs exported) and P1 #2 (cached dataset skips the archive SHA-256), not fixed in code (human):** the procedure is to use a fresh Colab runtime per configuration (Disconnect and delete runtime between runs). This is stated at the top of the notebook. On a fresh VM, the local output, checkpoint and dataset folders don't exist yet. The output and checkpoint folders are created by the run itself. The dataset is created only by the SHA-256-checked unpack.

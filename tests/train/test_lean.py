@@ -137,3 +137,77 @@ def test_notebook_structure():
     assert order == sorted(order)
     assert "b8223315c61272d231ead79ddb26aec0f444d0a5cc092cd36dfcb3c61a115d9a" in code
     assert "--threshold-rule 'val_clean_fpr<=0.05'" in code
+
+
+def test_sigmoid_keeps_strongly_negative_logits_distinct():
+    import math
+
+    from promptshield.eval.predictions import sigmoid
+
+    a, b = sigmoid(-45.0), sigmoid(-40.0)
+    assert 0.0 < a < b  # the old 0.5 * (1 + tanh(x / 2)) gave 0.0 for both
+    assert a == pytest.approx(math.exp(-45.0), rel=1e-12) and b == pytest.approx(math.exp(-40.0), rel=1e-12)
+    assert sigmoid(-800.0) == 0.0 and sigmoid(800.0) == 1.0 and sigmoid(0.0) == 0.5  # no overflow
+    assert sigmoid(40.0) == pytest.approx(1.0) and sigmoid(-1.5) == pytest.approx(1 / (1 + math.exp(1.5)))
+
+
+def test_serialized_scores_distinct_for_negative_logits(fx):
+    from types import SimpleNamespace
+
+    from promptshield.train.run import score_rows
+
+    images = [SimpleNamespace(index=0, slots=[{"text_bbox": [0, 0, 32, 32]}] * 4),
+              SimpleNamespace(index=1, slots=[{"text_bbox": [0, 0, 32, 32]}] * 4)]
+    rows = score_rows(images, np.array([-45.0, -40.0], np.float32), np.zeros((2, 25, 40), np.float32))
+    back = [json.loads(json.dumps(r)) for r in rows]
+    assert 0.0 < back[0]["score"] < back[1]["score"]  # the clean/injected pair stays ranked, not tied
+
+
+def _write_lean_file(path, logits, with_field=True):
+    header = {"kind": "header", "extra": {"logit_field": "image_head_logit"} if with_field else {}}
+    rows = [{"index": i, "score": 0.0, "logit": z} for i, z in enumerate(logits)]
+    path.write_text("\n".join(json.dumps(r) for r in [header, *rows]) + "\n", encoding="utf-8")
+
+
+def _rescore_script():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[2] / "scripts" / "step4_lean_rescore.py"
+    spec = importlib.util.spec_from_file_location("step4_lean_rescore", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_rescore_rewrites_scores_from_logits(tmp_path):
+    from promptshield.eval.predictions import sigmoid
+
+    mod = _rescore_script()
+    for split in ("val", "test_id", "test_ood"):
+        _write_lean_file(tmp_path / f"predictions-{split}.jsonl", [-45.0, -40.0, 3.0])
+    assert mod.main([str(tmp_path)]) == 0
+    lines = (tmp_path / "predictions-test_ood.jsonl").read_text().splitlines()
+    scores = [json.loads(line)["score"] for line in lines[1:]]
+    assert scores == [sigmoid(-45.0), sigmoid(-40.0), sigmoid(3.0)] and 0.0 < scores[0] < scores[1]
+
+
+def test_rescore_refuses_without_logits_and_writes_nothing(tmp_path):
+    mod = _rescore_script()
+    good, bad = tmp_path / "good", tmp_path / "bad"
+    for folder in (good, bad):
+        folder.mkdir()
+        for split in ("val", "test_id", "test_ood"):
+            _write_lean_file(folder / f"predictions-{split}.jsonl", [-45.0], with_field=folder is good)
+    before = (good / "predictions-val.jsonl").read_text()
+    assert mod.main([str(good), str(bad)]) == 2
+    assert (good / "predictions-val.jsonl").read_text() == before  # nothing written in any folder
+    (bad / "predictions-val.jsonl").unlink()
+    _write_lean_file(bad / "predictions-val.jsonl", [-45.0])
+    lines = (bad / "predictions-val.jsonl").read_text().splitlines()
+    row = json.loads(lines[1])
+    del row["logit"]
+    (bad / "predictions-val.jsonl").write_text(lines[0] + "\n" + json.dumps(row) + "\n")
+    assert mod.main([str(bad)]) == 2
+    (good / "val_threshold.json").write_text("{}")
+    assert mod.main([str(good)]) == 2  # a record from the old scores must be deleted first

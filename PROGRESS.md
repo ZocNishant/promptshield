@@ -480,4 +480,8 @@ Format:
 - **Next:**
   1. The human makes the bundle (`git bundle create promptshield-lean.bundle step-4-lean-train`), copies it to `MyDrive/promptshield/`, and runs the notebook once per configuration.
   2. Copy each `<dest>/results/` into `results/step-4/lean/<config>/`, then run `compare --threshold-rule` against the Step 3 rows (the command is at the end of the notebook). Commit the results.
+- **Codex P1s (head ca3bacc; DECISIONS "Step 4 lean: Codex P1s on PR #38"):**
+  - #3 is fixed: a stable float64 sigmoid, plus `scripts/step4_lean_rescore.py` to rewrite scores from the stored logits.
+  - #1 and #2 are handled by procedure: a fresh runtime per config, stated in the notebook's top note.
+  - No re-review.
 - **Blockers:** none. No GPU run has happened yet: the Colab path is untested end to end on a GPU (only the CPU smoke test has run).
