@@ -1,0 +1,124 @@
+% refs.bib -- PromptShield course paper.
+%
+% Rule: only references recorded in the repo (DECISIONS.md, docs/specs, configs, code headers,
+% README credits, third_party/) appear here. Papers the repo names without a recorded citation
+% (ResNet, DeiT, MambaVision, KAN, DistilBERT, Mind2Web, WAInjectBench, VPI-Bench, prompt-injection
+% literature) are NOT here: main.tex marks each with \todocite{...} until a verified entry is added.
+% Each entry below names the repo file that records it.
+
+% --- Statistics and methods (recorded in the repo) ---
+
+% DECISIONS.md 2026-12-04 and docs/specs/step-4-training.md (full citation and DOI recorded there).
+@article{hall1991bootstrap,
+  author  = {Hall, Peter and Wilson, Susan R.},
+  title   = {Two Guidelines for Bootstrap Hypothesis Testing},
+  journal = {Biometrics},
+  volume  = {47},
+  number  = {2},
+  pages   = {757--762},
+  year    = {1991},
+  doi     = {10.2307/2532163}
+}
+
+% docs/specs/step-3-baselines.md, configs/baselines/keyword_rules_v1.json record only
+% "Monroe et al. 2008, informative Dirichlet prior". TODO: verify title/venue below against the source.
+@article{monroe2008fightin,
+  author  = {Monroe, Burt L. and Colaresi, Michael P. and Quinn, Kevin M.},
+  title   = {Fightin' Words: Lexical Feature Selection and Evaluation for Identifying the Content of Political Conflict},
+  journal = {Political Analysis},
+  volume  = {16},
+  number  = {4},
+  pages   = {372--403},
+  year    = {2008},
+  note    = {TODO: verify bibliographic details (repo records authors and year only)}
+}
+
+% --- Borrowed code and tools (credited; URLs and versions recorded in the repo) ---
+
+% README.md credits; src/promptshield/models/kan.py vendored verbatim, MIT licence.
+@misc{efficientkan,
+  author       = {Cao, Huanqi},
+  title        = {efficient-kan: An Efficient Implementation of {Kolmogorov-Arnold} Network},
+  year         = {2024},
+  howpublished = {\url{https://github.com/Blealtan/efficient-kan}},
+  note         = {Commit 7b6ce1c87f18c8bc90c208f6b494042344216b11, MIT License}
+}
+
+% third_party/mamba-ssm/c++20.patch header and LICENSE (Apache-2.0).
+@misc{mambassm,
+  author       = {Dao, Tri and Gu, Albert},
+  title        = {mamba-ssm, version 2.3.2.post1},
+  year         = {2023},
+  howpublished = {\url{https://github.com/state-spaces/mamba}},
+  note         = {PyPI sdist SHA-256 104cc47e\ldots; Apache License 2.0}
+}
+
+% third_party/mamba-ssm/c++20.patch header: the C++20 change is taken from this pull request.
+@misc{mambapr1000,
+  author       = {{atalman}},
+  title        = {Build {C++/CUDA} extensions with -std=c++20 (torch 2.14 {ATen} requires {C++20})},
+  year         = {2026},
+  howpublished = {\url{https://github.com/state-spaces/mamba/pull/1000}},
+  note         = {state-spaces/mamba pull request \#1000, open and unmerged on 2026-12-05}
+}
+
+% src/promptshield/models/backbones.py: remote code and weights at a pinned revision.
+@misc{mambavisionhf,
+  author       = {{NVIDIA}},
+  title        = {{MambaVision-T-1K}: model code and weights},
+  howpublished = {\url{https://huggingface.co/nvidia/MambaVision-T-1K}},
+  note         = {Hugging Face model card, loaded at the revision pinned in the repo}
+}
+
+% pyproject.toml (timm>=1.0.31); DeiT-S built from timm's deit_small_patch16_224.
+@misc{timm,
+  author       = {Wightman, Ross},
+  title        = {{PyTorch} Image Models (timm)},
+  howpublished = {\url{https://github.com/huggingface/pytorch-image-models}},
+  note         = {Version 1.0.31 (uv.lock)}
+}
+
+% pyproject.toml (playwright>=1.65.2); docs/specs/step-1-generator.md and step-2-generator-v1.md.
+@misc{playwright,
+  author       = {{Microsoft}},
+  title        = {Playwright for {Python}},
+  howpublished = {\url{https://playwright.dev/python/}},
+  note         = {Version 1.65.2 (uv.lock), headless Chromium}
+}
+
+% backbones.py: torchvision resnet50, IMAGENET1K_V2.
+@misc{torchvision,
+  author       = {{TorchVision maintainers and contributors}},
+  title        = {{TorchVision}: {PyTorch}'s Computer Vision Library},
+  howpublished = {\url{https://github.com/pytorch/vision}}
+}
+
+% --- Baseline models (identifiers and revisions pinned in configs/baselines/models.json) ---
+
+@misc{promptguard2,
+  author       = {{Meta}},
+  title        = {{Llama-Prompt-Guard-2-86M}},
+  howpublished = {\url{https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M}},
+  note         = {Revision a8ded8e697ce7c355e395a0df51f94adb4a2fd27; Llama 4 Community License}
+}
+
+@misc{qwen3vl4b,
+  author       = {{Qwen Team}},
+  title        = {{Qwen3-VL-4B-Instruct}},
+  howpublished = {\url{https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct}},
+  note         = {Revision ebb281ec70b05090aa6165b016eac8ec08e71b17; Apache-2.0}
+}
+
+@misc{distilbertcard,
+  author       = {{Hugging Face}},
+  title        = {distilbert-base-uncased},
+  howpublished = {\url{https://huggingface.co/distilbert/distilbert-base-uncased}},
+  note         = {Revision 12040accade4e8a0f71eabdb258fecc2e7e948be}
+}
+
+% docs/specs/step-3-baselines.md (engine choice); results/step-3/ocr_pilot.md.
+@misc{rapidocr,
+  author       = {{RapidAI}},
+  title        = {{RapidOCR}},
+  note         = {Python package rapidocr 3.10.0 (uv.lock), ONNX PaddleOCR models; TODO: add project URL}
+}

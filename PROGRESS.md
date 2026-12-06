@@ -490,3 +490,14 @@ Format:
 - **Done:** Committed the five lean runs' result files to `results/step-4/lean/<config>/` (KAN: the re-run `20261206T151400Z`; the `091425Z` Colab disconnect is excluded, see DECISIONS). Ran Step 4 `compare` against the seven post-hoc Step 3 rows, with exploratory backbone and head families: `results/step-4/lean/summary.{md,json}`. Added `scripts/step4_figures.py` and `paper/figures/step4_{auroc,slot,heatmaps}.{pdf,png}`.
 - **Next:** Codex review; human reads the diff and runs `uv run pytest`.
 - **Blockers:** None. All lean models are near chance on test_ood AUROC (0.47–0.51).
+
+## PR (paper draft) — paper-draft — 2026-12-05
+- **Done:**
+  - `paper/main.tex` (IEEEtran conference, Overleaf-ready: pdfLaTeX + BibTeX) and `paper/refs.bib`.
+  - Written: Introduction, Related Work, Dataset & Methodology (generator, matched pairs, shortcut audits, splits, models, loss, recipe, evaluation protocol), Baselines (Table II from `results/step-3/summary.md`). Every number is copied from a committed file named in a comment beside it.
+  - Placeholders: Abstract, 5 Results, 6 Discussion/Future Work, 7 Conclusion, author block.
+  - Borrowed code credited in the text, the bib and the Acknowledgments: efficient-kan, mamba-ssm and its PR #1000 patch, timm, torchvision, MambaVision, Playwright.
+  - Compiled locally with tectonic: no errors, no overfull boxes, 5 pages.
+- **Citations:** `refs.bib` holds only references recorded in the repo. No research report was found in the repo. Papers the repo names without a citation (ResNet, DeiT, MambaVision, KAN, Mamba, DistilBERT, Mind2Web, WAInjectBench, VPI-Bench, Grad-CAM, the prompt-injection literature) are red `\todocite{}` markers. Monroe et al. 2008's title and venue are not recorded in the repo and are flagged TODO-verify in the bib.
+- **Next:** the human adds verified bib entries for every `\todocite`; fill Sections 5–7 once `results/step-4/lean/` exists.
+- **Blockers:** none.
