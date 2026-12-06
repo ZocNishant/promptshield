@@ -530,3 +530,8 @@ Format:
 - **Done:** Local Gradio demo `app/demo.py` (`demo` dependency group) with logic in `src/promptshield/demo/core.py`: fit/pad to 1280×800, lean ResNet-50 score with the frozen val-threshold verdict, patch-logit heatmap overlay, four rule-picked test-split examples labelled with their rule and outcome (median TP, median FN, clean twin of the TP, first test_ood injected), honest prototype notice. Checkpoint via `--checkpoint` / `$PROMPTSHIELD_CKPT` with SHA-256 check against `run.json`. Fast tests in `tests/demo/`. README "Demo" section; DECISIONS entry. Checked locally on MPS: example scores match the committed lean predictions within 0.02 (MPS fp32 vs CUDA bf16).
 - **Next:** Codex review; human runs `uv run pytest`. Step 8 masking is not part of this PR.
 - **Blockers:** None.
+
+## PR (scaling) — step-4-scaling — 2026-12-06
+- **Done:** `train.run --train-fraction F` (exploratory data-scaling ablation): `train.data.phrase_subset` keeps a seeded, nested fraction F of the v1 train attack phrases and benign phrases and only the pairs whose attack and benign target phrases are both kept; same 6,750 updates, recipe and seed 0. `run.json` records `train_fraction`, `kept_phrases_sha256` and the kept ids; F < 1 gives model id `lean_<config>_frac<F>`. Notebook: `TRAIN_FRACTION` in the first cell, folders `<config>-frac<F>`, `BRANCH = 'step-4-scaling'`. Tests: subset unit tests, notebook check, CPU end-to-end with F = 0.5 on the fixture. CPU smoke on real v1 at F = 0.25 (smoke backbone, 2 updates). DECISIONS entry.
+- **Next:** the human makes the bundle from `step-4-scaling` and runs resnet50 at F = 0.25 and 0.5 on Colab; then import the results and compare against full-data resnet50. Codex review; human runs `uv run pytest`.
+- **Blockers:** None.

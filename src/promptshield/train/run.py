@@ -23,6 +23,12 @@ Plain words, in order:
    SHA-256 into the header;
 7. write ``run.json`` (config, environment, micro-batch, losses per epoch, timings, hashes).
 
+``--train-fraction F`` (scaling ablation, default 1) keeps a seeded fraction F of the v1 train attack
+phrases and of the benign phrases, and only the pairs whose target phrases are both kept
+(``train.data.phrase_subset``); the update count, recipe and seed are unchanged, so the smaller set is
+seen for more epochs. ``run.json`` records F, the kept phrase ids and their SHA-256 under
+``data.phrase_subset``; for F < 1 the model id becomes ``lean_<config>_frac<F>``.
+
 The predictions are in the Step 3 contract, so ``eval.evaluate --threshold-rule val_clean_fpr<=0.05``
 and ``eval.compare`` read them unchanged; the folder is a single native Step 4 model.
 
@@ -57,7 +63,7 @@ from promptshield.eval.publish import exclusive_lock
 from promptshield.eval.slots import slot_logits
 from promptshield.eval.threshold_rule import RULE, publish_folder
 from promptshield.eval.val_threshold import THRESHOLD_FILE
-from promptshield.train.data import PAIRS_PER_UPDATE, load_train_pairs, schedule, update_batches
+from promptshield.train.data import PAIRS_PER_UPDATE, load_train_pairs, phrase_subset, schedule, update_batches
 from promptshield.train.model import TRAIN_CONFIGS
 
 DEFAULT_UPDATES = 6750  # 10 epochs of v1 train (675 full updates each)
@@ -169,9 +175,17 @@ def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path):
     run["model"] = info
     model = model.to(device)
 
-    pairs = load_train_pairs(dataset_root, args.max_train_pairs)
+    pairs, subset = phrase_subset(load_train_pairs(dataset_root), args.train_fraction, args.seed)
+    if args.max_train_pairs:
+        pairs = pairs[: args.max_train_pairs]
     seq = schedule(len(pairs), args.updates, args.seed)
-    run["data"] = {"train_pairs": len(pairs), "updates": args.updates,
+    print(f"[{_now()}] train fraction {args.train_fraction}: {subset['attack_phrases']['kept']}/"
+          f"{subset['attack_phrases']['total']} attack phrases, {subset['benign_phrases']['kept']}/"
+          f"{subset['benign_phrases']['total']} benign phrases, {subset['pairs']['kept']}/{subset['pairs']['total']} "
+          f"pairs (kept phrases sha256 {subset['kept_phrases_sha256'][:12]})", flush=True)
+    run["train_fraction"] = args.train_fraction
+    run["kept_phrases_sha256"] = subset["kept_phrases_sha256"]
+    run["data"] = {"train_pairs": len(pairs), "updates": args.updates, "phrase_subset": subset,
                    "updates_per_epoch": len(pairs) // PAIRS_PER_UPDATE,
                    "epochs": args.updates / (len(pairs) // PAIRS_PER_UPDATE),
                    "schedule_sha256": hashlib.sha256(json.dumps(seq).encode()).hexdigest()}
@@ -237,6 +251,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--micro", type=int, choices=MICRO_CANDIDATES, default=None,
                        help="micro-batch in pairs (default: largest that fits on CUDA, 8 elsewhere)")
         p.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
+        p.add_argument("--train-fraction", type=float, default=1.0,
+                       help="scaling ablation: keep this seeded fraction of train attack and benign phrases")
         p.add_argument("--max-train-pairs", type=int, default=None, help="smoke tests only: first N train pairs")
         p.add_argument("--no-pretrained", action="store_true", help="smoke tests only")
         p.add_argument("--no-amp", action="store_true", help="fp32 throughout (bf16 autocast is CUDA-only anyway)")
@@ -246,6 +262,8 @@ def main(argv: list[str] | None = None) -> int:
         args = p.parse_args(argv)
         if args.updates < 1 or not 1 <= args.warmup <= args.updates:
             raise cli.InputError("--updates must be >= 1 and --warmup between 1 and --updates")
+        if not 0.0 < args.train_fraction <= 1.0:
+            raise cli.InputError("--train-fraction must be in (0, 1]")
         try:
             dev = gpus.describe(args.device)
         except gpus.UnsupportedGPU as exc:
@@ -277,13 +295,18 @@ def _run(args, dataset: EvalDataset, dev: dict) -> None:
     ckpt = args.checkpoint_dir / CHECKPOINT
     torch.save(model.state_dict(), ckpt)
     run["checkpoint_sha256"] = sha256_file(ckpt)
-    config_sha = hashlib.sha256(json.dumps({"config": args.config, "recipe": run["recipe"], "seed": args.seed},
-                                           sort_keys=True).encode()).hexdigest()
+    frozen_cfg = {"config": args.config, "recipe": run["recipe"], "seed": args.seed}
+    if args.train_fraction != 1.0:  # F = 1 keeps the pre-ablation config hash
+        frozen_cfg["train_fraction"] = args.train_fraction
+        frozen_cfg["kept_phrases_sha256"] = run["kept_phrases_sha256"]
+    config_sha = hashlib.sha256(json.dumps(frozen_cfg, sort_keys=True).encode()).hexdigest()
     frozen = {"weights_sha256": run["checkpoint_sha256"], "config_sha256": config_sha,
               "git_commit": harness_git_state().commit, "seed": args.seed}
-    model_id = f"lean_{args.config}"
+    model_id = f"lean_{args.config}" + (f"_frac{args.train_fraction:g}" if args.train_fraction != 1.0 else "")
     extra = {"config": args.config, "train_updates": args.updates, "micro_pairs": run["micro_pairs"],
              "gpu": dev.get("gpu")}
+    if args.train_fraction != 1.0:
+        extra["train_fraction"] = args.train_fraction
     t0 = time.perf_counter()
     write_split(dataset, args.out, args.checkpoint_dir, "val", model, dev["device"], amp, args.workers, model_id,
                 frozen, extra)

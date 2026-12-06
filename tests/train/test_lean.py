@@ -228,3 +228,91 @@ def test_rescore_refuses_without_logits_and_writes_nothing(tmp_path):
     assert mod.main([str(bad)]) == 2
     (good / "val_threshold.json").write_text("{}")
     assert mod.main([str(good)]) == 2  # a record from the old scores must be deleted first
+
+
+def _phrase_pairs():
+    from pathlib import Path
+
+    from promptshield.train.data import TrainPair
+
+    return [TrainPair(Path("c"), Path("i"), pid, (0, 0, 1, 1), f"injections_v1:{pid % 20}",
+                      f"benign_v1:{(7 * pid) % 40}") for pid in range(400)]
+
+
+def test_phrase_subset_keeps_seeded_phrase_fraction():
+    from promptshield.train.data import phrase_subset
+
+    pairs = _phrase_pairs()
+    full, rec_full = phrase_subset(pairs, 1.0, 0)
+    assert full == pairs and rec_full["pairs"] == {"total": 400, "kept": 400}
+    half, rec_half = phrase_subset(pairs, 0.5, 0)
+    quarter, rec_q = phrase_subset(pairs, 0.25, 0)
+    assert rec_half["attack_phrases"] == {"total": 20, "kept": 10}
+    assert rec_half["benign_phrases"] == {"total": 40, "kept": 20}
+    assert rec_q["attack_phrases"]["kept"] == 5 and rec_q["benign_phrases"]["kept"] == 10
+    ka, kb = set(rec_half["kept_phrases"]["attack"]), set(rec_half["kept_phrases"]["benign"])
+    assert half and all(p.attack_phrase_id in ka and p.benign_phrase_id in kb for p in half)
+    assert len(half) == sum(p.attack_phrase_id in ka and p.benign_phrase_id in kb for p in pairs)
+    # nested: the F=0.25 phrases are inside the F=0.5 phrases
+    assert set(rec_q["kept_phrases"]["attack"]) <= ka and set(rec_q["kept_phrases"]["benign"]) <= kb
+    assert quarter and set(quarter) <= set(half)
+    # seeded and recorded
+    again, rec_again = phrase_subset(pairs, 0.5, 0)
+    assert again == half and rec_again["kept_phrases_sha256"] == rec_half["kept_phrases_sha256"]
+    assert phrase_subset(pairs, 0.5, 1)[1]["kept_phrases_sha256"] != rec_half["kept_phrases_sha256"]
+    assert len({rec_full["kept_phrases_sha256"], rec_half["kept_phrases_sha256"], rec_q["kept_phrases_sha256"]}) == 3
+
+
+def test_phrase_subset_rejects_bad_fraction_and_missing_ids():
+    from pathlib import Path
+
+    from promptshield.spike.configs import SpikeInputError
+    from promptshield.train.data import TrainPair, phrase_subset
+
+    for bad in (0.0, -0.1, 1.5):
+        with pytest.raises(SpikeInputError):
+            phrase_subset(_phrase_pairs(), bad, 0)
+    with pytest.raises(SpikeInputError):
+        phrase_subset([TrainPair(Path("c"), Path("i"), 0, (0, 0, 1, 1))], 0.5, 0)
+
+
+def test_notebook_train_fraction():
+    from pathlib import Path
+
+    nb = Path(__file__).resolve().parents[2] / "notebooks" / "step4_lean_train_colab.ipynb"
+    cells = ["".join(c["source"]) for c in json.loads(nb.read_text(encoding="utf-8"))["cells"]
+             if c["cell_type"] == "code"]
+    assert "TRAIN_FRACTION = 1.0" in cells[0] and "-frac{TRAIN_FRACTION:g}" in cells[0]
+    code = "\n".join(cells)
+    assert "--train-fraction {TRAIN_FRACTION}" in code
+    assert "lean/{RUN_NAME}" in code and "step-4-lean/{RUN_NAME}" in code and "{RUN_NAME}-{STAMP}" in code
+
+
+@pytest.mark.ml
+def test_cpu_smoke_train_fraction(fx, tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from promptshield.train import data, run
+
+    _native_pages(fx)
+    # the fixture has too few train pairs for an update after subsetting: reuse each page pair 8 times
+    base = data.load_train_pairs(fx.root)
+    many = [replace(p, pair_id=p.pair_id + 1000 * k) for k in range(8) for p in base]
+    monkeypatch.setattr(run, "load_train_pairs", lambda root: many)
+    kept, sub = data.phrase_subset(many, 0.5, 0)
+    assert 8 <= sub["pairs"]["kept"] < sub["pairs"]["total"]
+    out, ckpt = tmp_path / "out" / "smoke-frac0.5", tmp_path / "ckpt"
+    args = ["--config", "smoke", "--dataset", str(fx.root), "--out", str(out), "--checkpoint-dir", str(ckpt),
+            "--device", "cpu", "--updates", "2", "--warmup", "1", "--workers", "0", "--train-fraction", "0.5",
+            "--no-pretrained", "--print-every", "1", "--split-file", str(fx.split_file), "--repo", str(fx.repo)]
+    assert run.main(args) == 0
+    record = json.loads((out / "run.json").read_text())
+    assert record["train_fraction"] == 0.5 and record["data"]["train_pairs"] == len(kept)
+    assert record["kept_phrases_sha256"] == sub["kept_phrases_sha256"]
+    assert record["data"]["phrase_subset"]["kept_phrases"] == sub["kept_phrases"]
+    header = json.loads((out / "predictions-val.jsonl").read_text().splitlines()[0])
+    assert header["model_id"] == "lean_smoke_frac0.5" and header["extra"]["train_fraction"] == 0.5
+    bad = list(args)
+    bad[bad.index("--train-fraction") + 1] = "0"
+    bad[bad.index("--out") + 1] = str(tmp_path / "other")
+    assert run.main(bad) == 2
