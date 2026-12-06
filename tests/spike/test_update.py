@@ -49,6 +49,12 @@ def _run(micro, monkeypatch):
     return loss, grads, [p.detach().clone() for p in model.parameters()]
 
 
+def _diff(a, b) -> str:
+    """Max abs and max rel difference, for the assertion message (CI float-order diagnosis)."""
+    d = (a - b).abs()
+    return f"max abs {d.max().item():.3e}, max rel {(d / b.abs().clamp(min=1e-12)).max().item():.3e}"
+
+
 def test_accumulation_matches_unsplit(monkeypatch):
     import torch
 
@@ -57,9 +63,9 @@ def test_accumulation_matches_unsplit(monkeypatch):
         loss, grads, params = _run(micro, monkeypatch)
         assert loss == pytest.approx(ref_loss, rel=1e-5, abs=1e-6)
         for a, b in zip(grads["g"], ref_grads["g"], strict=True):
-            assert torch.allclose(a, b, rtol=1e-5, atol=1e-6)
+            assert torch.allclose(a, b, rtol=1e-5, atol=1e-6), f"grad, micro {micro}: {_diff(a, b)}"
         for a, b in zip(params, ref_params, strict=True):
-            assert torch.allclose(a, b, rtol=1e-5, atol=1e-6)
+            assert torch.allclose(a, b, rtol=1e-5, atol=1e-6), f"param, micro {micro}: {_diff(a, b)}"
 
 
 def test_accumulation_mean_of_means_would_fail(monkeypatch):
