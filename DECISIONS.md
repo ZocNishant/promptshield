@@ -1077,3 +1077,44 @@ Format:
 
   A name found in both or in neither is refused. The post-hoc label is derived from the source (`compute_step4_results` no longer takes a `post_hoc` flag), so a stored row without it fails verification. This replaces `--predictions-root`.
 - The Step 3 rows were regenerated; thresholds and metrics are unchanged.
+
+## 2026-12-05 — Step 4 lean training pipeline (human: deadline mode, course submission in 5 days)
+- **Scope (human):** a lean pipeline replaces 4b/4c/4e/4f for the course submission. It trains on **v1 train only**: v1-aux is parked. There are no locks, no `sampling_plan.json` binding and no pre-registration. It uses **seed 0 only** and covers five configurations: `resnet50`, `deit_s16`, `mambavision_t`, `resnet50_kan` and `resnet50_mlp`. That brings the Step 5 backbones forward, at one seed. Every result is **exploratory**. The full Step 4 plan and spec are unchanged and stay the record of what a confirmatory run would need.
+- **Recipe (human, from the spec):**
+  - **Input:** native 1280×800, an image head and a patch head, and frozen-statistics BN.
+  - **Loss:** BCE(image), plus the balanced patch BCE with its ignore mask, plus 0.5 × the pair ranking hinge.
+  - **Updates:** 8 pairs each, with accumulation and the micro-batch fallback, clipped once at 1.0. A non-finite loss or gradient norm takes no step and stops the run.
+  - **Optimiser:** AdamW, with lr 1e-4 for the backbone and 1e-3 for the heads, weight decay 0.05 and the no-decay groups. Warmup is linear over 500 updates, then cosine to 0.
+  - **Precision:** bf16 autocast with fp32 heads.
+  - **Checkpoint:** the final one, with no early stopping.
+- **Update count (chosen):** **6,750 updates for every configuration**, which is 10 epochs of v1 train's 675 full updates. Configurations are matched on updates, as the spec matches arms.
+- **Input normalisation (chosen):** the backbone sees the image normalised with the ImageNet mean and std (`train.model.Normalized`). All three pretrained backbones were trained that way. The spike fed raw [0, 1] pixels, which was fine for a cost proxy. The normalisation's cost is negligible.
+- **Augmentation (chosen, reused):** the spike loader's `augment` and `sample_aug_params` are reused unchanged. In them, blur runs before brightness and contrast, the cost-neutral reordering the spike already recorded. The parameters come from `default_rng([seed, epoch, pair_id])` and are identical for both twins. Patch labels come from the shifted box. The spec's T11 pixel-identity test is not built (lean).
+- **Schedule (chosen):** each epoch uses `default_rng([seed, epoch]).permutation`, cut into updates of 8. A partial update at the end of an epoch would be dropped, but v1's 5,400 pairs divide evenly, so none is. The schedule's SHA-256 is recorded in `run.json`; it is not bound to anything.
+- **Not done (lean):**
+  - per-epoch val AUROC monitoring (the spec makes it monitoring only);
+  - the loss check and the run-validity classes;
+  - `use_deterministic_algorithms` (`cudnn.benchmark` is on instead, so reproducibility is tier 2 at best);
+  - the in-run MambaVision kernel re-check. `spike.mamba_install` still runs the 64-case check, and the notebook stops unless it passes.
+
+  A failed run is re-run with the same seed and recipe, and the failure is noted here.
+- **MambaVision-T:** the pinned drop-path rate of 0.2 stays on. The spike measured an 8-pair micro-batch on the L4, so accumulation isn't split there. `run.json` records the micro-batch actually used; under 8 pairs, the update equals the unsplit one in expectation only.
+- **Output layout and harness contract (chosen):**
+  - `results/step-4/lean/<config>/` holds the run as a **single native Step 4 model**, not an arm, because an arm needs Lock 1 and a sampling plan:
+    - `predictions-{val,test_id,test_ood}.jsonl`, each line carrying the score, the declared `logit` and the four `slot_logits`;
+    - `extra.threshold_rule`;
+    - `val_threshold.json`, published from val before any test image is scored;
+    - `run.json`;
+    - `results.{md,json}`.
+  - `extra.frozen` holds the checkpoint SHA-256, the config SHA-256, the git commit and the seed. The `model_id` is `lean_<config>`.
+  - `checkpoints/step-4-lean/<config>/` holds `model.pt`, `patch_grids-<split>.npz` (full 25×40 logit grids, SHA-256 in each header as `extra.patch_grids_sha256`) and `train_log.jsonl`. It stays on Drive and is never committed.
+- **Threshold rule:** PR #35 is merged, so evaluation uses `evaluate --threshold-rule val_clean_fpr<=0.05`. The comparison runs against the seven Step 3 rows in `results/step-4/step3-rows/`, still labelled post hoc. `compare --threshold-rule` has no chain check, so every family is exploratory.
+- **Code reuse:**
+  - `spike.update.accumulated_update` and `choose_micro_pairs` gain an optional `loss_sum` (the real loss, `train.loss.loss_sums`), and `Batch` gains an optional `mask`. With no `loss_sum`, the spike's calls and behaviour are unchanged, and the existing tests pass unmodified.
+  - The models, heads, frozen BN, vendored KAN, `gpu.py`, `colab_unpack.py` and `spike.mamba_install` are used as they are.
+- **Colab (chosen):**
+  - One notebook, `notebooks/step4_lean_train_colab.ipynb`. You pick the configuration in its first cell. It runs on G4, A100, H100 or L4.
+  - The code comes from a git bundle on Drive (`promptshield-lean.bundle`), because the repo is private.
+  - v1 is SHA-256-checked and unpacked to local disk.
+  - Results and checkpoints are copied to `MyDrive/promptshield/results/step-4-lean/<config>-<stamp>/`.
+- **CI (chosen):** a new `train-smoke` job installs the `ml` group (CPU torch) and runs `tests/train` and `tests/spike/test_update.py`. Until now, CI skipped every torch test. The smoke test trains the tiny `smoke` stand-in backbone for 3 updates on the fixture dataset at 1280×800, writes all outputs, and runs `evaluate --threshold-rule` on them.

@@ -34,3 +34,14 @@ jobs:
       - run: uv run ruff check
       - run: uv run playwright install --with-deps chromium
       - run: uv run pytest
+
+  train-smoke:
+    name: Lean training smoke test (CPU, ml group)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked --group ml
+      - run: uv run pytest tests/train tests/spike/test_update.py
