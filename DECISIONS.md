@@ -1061,3 +1061,19 @@ Format:
 - **P2, incremental binding:** `binding(path, role, arm, seed, split, sha256)`, with `incremental_value(..., arm=..., binding=...)`. Each file is read once, and the approved bytes are the ones parsed. The same content can't serve twice.
 - **P2, Spearman:** reported within each attack family as well as over the whole split.
 - **P3s → issues:** #36 (probe resample availability, duplicate probe indices) and #37 (preflight every arm record before publishing any).
+
+## 2026-12-05 — Step 4d: Codex final re-check of PR #35 (human: fix the P1 and three P2s; no further round)
+- **P1, run identity:** a native Step 4 file (all three splits declare `extra.threshold_rule`) must carry a role-appropriate `extra.frozen`. Values are lowercase hex digests; absent or null values are refused.
+  - Every model: `weights_sha256`, `config_sha256`, `git_commit`.
+  - A `seed-N/` folder also: an integer `seed` equal to N, `sampling_plan_sha256` and `lock1_sha256`.
+  - The aux arm's v1-aux fingerprint isn't required by the loader, which can't tell the arms apart; 4d-locks checks it against Lock 1.
+  - Committed Step 3 inputs load only through the explicit `step3_posthoc` source (`evaluate --post-hoc`, the Step 3 rows script, and compare's post-hoc roots), and native files are refused there.
+  - **Ruling:** a native Step 4 model with seeds must be an arm. The seeded single file is DistilBERT's Step 3 form, so it is available on the post-hoc path only.
+- **P2, Holm binding:** the chain check is called as `chain_check(family, inputs)`. `inputs` holds `compare.model_identity` for every model the family scores: dataset fingerprint, split-file hash, source, `extra.frozen` per run, and the SHA-256 of the prediction bytes parsed (each file is read once) and of each record. The CLI still passes no chain check until 4d-locks.
+- **P2, trigger H:** if a verified valid aux seed is missing from the loaded inputs, the decision is "unavailable", and `missing_valid_seeds` names the missing seeds. A verified two-seed case still decides.
+- **P2, mixed comparison:** in Step 4 mode, `compare` resolves each model's source:
+  - **native:** `--results-root/<name>` (default `results/step-4`);
+  - **post-hoc:** the record and results in `--post-hoc-root/<name>` (default `results/step-4/step3-rows`), and the predictions in `--step3-root/<name>` (default `results/step-3`).
+
+  A name found in both or in neither is refused. The post-hoc label is derived from the source (`compute_step4_results` no longer takes a `post_hoc` flag), so a stored row without it fails verification. This replaces `--predictions-root`.
+- The Step 3 rows were regenerated; thresholds and metrics are unchanged.
