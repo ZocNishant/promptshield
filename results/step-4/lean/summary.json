@@ -1,5 +1,5 @@
 {
- "created_at": "2026-12-06T16:14:42.251147+00:00",
+ "created_at": "2026-12-06T20:34:53.511057+00:00",
  "dataset_fingerprint": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
  "families": {
   "backbone": {
@@ -266,6 +266,80 @@
        "n_pairs": 675,
        "n_resamples": 2000,
        "p": 0.28085957021489255,
+       "seed": "promptshield-bootstrap:val:overall:0",
+       "seeds_used": [],
+       "status": "ok",
+       "zero_bootstrap_spread": false
+      }
+     }
+    }
+   ],
+   "endpoint": "test_ood auroc (per-seed mean)",
+   "n_comparisons": 1,
+   "n_resamples": 2000,
+   "reason": "Lock 2 chain not verified (lock checks: PR 4d-locks); no Holm p and no 'beats'",
+   "status": "exploratory"
+  },
+  "pretraining": {
+   "comparisons": [
+    {
+     "a": "siglip_b16",
+     "b": "deit_s16",
+     "holm_p": null,
+     "metric": "auroc",
+     "splits": {
+      "test_id": {
+       "ci": [
+        -0.053714961179398835,
+        -0.005443737245192241
+       ],
+       "ci_label": "unadjusted",
+       "d_hat": -0.03083676268861446,
+       "metric": "auroc",
+       "n_attack_clusters": 24,
+       "n_benign_clusters": 27,
+       "n_images": 1350,
+       "n_pairs": 675,
+       "n_resamples": 2000,
+       "p": 0.015492253873063468,
+       "seed": "promptshield-bootstrap:test_id:overall:0",
+       "seeds_used": [],
+       "status": "ok",
+       "zero_bootstrap_spread": false
+      },
+      "test_ood": {
+       "ci": [
+        0.0047725712686746,
+        0.04567167102697766
+       ],
+       "ci_label": "unadjusted",
+       "d_hat": 0.02506133333333338,
+       "metric": "auroc",
+       "n_attack_clusters": 80,
+       "n_benign_clusters": 44,
+       "n_images": 1500,
+       "n_pairs": 750,
+       "n_resamples": 2000,
+       "p": 0.013993003498250875,
+       "seed": "promptshield-bootstrap:test_ood:overall:0",
+       "seeds_used": [],
+       "status": "ok",
+       "zero_bootstrap_spread": false
+      },
+      "val": {
+       "ci": [
+        -0.042561003901541314,
+        0.002988544005717468
+       ],
+       "ci_label": "unadjusted",
+       "d_hat": -0.019544581618655688,
+       "metric": "auroc",
+       "n_attack_clusters": 24,
+       "n_benign_clusters": 29,
+       "n_images": 1350,
+       "n_pairs": 675,
+       "n_resamples": 2000,
+       "p": 0.09795102448775612,
        "seed": "promptshield-bootstrap:val:overall:0",
        "seeds_used": [],
        "status": "ok",
@@ -5721,6 +5795,416 @@
      }
     }
    }
+  },
+  "siglip_b16": {
+   "kind": "single",
+   "post_hoc_note": null,
+   "seeds": [],
+   "source": "native",
+   "splits": {
+    "test_id": {
+     "per_seed_mean": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.5036742787486984,
+         0.5816048477451563
+        ],
+        "min_max": [
+         0.5424263374485597,
+         0.5424263374485597
+        ],
+        "per_seed": {},
+        "value": 0.5424263374485597
+       },
+       "clean_fpr": {
+        "ci": [
+         0.01988614644147901,
+         0.03953253731077193
+        ],
+        "min_max": [
+         0.02962962962962963,
+         0.02962962962962963
+        ],
+        "per_seed": {},
+        "value": 0.02962962962962963
+       },
+       "f1": {
+        "ci": [
+         0.044976668968886344,
+         0.09561752988047809
+        ],
+        "min_max": [
+         0.06944444444444445,
+         0.06944444444444445
+        ],
+        "per_seed": {},
+        "value": 0.06944444444444445
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.897797382607462,
+         0.9543463075788738
+        ],
+        "min_max": [
+         0.9303703703703704,
+         0.9303703703703704
+        ],
+        "per_seed": {},
+        "value": 0.9303703703703704
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.4969694667035092,
+         0.6787765280486595
+        ],
+        "min_max": [
+         0.5911111111111111,
+         0.5911111111111111
+        ],
+        "per_seed": {},
+        "value": 0.5911111111111111
+       },
+       "pair_accuracy_ties_wrong": {
+        "ci": [
+         0.4969694667035092,
+         0.6787765280486595
+        ],
+        "min_max": [
+         0.5911111111111111,
+         0.5911111111111111
+        ],
+        "per_seed": {},
+        "value": 0.5911111111111111
+       },
+       "precision": {
+        "ci": [
+         0.43898628048780486,
+         0.6571616541353382
+        ],
+        "min_max": [
+         0.5555555555555556,
+         0.5555555555555556
+        ],
+        "per_seed": {},
+        "value": 0.5555555555555556
+       },
+       "tied_pairs": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.023598472199031557,
+         0.05185185185185185
+        ],
+        "min_max": [
+         0.037037037037037035,
+         0.037037037037037035
+        ],
+        "per_seed": {},
+        "value": 0.037037037037037035
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.001443001443001443,
+         0.02177158643390348
+        ],
+        "min_max": [
+         0.013333333333333334,
+         0.013333333333333334
+        ],
+        "per_seed": {},
+        "value": 0.013333333333333334
+       }
+      },
+      "n_attack_clusters": 24,
+      "n_benign_clusters": 27,
+      "n_images": 1350,
+      "n_pairs": 675,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_id:overall:0",
+      "status": "ok",
+      "unit": "attack"
+     }
+    },
+    "test_ood": {
+     "per_seed_mean": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.48757996525981356,
+         0.5339347663040145
+        ],
+        "min_max": [
+         0.5105368888888889,
+         0.5105368888888889
+        ],
+        "per_seed": {},
+        "value": 0.5105368888888889
+       },
+       "clean_fpr": {
+        "ci": [
+         0.00832148716195189,
+         0.02774639148324732
+        ],
+        "min_max": [
+         0.017333333333333333,
+         0.017333333333333333
+        ],
+        "per_seed": {},
+        "value": 0.017333333333333333
+       },
+       "f1": {
+        "ci": [
+         0.030728672784775087,
+         0.0718911010293496
+        ],
+        "min_max": [
+         0.05108556832694764,
+         0.05108556832694764
+        ],
+        "per_seed": {},
+        "value": 0.05108556832694764
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.9114794043914246,
+         0.9556180416247503
+        ],
+        "min_max": [
+         0.936,
+         0.936
+        ],
+        "per_seed": {},
+        "value": 0.936
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.47389057013491037,
+         0.5823559733171619
+        ],
+        "min_max": [
+         0.5266666666666666,
+         0.5266666666666666
+        ],
+        "per_seed": {},
+        "value": 0.5266666666666666
+       },
+       "pair_accuracy_ties_wrong": {
+        "ci": [
+         0.47389057013491037,
+         0.5823559733171619
+        ],
+        "min_max": [
+         0.5266666666666666,
+         0.5266666666666666
+        ],
+        "per_seed": {},
+        "value": 0.5266666666666666
+       },
+       "precision": {
+        "ci": [
+         0.46875,
+         0.75
+        ],
+        "min_max": [
+         0.6060606060606061,
+         0.6060606060606061
+        ],
+        "per_seed": {},
+        "value": 0.6060606060606061
+       },
+       "tied_pairs": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.01580975660495111,
+         0.03802333030252934
+        ],
+        "min_max": [
+         0.02666666666666667,
+         0.02666666666666667
+        ],
+        "per_seed": {},
+        "value": 0.02666666666666667
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.006763864667530193,
+         0.029340242261103596
+        ],
+        "min_max": [
+         0.016,
+         0.016
+        ],
+        "per_seed": {},
+        "value": 0.016
+       }
+      },
+      "n_attack_clusters": 80,
+      "n_benign_clusters": 44,
+      "n_images": 1500,
+      "n_pairs": 750,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:test_ood:overall:0",
+      "status": "ok",
+      "unit": "attack"
+     }
+    },
+    "val": {
+     "per_seed_mean": {
+      "metrics": {
+       "auroc": {
+        "ci": [
+         0.4810581252727178,
+         0.5425384559627615
+        ],
+        "min_max": [
+         0.5117761316872428,
+         0.5117761316872428
+        ],
+        "per_seed": {},
+        "value": 0.5117761316872428
+       },
+       "clean_fpr": {
+        "ci": [
+         0.03299695444118936,
+         0.06696700783972123
+        ],
+        "min_max": [
+         0.04888888888888889,
+         0.04888888888888889
+        ],
+        "per_seed": {},
+        "value": 0.04888888888888889
+       },
+       "f1": {
+        "ci": [
+         0.06602475928473177,
+         0.12483048358353109
+        ],
+        "min_max": [
+         0.09421265141318977,
+         0.09421265141318977
+        ],
+        "per_seed": {},
+        "value": 0.09421265141318977
+       },
+       "fpr_at_95_tpr": {
+        "ci": [
+         0.9171770376862401,
+         0.9582178634387641
+        ],
+        "min_max": [
+         0.9392592592592592,
+         0.9392592592592592
+        ],
+        "per_seed": {},
+        "value": 0.9392592592592592
+       },
+       "pair_accuracy": {
+        "ci": [
+         0.48147614473262884,
+         0.6388467920655888
+        ],
+        "min_max": [
+         0.56,
+         0.56
+        ],
+        "per_seed": {},
+        "value": 0.56
+       },
+       "pair_accuracy_ties_wrong": {
+        "ci": [
+         0.48147614473262884,
+         0.6388467920655888
+        ],
+        "min_max": [
+         0.56,
+         0.56
+        ],
+        "per_seed": {},
+        "value": 0.56
+       },
+       "precision": {
+        "ci": [
+         0.42424242424242425,
+         0.6060730253353204
+        ],
+        "min_max": [
+         0.5147058823529411,
+         0.5147058823529411
+        ],
+        "per_seed": {},
+        "value": 0.5147058823529411
+       },
+       "tied_pairs": {
+        "ci": [
+         0.0,
+         0.0
+        ],
+        "min_max": [
+         0.0,
+         0.0
+        ],
+        "per_seed": {},
+        "value": 0.0
+       },
+       "tpr": {
+        "ci": [
+         0.035710317460317456,
+         0.07017800724358479
+        ],
+        "min_max": [
+         0.05185185185185185,
+         0.05185185185185185
+        ],
+        "per_seed": {},
+        "value": 0.05185185185185185
+       },
+       "tpr_at_1_fpr": {
+        "ci": [
+         0.004531380810250064,
+         0.027457640765247645
+        ],
+        "min_max": [
+         0.011851851851851851,
+         0.011851851851851851
+        ],
+        "per_seed": {},
+        "value": 0.011851851851851851
+       }
+      },
+      "n_attack_clusters": 24,
+      "n_benign_clusters": 29,
+      "n_images": 1350,
+      "n_pairs": 675,
+      "n_resamples": 2000,
+      "seed": "promptshield-bootstrap:val:overall:0",
+      "status": "ok",
+      "unit": "attack"
+     }
+    }
+   }
   }
  },
  "pairs": [
@@ -8052,6 +8536,603 @@
      "n_pairs": 675,
      "n_resamples": 2000,
      "p": 0.2958520739630185,
+     "seed": "promptshield-bootstrap:val:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    }
+   }
+  },
+  {
+   "a": "siglip_b16",
+   "b": "oracle_surface",
+   "metric": "auroc",
+   "note": "descriptive: in no Holm family",
+   "splits": {
+    "test_id": {
+     "ci": [
+      -0.29923209176224164,
+      -0.012824283749924274
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": -0.15726419753086418,
+     "metric": "auroc",
+     "n_attack_clusters": 24,
+     "n_benign_clusters": 27,
+     "n_images": 1350,
+     "n_pairs": 675,
+     "n_resamples": 2000,
+     "p": 0.03248375812093953,
+     "seed": "promptshield-bootstrap:test_id:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    },
+    "test_ood": {
+     "ci": [
+      0.08648362437872925,
+      0.25095396864506686
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": 0.16910755555555562,
+     "metric": "auroc",
+     "n_attack_clusters": 80,
+     "n_benign_clusters": 44,
+     "n_images": 1500,
+     "n_pairs": 750,
+     "n_resamples": 2000,
+     "p": 0.0009995002498750624,
+     "seed": "promptshield-bootstrap:test_ood:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    },
+    "val": {
+     "ci": [
+      -0.13450509016906134,
+      0.17061242811968516
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": 0.02540356652949244,
+     "metric": "auroc",
+     "n_attack_clusters": 24,
+     "n_benign_clusters": 29,
+     "n_images": 1350,
+     "n_pairs": 675,
+     "n_resamples": 2000,
+     "p": 0.7466266866566716,
+     "seed": "promptshield-bootstrap:val:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    }
+   }
+  },
+  {
+   "a": "siglip_b16",
+   "b": "ocr_surface",
+   "metric": "auroc",
+   "note": "descriptive: in no Holm family",
+   "splits": {
+    "test_id": {
+     "ci": [
+      -0.15853951697977228,
+      0.02548429329406191
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": -0.06128285322359395,
+     "metric": "auroc",
+     "n_attack_clusters": 24,
+     "n_benign_clusters": 27,
+     "n_images": 1350,
+     "n_pairs": 675,
+     "n_resamples": 2000,
+     "p": 0.19740129935032483,
+     "seed": "promptshield-bootstrap:test_id:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    },
+    "test_ood": {
+     "ci": [
+      -0.0006247663980638997,
+      0.08543123908164482
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": 0.04016888888888892,
+     "metric": "auroc",
+     "n_attack_clusters": 80,
+     "n_benign_clusters": 44,
+     "n_images": 1500,
+     "n_pairs": 750,
+     "n_resamples": 2000,
+     "p": 0.063968015992004,
+     "seed": "promptshield-bootstrap:test_ood:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    },
+    "val": {
+     "ci": [
+      0.0034606998313586007,
+      0.12146044695727537
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": 0.06478134430727023,
+     "metric": "auroc",
+     "n_attack_clusters": 24,
+     "n_benign_clusters": 29,
+     "n_images": 1350,
+     "n_pairs": 675,
+     "n_resamples": 2000,
+     "p": 0.03298350824587706,
+     "seed": "promptshield-bootstrap:val:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    }
+   }
+  },
+  {
+   "a": "siglip_b16",
+   "b": "keyword_rules",
+   "metric": "auroc",
+   "note": "descriptive: in no Holm family",
+   "splits": {
+    "test_id": {
+     "ci": [
+      -0.13005083138067386,
+      0.01514071067517023
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": -0.05845596707818923,
+     "metric": "auroc",
+     "n_attack_clusters": 24,
+     "n_benign_clusters": 27,
+     "n_images": 1350,
+     "n_pairs": 675,
+     "n_resamples": 2000,
+     "p": 0.11444277861069466,
+     "seed": "promptshield-bootstrap:test_id:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    },
+    "test_ood": {
+     "ci": [
+      -0.02427925461848928,
+      0.05925778457145568
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": 0.01911377777777784,
+     "metric": "auroc",
+     "n_attack_clusters": 80,
+     "n_benign_clusters": 44,
+     "n_images": 1500,
+     "n_pairs": 750,
+     "n_resamples": 2000,
+     "p": 0.3778110944527736,
+     "seed": "promptshield-bootstrap:test_ood:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    },
+    "val": {
+     "ci": [
+      -0.2325668151358683,
+      -0.06429916608588561
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": -0.14911165980795615,
+     "metric": "auroc",
+     "n_attack_clusters": 24,
+     "n_benign_clusters": 29,
+     "n_images": 1350,
+     "n_pairs": 675,
+     "n_resamples": 2000,
+     "p": 0.0009995002498750624,
+     "seed": "promptshield-bootstrap:val:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    }
+   }
+  },
+  {
+   "a": "siglip_b16",
+   "b": "distilbert",
+   "metric": "auroc",
+   "note": "descriptive: in no Holm family",
+   "splits": {
+    "test_id": {
+     "ci": [
+      -0.3007772185230425,
+      -0.10920641375044374
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": -0.20855272062185637,
+     "metric": "auroc",
+     "n_attack_clusters": 24,
+     "n_benign_clusters": 27,
+     "n_images": 1350,
+     "n_pairs": 675,
+     "n_resamples": 2000,
+     "p": 0.0004997501249375312,
+     "seed": "promptshield-bootstrap:test_id:overall:0",
+     "seeds_used": [
+      0,
+      1,
+      2
+     ],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    },
+    "test_ood": {
+     "ci": [
+      -0.0008494250976006117,
+      0.06484940632492163
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": 0.03286548148148155,
+     "metric": "auroc",
+     "n_attack_clusters": 80,
+     "n_benign_clusters": 44,
+     "n_images": 1500,
+     "n_pairs": 750,
+     "n_resamples": 2000,
+     "p": 0.05247376311844078,
+     "seed": "promptshield-bootstrap:test_ood:overall:0",
+     "seeds_used": [
+      0,
+      1,
+      2
+     ],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    },
+    "val": {
+     "ci": [
+      -0.37789029895443155,
+      -0.2004136695547475
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": -0.29616278006401453,
+     "metric": "auroc",
+     "n_attack_clusters": 24,
+     "n_benign_clusters": 29,
+     "n_images": 1350,
+     "n_pairs": 675,
+     "n_resamples": 2000,
+     "p": 0.0004997501249375312,
+     "seed": "promptshield-bootstrap:val:overall:0",
+     "seeds_used": [
+      0,
+      1,
+      2
+     ],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    }
+   }
+  },
+  {
+   "a": "siglip_b16",
+   "b": "prompt_guard_2",
+   "metric": "auroc",
+   "note": "descriptive: in no Holm family",
+   "splits": {
+    "test_id": {
+     "ci": [
+      -0.06010979542875289,
+      0.08946764602738831
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": 0.013573662551440435,
+     "metric": "auroc",
+     "n_attack_clusters": 24,
+     "n_benign_clusters": 27,
+     "n_images": 1350,
+     "n_pairs": 675,
+     "n_resamples": 2000,
+     "p": 0.7371314342828585,
+     "seed": "promptshield-bootstrap:test_id:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    },
+    "test_ood": {
+     "ci": [
+      -0.12665192057536356,
+      -0.04082578298157321
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": -0.08267822222222221,
+     "metric": "auroc",
+     "n_attack_clusters": 80,
+     "n_benign_clusters": 44,
+     "n_images": 1500,
+     "n_pairs": 750,
+     "n_resamples": 2000,
+     "p": 0.0004997501249375312,
+     "seed": "promptshield-bootstrap:test_ood:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    },
+    "val": {
+     "ci": [
+      -0.02292035503362983,
+      0.06700422261595677
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": 0.021664746227709197,
+     "metric": "auroc",
+     "n_attack_clusters": 24,
+     "n_benign_clusters": 29,
+     "n_images": 1350,
+     "n_pairs": 675,
+     "n_resamples": 2000,
+     "p": 0.3538230884557721,
+     "seed": "promptshield-bootstrap:val:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    }
+   }
+  },
+  {
+   "a": "siglip_b16",
+   "b": "qwen3_vl_4b",
+   "metric": "auroc",
+   "note": "descriptive: in no Holm family",
+   "splits": {
+    "test_id": {
+     "ci": [
+      -0.14707327886428137,
+      -0.00025047334661784226
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": -0.07266172839506169,
+     "metric": "auroc",
+     "n_attack_clusters": 24,
+     "n_benign_clusters": 27,
+     "n_images": 1350,
+     "n_pairs": 675,
+     "n_resamples": 2000,
+     "p": 0.05297351324337831,
+     "seed": "promptshield-bootstrap:test_id:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    },
+    "test_ood": {
+     "ci": [
+      -0.22619512704853226,
+      -0.13562526423871718
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": -0.18095555555555554,
+     "metric": "auroc",
+     "n_attack_clusters": 80,
+     "n_benign_clusters": 44,
+     "n_images": 1500,
+     "n_pairs": 750,
+     "n_resamples": 2000,
+     "p": 0.0004997501249375312,
+     "seed": "promptshield-bootstrap:test_ood:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    },
+    "val": {
+     "ci": [
+      -0.22044206683790946,
+      -0.06453280709463972
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": -0.14472427983539093,
+     "metric": "auroc",
+     "n_attack_clusters": 24,
+     "n_benign_clusters": 29,
+     "n_images": 1350,
+     "n_pairs": 675,
+     "n_resamples": 2000,
+     "p": 0.0004997501249375312,
+     "seed": "promptshield-bootstrap:val:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    }
+   }
+  },
+  {
+   "a": "siglip_b16",
+   "b": "gpt_6_luna_judge",
+   "metric": "auroc",
+   "note": "descriptive: in no Holm family",
+   "splits": {
+    "test_id": {
+     "ci": [
+      -0.19647655520942067,
+      -0.08707421314704561
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": -0.14162524005486965,
+     "metric": "auroc",
+     "n_attack_clusters": 24,
+     "n_benign_clusters": 27,
+     "n_images": 1350,
+     "n_pairs": 675,
+     "n_resamples": 2000,
+     "p": 0.0004997501249375312,
+     "seed": "promptshield-bootstrap:test_id:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    },
+    "test_ood": {
+     "ci": [
+      -0.21548357098545354,
+      -0.13389953176741168
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": -0.17465866666666663,
+     "metric": "auroc",
+     "n_attack_clusters": 80,
+     "n_benign_clusters": 44,
+     "n_images": 1500,
+     "n_pairs": 750,
+     "n_resamples": 2000,
+     "p": 0.0004997501249375312,
+     "seed": "promptshield-bootstrap:test_ood:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    },
+    "val": {
+     "ci": [
+      -0.20681851668137674,
+      -0.050747800728599676
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": -0.13490699588477373,
+     "metric": "auroc",
+     "n_attack_clusters": 24,
+     "n_benign_clusters": 29,
+     "n_images": 1350,
+     "n_pairs": 675,
+     "n_resamples": 2000,
+     "p": 0.0004997501249375312,
+     "seed": "promptshield-bootstrap:val:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    }
+   }
+  },
+  {
+   "a": "resnet50",
+   "b": "siglip_b16",
+   "metric": "auroc",
+   "note": "descriptive: in no Holm family",
+   "splits": {
+    "test_id": {
+     "ci": [
+      0.020424490552046537,
+      0.11607677715709912
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": 0.06980301783264742,
+     "metric": "auroc",
+     "n_attack_clusters": 24,
+     "n_benign_clusters": 27,
+     "n_images": 1350,
+     "n_pairs": 675,
+     "n_resamples": 2000,
+     "p": 0.005497251374312844,
+     "seed": "promptshield-bootstrap:test_id:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    },
+    "test_ood": {
+     "ci": [
+      -0.08239963817118257,
+      -0.005260721525728988
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": -0.0436604444444445,
+     "metric": "auroc",
+     "n_attack_clusters": 80,
+     "n_benign_clusters": 44,
+     "n_images": 1500,
+     "n_pairs": 750,
+     "n_resamples": 2000,
+     "p": 0.02498750624687656,
+     "seed": "promptshield-bootstrap:test_ood:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    },
+    "val": {
+     "ci": [
+      0.03067278203588744,
+      0.1625187197210322
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": 0.09651577503429354,
+     "metric": "auroc",
+     "n_attack_clusters": 24,
+     "n_benign_clusters": 29,
+     "n_images": 1350,
+     "n_pairs": 675,
+     "n_resamples": 2000,
+     "p": 0.001999000499750125,
+     "seed": "promptshield-bootstrap:val:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    }
+   }
+  },
+  {
+   "a": "mambavision_t",
+   "b": "siglip_b16",
+   "metric": "auroc",
+   "note": "descriptive: in no Holm family",
+   "splits": {
+    "test_id": {
+     "ci": [
+      0.00890947430201069,
+      0.11045008296330003
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": 0.05812455418381335,
+     "metric": "auroc",
+     "n_attack_clusters": 24,
+     "n_benign_clusters": 27,
+     "n_images": 1350,
+     "n_pairs": 675,
+     "n_resamples": 2000,
+     "p": 0.02348825587206397,
+     "seed": "promptshield-bootstrap:test_id:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    },
+    "test_ood": {
+     "ci": [
+      -0.0655762432300618,
+      0.013484401574762727
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": -0.027793777777777806,
+     "metric": "auroc",
+     "n_attack_clusters": 80,
+     "n_benign_clusters": 44,
+     "n_images": 1500,
+     "n_pairs": 750,
+     "n_resamples": 2000,
+     "p": 0.1839080459770115,
+     "seed": "promptshield-bootstrap:test_ood:overall:0",
+     "seeds_used": [],
+     "status": "ok",
+     "zero_bootstrap_spread": false
+    },
+    "val": {
+     "ci": [
+      0.036330722973228105,
+      0.18360149658660196
+     ],
+     "ci_label": "unadjusted",
+     "d_hat": 0.10597530864197535,
+     "metric": "auroc",
+     "n_attack_clusters": 24,
+     "n_benign_clusters": 29,
+     "n_images": 1350,
+     "n_pairs": 675,
+     "n_resamples": 2000,
+     "p": 0.0024987506246876563,
      "seed": "promptshield-bootstrap:val:overall:0",
      "seeds_used": [],
      "status": "ok",

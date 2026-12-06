@@ -517,3 +517,11 @@ Format:
 - **Done:** Exploratory inference-only robustness check. Lean resnet50 and mambavision_t were re-scored on MPS (fp32) on test_id and test_ood: clean, JPEG q50, blur σ 1.0, and downscale 0.75. Each model keeps its original val threshold. 300 pairs per split, seeded, because a full run was estimated at over 2 h. Metrics via `eval.bootstrap` with paired Δ CIs. Outputs: `results/step-4/robustness/summary.{md,json}`, `paper/figures/robustness.{pdf,png}`. Finding: |Δ AUROC| ≤ 0.02 everywhere; resnet50's test_ood TPR at t drops by about 0.05 under every corruption.
 - **Next:** the human runs `uv run pytest`; Codex review; the human merges.
 - **Blockers:** None.
+
+## PR (paper-final) — paper-final — 2026-12-06
+- **Done:**
+  - Imported the SigLIP run `siglip_b16-20261206T173057Z` (predictions, `val_threshold.json`, `results.{json,md}` only) into `results/step-4/lean/siglip_b16/`. Re-ran `compare` with six lean models: earlier rows reproduce exactly; added the exploratory `pretraining` family (siglip_b16:deit_s16), SigLIP vs. baselines and resnet50/mambavision_t vs. siglip_b16 as descriptive pairs. Refreshed `paper/figures/step4_{auroc,slot}` with six models.
+  - `paper/main.tex`: SigLIP in Tables II–III, the models and recipe sections, and a pretraining-ablation paragraph (image-text pretraining did not help; both ViTs below ResNet-50 and MambaVision-T in distribution; on test_ood the order reverses between near-chance models; exploratory, single seed). New "Exploratory analyses" subsection with late fusion (`fusion_auroc`) and robustness (`robustness`). Abstract, contributions, discussion, future work and conclusion updated. SigLIP cited (ICCV 2023, verified on Crossref and arXiv).
+  - Compiled with tectonic: no errors, no overfull boxes, **9 pages** (8 of text plus references ending on page 9).
+- **Next:** Codex review; the human reads the diff and runs `uv run pytest`.
+- **Blockers:** None.
