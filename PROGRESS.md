@@ -550,3 +550,9 @@ Format:
 - **Done:** Final presentation `slides/promptshield.pptx` (16 slides, speaker notes, ~12.7 min script plus live demo), built by `slides/build_deck.js`; `slides/render.sh` renders PNG previews to `slides/preview/`. Numbers from `paper/main.tex` and `results/` summaries; every slide checked visually.
 - **Next:** Human review of the deck and notes; Codex review.
 - **Blockers:** None.
+
+## PR #50 — release — 2026-12-07
+- **Done:** Pre-public secret scan (gitleaks + regex over full history incl. GitHub PR refs and the working tree): clean. MIT `LICENSE` (Nishant Joshi, 2026) with third-party licenses kept and the MambaVision non-commercial note. `results/eval_labels_v1.jsonl` + `promptshield.eval.label_index` (with tests). `app/examples/` (the four heatmap pages + grids), demo defaults to them and gains `--share`. `notebooks/reproduce_paper_results.ipynb` (CPU): all 19 `results.json`, Tables 1–3, fusion fits and robustness summary asserted, 7 figures redrawn pixel-identical; executed headless with the demo section skipped (~3 min). README rewritten for the public repo.
+- **Next:** Human: run `uv run pytest`, then make the repo public (`gh repo edit`) and create Release `v1.0` with the checkpoint (commands in the PR body), then run the notebook's demo section in Colab once. Optional paper fixes: bold the test_ood Slot best in Table 2; make `step4_auroc` use DistilBERT's ensemble block. The training notebook still expects a git bundle (written when the repo was private).
+- **Blockers:** None.
+
