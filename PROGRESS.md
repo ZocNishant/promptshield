@@ -558,5 +558,5 @@ Format:
 
 ## PR #51 — paper-fixes — 2026-12-07
 - **Done:** Table 2 bolds SigLIP's 0.268 (test_ood Slot). `step4_auroc` plots DistilBERT's 3-seed score ensemble (as Table 2), caption and footnote updated, figure regenerated (only the DistilBERT row moved; same size). The "trail DistilBERT" sentence now uses the same values: 0.161--0.231, with every ensemble paired CI excluding 0 (rechecked). The paper compiles with tectonic: 10 pages, no errors, no overfull boxes. The training notebook clones from GitHub (`BRANCH = 'main'`) with the Drive bundle as fallback, plus a structure test; an anonymous clone of the public repo was verified.
-- **Next:** Human: `uv run pytest`. After PR #50 merges: rebase, then commit the reproduce-notebook update (expect the 0.268 bold, check the sentence's range), which was already verified end to end with the demo on a local combination of both PRs.
-- **Blockers:** PR #50 is still open, so the reproduce notebook isn't on `main` yet.
+- **Next:** Human: `uv run pytest`. Rebased onto `main` after PR #50 merged. The reproduce notebook now expects the bold 0.268 and checks the DistilBERT-gap sentence against Table 2. It was run end to end, with the demo downloading the `v1.0` release checkpoint (SHA-256 OK, verdicts match), and every assert passed.
+- **Blockers:** None.
