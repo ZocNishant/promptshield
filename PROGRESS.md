@@ -556,3 +556,8 @@ Format:
 - **Next:** Human: run `uv run pytest`, then make the repo public (`gh repo edit`) and create Release `v1.0` with the checkpoint (commands in the PR body), then run the notebook's demo section in Colab once. Optional paper fixes: bold the test_ood Slot best in Table 2; make `step4_auroc` use DistilBERT's ensemble block. The training notebook still expects a git bundle (written when the repo was private).
 - **Blockers:** None.
 
+## PR #51 — paper-fixes — 2026-12-07
+- **Done:** Table 2 bolds SigLIP's 0.268 (test_ood Slot). `step4_auroc` plots DistilBERT's 3-seed score ensemble (as Table 2), caption and footnote updated, figure regenerated (only the DistilBERT row moved; same size). Paper compiles with tectonic: 10 pages, no errors, no overfull boxes. The training notebook clones from GitHub (`BRANCH = 'main'`) with the Drive bundle as fallback, plus a structure test. Both clone paths were exercised locally.
+- **Next:** Human: `uv run pytest`. Decide whether the "trail DistilBERT by 0.139--0.209" sentence should switch to ensemble-based paired differences. If PR #50 merges, its reproduce notebook needs `KNOWN_UNBOLDED` removed and a re-run (it currently asserts that this column is not bold).
+- **Blockers:** None. The repo is still private, so the GitHub clone falls back to the bundle until it is public.
+
