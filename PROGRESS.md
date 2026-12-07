@@ -545,3 +545,8 @@ Format:
 - **Next:** Codex review; the human runs `uv run pytest`, reads the diff and the PDF, and merges.
 - **Blockers:** None.
 
+
+## PR #49 — slides-final — 2026-12-06
+- **Done:** Final presentation `slides/promptshield.pptx` (16 slides, speaker notes, ~12.7 min script plus live demo), built by `slides/build_deck.js`; `slides/render.sh` renders PNG previews to `slides/preview/`. Numbers from `paper/main.tex` and `results/` summaries; every slide checked visually.
+- **Next:** Human review of the deck and notes; Codex review.
+- **Blockers:** None.
