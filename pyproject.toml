@@ -6,6 +6,8 @@ readme = "README.md"
 authors = [
     { name = "Zoc Nishant", email = "54170969+ZocNishant@users.noreply.github.com" }
 ]
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "jinja2>=3.1.6",
