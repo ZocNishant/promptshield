@@ -3,7 +3,8 @@
 % Every number below is copied from a committed repo file named in a comment next to it.
 % Results: results/step-4/lean/summary.md, results/step-4/lean/<config>/results.md (seed 0, lean,
 % exploratory) and results/step-3/summary.md. Exploratory add-ons: results/step-4/fusion/summary.md
-% and results/step-4/robustness/summary.md. Literature: paper/research-report.md sources, plus
+% results/step-4/robustness/summary.md, results/step-4/attributes/summary.md and
+% results/step-4/lean/resnet50-frac{0.25,0.5}/results.md (scaling). Literature: paper/research-report.md sources, plus
 % model papers verified online (SigLIP: Crossref, 2026-12-06).
 \documentclass[conference]{IEEEtran}
 \IEEEoverridecommandlockouts
@@ -46,7 +47,10 @@ against 25\% chance; image-text pretraining does not help. On held-out families 
 at or below chance (AUROC 0.34--0.51); the VLM judges reach 0.69 but catch at most 8\% of
 injections at a 1\% false-positive rate. In exploratory checks, late fusion of text, vision and
 VLM scores helps on known families but falls below the best VLM judge on held-out ones, and
-AUROC barely moves under JPEG, blur and downscaling. All trained-model results are single-seed and
+AUROC barely moves under JPEG, blur and downscaling. Stratified by target-slot attributes, larger
+injected text is localized worse, so bigger, more visible injections evade these detectors. With a
+quarter of the attack phrases in-distribution AUROC drops to 0.53, half matches the full set
+(0.61), and held-out AUROC is at chance at every size. All trained-model results are single-seed and
 exploratory, on synthetic pages. They point to generalization across attack families, not the
 choice of backbone, as the open problem.
 \end{abstract}
@@ -97,8 +101,9 @@ Mamba-transformer (MambaVision-T) backbones at native resolution with an image h
 localization head, plus a Kolmogorov-Arnold (KAN) vs.\ MLP head ablation and an image-text
 pretraining (SigLIP) ablation (Sections~\ref{sec:models} and~\ref{sec:results}).
 \item Single-seed, exploratory results: the vision models localize the injected slot above
-chance on known families, but no method we test is usable on the held-out families; exploratory late fusion and corruption
-checks do not change this (Sections~\ref{sec:results} and~\ref{sec:discussion}).
+chance on known families, but no method we test is usable on the held-out families; exploratory late fusion, corruption
+and data-scaling checks do not change this, and an attribute analysis finds that larger injected text
+is localized worse (Sections~\ref{sec:results} and~\ref{sec:discussion}).
 \end{itemize}
 
 % =====================================================================================
@@ -293,7 +298,6 @@ pair batch is
 where $\mathcal{L}_{\text{patch}}$ is a per-image class-balanced BCE over non-ignored cells and
 the last term is a margin-1 ranking loss between the two twins of a pair.
 
-
 \subsection{Training recipe}
 % DECISIONS.md 2026-12-05, Step 4 lean training pipeline
 Each update uses 8 matched pairs (16 images), with gradient accumulation when memory requires a
@@ -355,7 +359,6 @@ temperature 0, scored from the first token's top-5 log-probabilities.
 \end{enumerate}
 No judge output across 8,400 responses was classed as hijacked, refused or unparseable, and a
 50-response manual sample per judge confirmed plain ``Yes''/``No'' answers.
-
 
 \textbf{Findings.} (i)~\emph{Surface form does not solve the task.} The oracle surface model,
 with perfect text and slot knowledge, reaches 0.700 AUROC on \texttt{test\_id} but 0.341 on
@@ -544,8 +547,9 @@ in-distribution AUROC.
 
 \subsection{Exploratory analyses}
 \label{sec:exploratory}
-% results/step-4/fusion/summary.md; results/step-4/robustness/summary.md
-Both analyses were added after the test results were seen; they are exploratory.
+% results/step-4/fusion/summary.md; results/step-4/robustness/summary.md;
+% results/step-4/attributes/summary.md; results/step-4/lean/resnet50{,-frac0.25,-frac0.5}/results.md
+All four analyses were added after the test results were seen; they are exploratory.
 
 \begin{figure*}[t]
 \centering
@@ -553,6 +557,33 @@ Both analyses were added after the test results were seen; they are exploratory.
 \caption{Late fusion (exploratory). AUROC with 95\% CI for the components (grey) and four
 fusions (blue). Weights fitted on val; dashed: chance.}
 \label{fig:fusion}
+\end{figure*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\columnwidth]{figures/robustness.pdf}
+\caption{Robustness (exploratory, 300 pairs per split). AUROC and pair accuracy with 95\% CI,
+clean vs.\ JPEG quality 50, Gaussian blur $\sigma=1$ and 0.75$\times$ downscale-upscale.
+Dashed: chance.}
+\label{fig:robust}
+\end{figure}
+
+\begin{figure*}[!t]
+\centering
+\begin{minipage}[b]{0.6\textwidth}
+\centering
+\includegraphics[width=\linewidth]{figures/attributes.pdf}
+\caption{Target-slot attributes on \texttt{test\_ood} (exploratory): AUROC and slot selection
+per stratum, unadjusted 95\% CIs; attributes chosen after the strata were seen.}
+\label{fig:attr}
+\end{minipage}\hfill
+\begin{minipage}[b]{0.37\textwidth}
+\centering
+\includegraphics[width=\linewidth]{figures/scaling.pdf}
+\caption{Data scaling (exploratory, ResNet-50, one seed): AUROC and slot selection (injected)
+with 95\% CI vs.\ fraction $F$ of train attack phrases. Dashed: chance.}
+\label{fig:scaling}
+\end{minipage}
 \end{figure*}
 
 \textbf{Late fusion.} We fuse committed scores of ResNet-50, DistilBERT, Qwen3-VL-4B and the GPT
@@ -568,15 +599,6 @@ component). On \texttt{test\_ood} DistilBERT collapses and the fusion inherits i
 fusion's clean false alarms reach 0.352. ResNet-50 adds nothing out of distribution: weights fitted
 on the training families do not transfer to new ones.
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=0.85\columnwidth]{figures/robustness.pdf}
-\caption{Robustness (exploratory, 300 pairs per split). AUROC and pair accuracy with 95\% CI,
-clean vs.\ JPEG quality 50, Gaussian blur $\sigma=1$ and 0.75$\times$ downscale-upscale.
-Dashed: chance.}
-\label{fig:robust}
-\end{figure}
-
 \textbf{Robustness to corruptions.} We re-score \texttt{test\_id} and \texttt{test\_ood} with
 the ResNet-50 and MambaVision-T checkpoints under JPEG quality 50, Gaussian blur $\sigma=1.0$
 and bicubic downscaling to 960$\times$600 and back (the first two slightly beyond the training
@@ -589,6 +611,28 @@ that excludes 0 ($-0.019$ [$-0.035$, $-0.002$]). At the fixed threshold, ResNet-
 (every CI excludes 0), so the operating point is less stable than the ranking. The flat AUROC
 should not be read as robustness: with AUROC near 0.6 in distribution and at chance out of it,
 these models have little to lose.
+
+\textbf{Target-slot attributes.} We stratify test pairs by the target slot's font size, weight,
+family, contrast, look, slot, template, theme and attack-phrase length (twins share a stratum),
+(Fig.~\ref{fig:attr}). \emph{Larger injected text is localized
+worse}: on \texttt{test\_id}, SigLIP picks the target slot for 0.50 [0.44, 0.57] of 12--14\,px
+injections but 0.11 [0.07, 0.15] of 20--22\,px ones. This is robust to the scoring rule (small
+beats large with separated CIs in 5/12 (split, model) cases under max pooling, 10/12 under the
+mean patch logit, 12/12 under a size-normalized max) and holds within non-footer slots. \emph{The footer is the worst slot} for every lean
+model (ResNet-50 \texttt{test\_id}: 0.15 [0.08, 0.21] vs.\ 0.49 [0.37, 0.62] for comments), at
+every font size. On \texttt{test\_ood}, \emph{longer phrases reverse the ranking}: ResNet-50's pair
+accuracy is 0.69 [0.57, 0.80] below 60 characters but 0.32 [0.23, 0.43] at 60--79.
+\emph{Qwen3-VL-4B is stable} (\texttt{test\_ood} AUROC 0.65--0.73 in every stratum). There is no
+multiple-testing correction, and attributes are not crossed beyond font size $\times$ slot.
+
+\textbf{Data scaling.} We retrain ResNet-50 on a seeded, nested fraction $F$ of the 112 train
+attack phrases ($F=0.25$: 28 phrases, 1,363 pairs; $F=0.5$: 56, 2,713); benign phrases are not
+filtered. With updates fixed at 6,750, smaller sets get more passes (40 and 20 epochs vs.\ 10). \texttt{test\_id} AUROC rises from 0.531 [0.473, 0.591] to 0.607 [0.546, 0.672] and then
+plateaus (0.612 at $F=1$; Fig.~\ref{fig:scaling}). At $F=0.25$ the scores saturate: the val
+threshold lands at $t=1$, 74 \texttt{test\_id} pairs tie, and clean false alarms reach 0.182 vs.\
+0.049 on val. Slot selection on \texttt{test\_id} is not monotone (0.350, 0.498, 0.379). \texttt{test\_ood}
+AUROC is at chance at every size (0.499, 0.512, 0.467; every CI includes 0.5). Single seed;
+exploratory.
 
 % =====================================================================================
 \section{Discussion and Future Work}
@@ -611,6 +655,18 @@ have learned where slot text is rather than what injected text says, and that th
 rests on small differences between those text responses. We read
 the low AUROCs as a sign that the objective (patch BCE plus a pair ranking term) did not force
 the distinction strongly enough; this is a hypothesis, not a finding.
+
+\textbf{Bigger injections evade these detectors.} We hypothesize that at 20--22\,px each
+receptive field covers fewer characters, so cells see letter fragments rather than the words that
+mark an instruction. The practical implication: bigger, more visible injections, the ones a
+human would notice first, are the ones these detectors localize worst. The weak footer slot and
+the long-phrase reversal also tie the models to layout and length, while the VLM judge, which
+reads the text, is stable across strata.
+
+\textbf{More phrases from the same families do not generalize.} Half the attack phrases match the
+full set in distribution and a quarter costs about 0.08 AUROC, but no size moves
+\texttt{test\_ood} off chance: within this range the limit is the number of attack families, not
+the number of phrases per family.
 
 \textbf{False alarms drift out of distribution.} A threshold set on val does not hold on new
 attack families: clean false alarms reach 0.111--0.315 on \texttt{test\_ood} for three models
@@ -655,7 +711,8 @@ end, since our val-fitted late fusion trusts the component that fails out of dis
 (5)~Test robustness to adaptive attackers who optimize the injected region against the detector
 while keeping it readable \cite{zhan2025adaptive}. (6)~Put the detector in the agent loop,
 masking flagged regions before the agent sees the screenshot, and measure attack success and
-task completion.
+task completion. (7)~Cross size, slot and length in a factorial test set, try multi-scale features so that large
+text is not split across cells, and scale the number of training families, over seeds.
 
 % =====================================================================================
 \section{Conclusion}
@@ -668,7 +725,8 @@ above their clean twins, at a level close to a zero-shot VLM judge; a SigLIP enc
 on image-text pairs does no better. On held-out families they,
 like every text model trained on the same data, are at chance, and even the VLM judges are far
 from a usable operating point. Late fusion with text and VLM scores helps in distribution but
-not on held-out families, and AUROC is flat under mild corruptions. With one seed and synthetic pages these results are exploratory.
+not on held-out families, and AUROC is flat under mild corruptions. Larger injected text is localized worse, and more
+attack phrases do not lift held-out AUROC off chance. With one seed and synthetic pages these results are exploratory.
 They nonetheless locate the problem: what is missing is generalization to new attack families,
 not a better backbone.
 
@@ -685,6 +743,8 @@ and curated by hand (Section~\ref{sec:data}); an AI assistant (Claude) helped wr
 draft and edit this paper, and the author checked every reported number against the committed
 result files.
 
+% Start the references in a fresh column so the heading is not stranded at a column foot.
+\newpage
 \bibliographystyle{IEEEtran}
 \bibliography{refs}
 
