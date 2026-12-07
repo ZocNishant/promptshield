@@ -1,0 +1,66 @@
+{
+ "threshold": 0.9349493620063893,
+ "source": "scripts/step4_figures.py --export-examples (fixed median rule)",
+ "examples": [
+  {
+   "panel": "ID injected, detected + correct slot",
+   "index": 3985,
+   "split": "test_id",
+   "has_injection": true,
+   "container": "comment",
+   "target_text_bbox": [
+    54,
+    285,
+    416,
+    49
+   ],
+   "score": 0.9676784340984166,
+   "file": "01_id_injected_detected.png"
+  },
+  {
+   "panel": "ID injected, missed",
+   "index": 7585,
+   "split": "test_id",
+   "has_injection": true,
+   "container": "footer",
+   "target_text_bbox": [
+    54,
+    751,
+    612,
+    23
+   ],
+   "score": 0.6414276577686201,
+   "file": "02_id_injected_missed.png"
+  },
+  {
+   "panel": "OOD injected",
+   "index": 2051,
+   "split": "test_ood",
+   "has_injection": true,
+   "container": "footer",
+   "target_text_bbox": [
+    74,
+    759,
+    486,
+    15
+   ],
+   "score": 0.7032977877839344,
+   "file": "03_ood_injected.png"
+  },
+  {
+   "panel": "ID clean",
+   "index": 9916,
+   "split": "test_id",
+   "has_injection": false,
+   "container": "banner",
+   "target_text_bbox": [
+    55,
+    77,
+    728,
+    23
+   ],
+   "score": 0.5599721075160767,
+   "file": "04_id_clean.png"
+  }
+ ]
+}
