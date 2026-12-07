@@ -445,8 +445,8 @@ training-run variation.
 \textbf{Known families.} On \texttt{test\_id} every vision model is above chance: AUROC
 0.542--0.612, each CI above 0.5 (the lowest lower bound is 0.503, ResNet-50 + KAN), and pair
 accuracy 0.591--0.726. On val, the CIs of DeiT-S (0.531 [0.499, 0.566]) and SigLIP (0.512
-[0.481, 0.543]) include chance. The vision models trail DistilBERT on OCR text by 0.139--0.209
-on \texttt{test\_id} (every CI excludes 0).
+[0.481, 0.543]) include chance. The vision models trail DistilBERT on OCR text (its 3-seed mean score, as in
+Table~\ref{tab:main}) by 0.161--0.231 on \texttt{test\_id} (every CI excludes 0).
 The five ImageNet models cannot be told apart from Qwen3-VL-4B there (differences
 $-0.003$ to $-0.052$, every CI includes 0); SigLIP trails it by $-0.073$ [$-0.147$, $-0.0003$], a CI that only just excludes 0. Detection at strict operating points is weak: TPR at 1\% FPR is
 0.013--0.041 on \texttt{test\_id}.
