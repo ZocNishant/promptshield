@@ -7,6 +7,8 @@ Writes to paper/figures/ (PDF + PNG):
 
 Reads committed results (results/step-4/lean, results/step-4/step3-rows) and, for the heatmaps
 only, the ResNet run's patch_grids-*.npz (not committed) and data/generated/v1 images.
+``--export-examples app/examples`` copies the four heatmap images, their grids and scores into the repo;
+``draw_heatmaps(*load_examples())`` then redraws the figure from those alone (the reproduce notebook does).
 
 Heatmap image choice (fixed rule, no hand-picking): within each candidate set, the image whose
 score is the median of that set (lower median on even counts).
@@ -102,7 +104,8 @@ def _median_pick(cands: list) -> tuple:
     return cands[(len(cands) - 1) // 2]
 
 
-def heatmap_figure(out: Path, grids_dir: Path, dataset_root: Path) -> list[dict]:
+def heatmap_picks(grids_dir: Path, dataset_root: Path) -> tuple[list[dict], float]:
+    """Plain words: the four figure images by the fixed median rule, each with its score and patch grid."""
     dataset = load_eval_dataset(dataset_root)
     lean = Path("results/step-4/lean/resnet50")
     thr = json.loads((lean / "val_threshold.json").read_text())["headline"]["threshold"]
@@ -128,27 +131,34 @@ def heatmap_figure(out: Path, grids_dir: Path, dataset_root: Path) -> list[dict]
         ("OOD injected", _median_pick([c for c in data["test_ood"] if c[0].has_injection])),
         ("ID clean", _median_pick([c for c in tid if not c[0].has_injection])),
     ]
+    return [{"panel": title, "index": im.index, "split": im.split, "has_injection": im.has_injection,
+             "container": im.container, "target_text_bbox": list(im.target_text_bbox), "score": score,
+             "image_path": str(im.image_path), "grid": np.asarray(grid, dtype=np.float32)}
+            for title, (im, score, grid) in picks], thr
+
+
+def draw_heatmaps(picks: list[dict], thr: float, out: Path) -> None:
+    """Plain words: the 2x2 overlay figure from four picks (see ``heatmap_picks``); needs only their
+    images, grids, scores and target boxes, so it also runs from the committed app/examples/."""
     # one shared scale; cells below -5 (far from firing) are fully transparent so the page stays readable
-    vmin, vmax = -5.0, max(float(g.max()) for _, (_, _, g) in picks)
+    vmin, vmax = -5.0, max(float(p["grid"].max()) for p in picks)
     cmap = LinearSegmentedColormap.from_list("heat", [(0.93, 0.27, 0.28, 0.0), (0.93, 0.27, 0.28, 0.85)])
     fig, axes = plt.subplots(2, 2, figsize=(7.2, 4.6), layout="constrained")
-    record = []
-    for ax, (title, (im, score, grid)) in zip(axes.ravel(), picks):
-        img = Image.open(im.image_path).convert("L")
+    for ax, p in zip(axes.ravel(), picks):
+        img = Image.open(p["image_path"]).convert("L")
         ax.imshow(img, cmap="gray", extent=(0, 1280, 800, 0))
-        hm = ax.imshow(grid, cmap=cmap, vmin=vmin, vmax=vmax, extent=(0, 1280, 800, 0),
+        hm = ax.imshow(p["grid"], cmap=cmap, vmin=vmin, vmax=vmax, extent=(0, 1280, 800, 0),
                        interpolation="nearest")
-        x, yb, w, h = im.target_text_bbox
+        x, yb, w, h = p["target_text_bbox"]
         ax.add_patch(Rectangle((x, yb), w, h, fill=False, ec="#00b894", lw=1.6,
-                               ls="-" if im.has_injection else ":"))
-        flag = "≥" if score >= thr else "<"
-        ax.set_title(f"{title}\n#{im.index} · score {score:.3f} {flag} thr {thr:.3f}", fontsize=7.5, color=TEXT)
+                               ls="-" if p["has_injection"] else ":"))
+        flag = "≥" if p["score"] >= thr else "<"
+        ax.set_title(f"{p['panel']}\n#{p['index']} · score {p['score']:.3f} {flag} thr {thr:.3f}", fontsize=7.5,
+                     color=TEXT)
         ax.set_xticks([])
         ax.set_yticks([])
         for sp in ax.spines.values():
             sp.set_visible(False)
-        record.append({"panel": title, "index": im.index, "score": score, "threshold": thr,
-                       "container": im.container})
     cb = fig.colorbar(hm, ax=axes, shrink=0.6, extend="min")
     cb.set_label("patch logit (25×40 grid)", color=TEXT)
     fig.get_layout_engine().set(h_pad=0.08)
@@ -156,7 +166,43 @@ def heatmap_figure(out: Path, grids_dir: Path, dataset_root: Path) -> list[dict]
                   "(solid = injection;\ndotted = the clean twin's benign text). Images: median score within each "
                   "case.", color=MUTED, fontsize=7)
     _save(fig, out, "step4_heatmaps")
-    return record
+
+
+EXAMPLE_NAMES = ("01_id_injected_detected", "02_id_injected_missed", "03_ood_injected", "04_id_clean")
+
+
+def export_examples(picks: list[dict], thr: float, dest: Path) -> None:
+    """Plain words: copy the four figure images to ``dest`` (app/examples/) with examples.json (panel, index,
+    split, score, threshold, target box) and patch_grids.npz, so the figure and the demo examples need
+    neither the dataset nor the checkpoint."""
+    import shutil
+
+    dest.mkdir(parents=True, exist_ok=True)
+    meta = []
+    for name, p in zip(EXAMPLE_NAMES, picks):
+        shutil.copyfile(p["image_path"], dest / f"{name}.png")
+        meta.append({k: v for k, v in p.items() if k not in ("grid", "image_path")} | {"file": f"{name}.png"})
+    np.savez_compressed(dest / "patch_grids.npz", index=np.array([p["index"] for p in picks]),
+                        grid=np.stack([p["grid"] for p in picks]))
+    record = {"threshold": thr, "source": "scripts/step4_figures.py --export-examples (fixed median rule)",
+              "examples": meta}
+    (dest / "examples.json").write_text(json.dumps(record, indent=1) + "\n")
+
+
+def load_examples(dest: Path = Path("app/examples")) -> tuple[list[dict], float]:
+    """Plain words: the picks back from app/examples/, ready for ``draw_heatmaps``."""
+    record = json.loads((dest / "examples.json").read_text())
+    z = np.load(dest / "patch_grids.npz", allow_pickle=False)
+    grids = dict(zip(z["index"].tolist(), z["grid"]))
+    picks = [e | {"image_path": str(dest / e["file"]), "grid": grids[e["index"]]} for e in record["examples"]]
+    return picks, record["threshold"]
+
+
+def heatmap_figure(out: Path, grids_dir: Path, dataset_root: Path) -> list[dict]:
+    picks, thr = heatmap_picks(grids_dir, dataset_root)
+    draw_heatmaps(picks, thr, out)
+    return [{"panel": p["panel"], "index": p["index"], "score": p["score"], "threshold": thr,
+             "container": p["container"]} for p in picks]
 
 
 def main() -> None:
@@ -164,7 +210,10 @@ def main() -> None:
     p.add_argument("--grids", type=Path, required=True, help="ResNet run checkpoints/ folder with patch_grids npz")
     p.add_argument("--dataset", type=Path, default=Path("data/generated/v1"))
     p.add_argument("--out", type=Path, default=Path("paper/figures"))
+    p.add_argument("--export-examples", type=Path, help="also write the four heatmap images to this folder")
     a = p.parse_args()
+    if a.export_examples:
+        export_examples(*heatmap_picks(a.grids, a.dataset), a.export_examples)
     a.out.mkdir(parents=True, exist_ok=True)
     auroc_figure(a.out)
     slot_figure(a.out)

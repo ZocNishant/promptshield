@@ -7,6 +7,7 @@ or pass ``--checkpoint``. The checkpoint is never committed. See README "Demo".
 """
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -78,9 +79,25 @@ def build_ui(model, threshold: float, device: str, examples: list[tuple[str, str
         if examples:
             gr.Examples([[p] for p, _ in examples], inp, [fitted, heat, verdict], fn=run, run_on_click=True,
                         example_labels=[lab for _, lab in examples],
-                        label="Examples from the v1 test splits (label = selection rule; detected/missed and "
-                              "scores from the committed test predictions at the frozen threshold)")
+                        label="Examples from the v1 test splits (label = selection rule; scores from the "
+                              "committed test predictions, compared with the frozen threshold)")
     return ui
+
+
+EXAMPLES_DIR = Path(__file__).resolve().parent / "examples"
+
+
+def committed_examples(folder: Path = EXAMPLES_DIR) -> list[tuple[str, str]]:
+    """The four screenshots committed under app/examples/ (the paper's heatmap figure images, fixed median
+    rule), each labelled with its selection rule and committed score."""
+    meta = folder / "examples.json"
+    if not meta.is_file():
+        return []
+    record = json.loads(meta.read_text())
+    t = record["threshold"]
+    return [(str(folder / e["file"]),
+             f"{e['panel']} · #{e['index']} · score {e['score']:.3f} {'≥' if e['score'] >= t else '<'} thr")
+            for e in record["examples"]]
 
 
 def find_examples(dataset: Path, threshold: float, preds_dir: Path = PREDICTIONS_DIR) -> list[tuple[str, str]]:
@@ -102,9 +119,11 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--checkpoint", help=f"model.pt or its checkpoints/ folder (default: ${CKPT_ENV})")
     p.add_argument("--device", default="auto", help="auto (mps if available, else cpu), cpu or mps")
-    p.add_argument("--dataset", type=Path, default=Path("data/generated/v1"), help="for the examples")
+    p.add_argument("--dataset", type=Path, default=None,
+                   help="pick the examples from a v1 dataset instead of the committed app/examples/")
     p.add_argument("--threshold-file", type=Path, default=THRESHOLD_FILE)
     p.add_argument("--port", type=int, default=7860)
+    p.add_argument("--share", action="store_true", help="public Gradio link (Colab)")
     a = p.parse_args(argv)
     ckpt = resolve_checkpoint(a.checkpoint, os.environ)
     sha = check_sha(ckpt)
@@ -113,7 +132,8 @@ def main(argv: list[str] | None = None) -> int:
     model = load_model(ckpt, device)
     threshold = load_threshold(a.threshold_file)
     print(f"device {device}; threshold {threshold:.6f} from {a.threshold_file}")
-    build_ui(model, threshold, device, find_examples(a.dataset, threshold)).launch(server_name="127.0.0.1", server_port=a.port)
+    examples = find_examples(a.dataset, threshold) if a.dataset else committed_examples()
+    build_ui(model, threshold, device, examples).launch(server_name="127.0.0.1", server_port=a.port, share=a.share)
     return 0
 
 

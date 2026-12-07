@@ -34,7 +34,7 @@ def _metric(res: dict, split: str, panel: str) -> dict:
     return s["slot_selection"]["injected"]["accuracy"]
 
 
-def main() -> None:
+def main(out: Path = Path("paper/figures")) -> None:
     results = [(f, json.loads((LEAN / d / "results.json").read_text())) for f, d in RUNS]
     fig, axes = plt.subplots(2, 1, figsize=(3.6, 2.7), sharex=True)
     panels = (("auroc", "AUROC (95% CI)", 0.5), ("slot", "Slot selection,\ninjected (95% CI)", 0.25))
@@ -58,7 +58,6 @@ def main() -> None:
     axes[1].set_ylim(0.1, 0.62)
     axes[0].legend(frameon=False, loc="upper left")
     fig.tight_layout()
-    out = Path("paper/figures")
     for ext in ("pdf", "png"):
         fig.savefig(out / f"scaling.{ext}", dpi=200, bbox_inches="tight")
     plt.close(fig)
