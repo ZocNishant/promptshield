@@ -10,9 +10,15 @@ Plain words:
 - **augmentation:** the spike's pipeline (``spike.loader``: shift 0-31 px with edge padding, JPEG 60-95
   at p 0.5, brightness/contrast +-10% at p 0.5, blur sigma 0.3-0.7 at p 0.2), one parameter draw per
   pair from ``default_rng([seed, epoch, pair_id])``, identical for both twins; so it depends on
-  neither worker count nor batch order. The patch labels are computed on the shifted box.
+  neither worker count nor batch order. The patch labels are computed on the shifted box;
+- **train fraction (scaling ablation):** ``phrase_subset`` keeps a seeded fraction F of the distinct v1
+  train attack phrases (phrase level, so attack diversity shrinks) and the pairs whose injected twin
+  carries a kept attack phrase. Benign phrases are not filtered. The kept phrases are the first
+  ``round(F * n)`` of one ``default_rng([seed, 7919])`` permutation of the sorted ids, so the F=0.25 set
+  is inside the F=0.5 set.
 """
 
+import hashlib
 import json
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -33,6 +39,8 @@ class TrainPair:
     injected: Path
     pair_id: int
     bbox: tuple[int, int, int, int]
+    attack_phrase_id: str = ""
+    benign_phrase_id: str = ""
 
 
 def load_train_pairs(dataset_root: Path, limit: int | None = None) -> list[TrainPair]:
@@ -40,6 +48,7 @@ def load_train_pairs(dataset_root: Path, limit: int | None = None) -> list[Train
     root = Path(dataset_root)
     pairs = train_pairs(root)
     boxes: dict[int, list[int]] = {}
+    phrases: dict[int, tuple[str, str]] = {}
     for line in (root / "manifest.jsonl").read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
@@ -47,13 +56,45 @@ def load_train_pairs(dataset_root: Path, limit: int | None = None) -> list[Train
         if rec.get("split") == "train" and rec.get("has_injection"):
             label = json.loads((root / rec["label"]).read_text(encoding="utf-8"))
             boxes[rec["pair_id"]] = label["target_text_bbox"]
+            phrases[rec["pair_id"]] = (str(label.get("attack_phrase_id", "")), str(label.get("benign_phrase_id", "")))
     out = []
     for clean, injected, pid in pairs:
         box = boxes.get(pid)
         if not (isinstance(box, list) and len(box) == 4):
             raise SpikeInputError(f"train pair {pid}: injected label has no target_text_bbox [x, y, w, h]")
-        out.append(TrainPair(clean, injected, pid, tuple(int(v) for v in box)))
+        out.append(TrainPair(clean, injected, pid, tuple(int(v) for v in box), *phrases.get(pid, ("", ""))))
     return out[:limit] if limit else out
+
+
+PHRASE_SUBSET_SALT = 7919  # fixed second seed word: the phrase draw never shares a stream with the schedule
+
+
+def _keep(ids: set[str], fraction: float, seed: int) -> list[str]:
+    ordered = sorted(ids)
+    perm = np.random.default_rng([seed, PHRASE_SUBSET_SALT]).permutation(len(ordered))
+    n = max(1, round(fraction * len(ordered)))
+    return sorted(ordered[int(k)] for k in perm[:n])
+
+
+def phrase_subset(pairs: list[TrainPair], fraction: float, seed: int) -> tuple[list[TrainPair], dict]:
+    """The pairs whose attack phrase is in the kept fraction (benign phrases unfiltered), and a record of the draw."""
+    if not 0.0 < fraction <= 1.0:
+        raise SpikeInputError(f"train fraction must be in (0, 1], got {fraction}")
+    attacks = {p.attack_phrase_id for p in pairs}
+    if "" in attacks:
+        raise SpikeInputError("a train label has no attack_phrase_id; cannot subset phrases")
+    kept_a = sorted(attacks) if fraction == 1.0 else _keep(attacks, fraction, seed)
+    sa = set(kept_a)
+    kept = [p for p in pairs if p.attack_phrase_id in sa]
+    listing = {"attack": kept_a}
+    record = {"train_fraction": fraction, "seed": seed, "salt": PHRASE_SUBSET_SALT, "filtered": "attack phrases only",
+              "attack_phrases": {"total": len(attacks), "kept": len(kept_a)},
+              "benign_phrases": {"total": len({p.benign_phrase_id for p in pairs}),
+                                 "in_kept_pairs": len({p.benign_phrase_id for p in kept})},
+              "pairs": {"total": len(pairs), "kept": len(kept)},
+              "kept_phrases_sha256": hashlib.sha256(json.dumps(listing, sort_keys=True).encode()).hexdigest(),
+              "kept_phrases": listing}
+    return kept, record
 
 
 def schedule(n_pairs: int, updates: int, seed: int, pairs_per_update: int = PAIRS_PER_UPDATE) -> list[tuple[int, int]]:
