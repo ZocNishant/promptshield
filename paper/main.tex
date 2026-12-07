@@ -411,7 +411,7 @@ DeiT-S             & 0.531 [0.499, 0.566] & 0.596 & 0.273 & 0.573 [0.520, 0.623]
 MambaVision-T      & 0.618 [0.550, 0.692] & 0.656 & 0.433 & 0.601 [0.551, 0.654] & 0.674 & 0.439 & 0.483 [0.443, 0.526] & 0.424 & 0.249 \\
 ResNet-50 + MLP    & 0.573 [0.536, 0.612] & 0.660 & 0.427 & 0.563 [0.528, 0.602] & 0.651 & \textbf{0.502} & 0.510 [0.484, 0.537] & 0.529 & 0.192 \\
 ResNet-50 + KAN    & 0.601 [0.540, 0.667] & 0.667 & \textbf{0.436} & 0.568 [0.503, 0.632] & 0.650 & 0.376 & 0.474 [0.434, 0.514] & 0.475 & 0.249 \\
-SigLIP ViT-B/16    & 0.512 [0.481, 0.543] & 0.560 & 0.276 & 0.542 [0.504, 0.582] & 0.591 & 0.293 & 0.511 [0.488, 0.534] & 0.527 & 0.268 \\
+SigLIP ViT-B/16    & 0.512 [0.481, 0.543] & 0.560 & 0.276 & 0.542 [0.504, 0.582] & 0.591 & 0.293 & 0.511 [0.488, 0.534] & 0.527 & \textbf{0.268} \\
 \midrule
 Oracle surface            & 0.486 [0.334, 0.657] & 0.461 & -- & 0.700 [0.550, 0.835] & 0.673 & -- & 0.341 [0.263, 0.418] & 0.340 & -- \\
 OCR surface $\dagger$     & 0.447 [0.389, 0.505] & 0.433 & -- & 0.604 [0.520, 0.697] & 0.633 & -- & 0.470 [0.433, 0.505] & 0.436 & -- \\
@@ -427,7 +427,8 @@ GPT judge (gpt-6-luna)    & 0.647 [0.574, 0.712] & 0.665 & -- & 0.684 [0.627, 0.
 \begin{figure*}[t]
 \centering
 \includegraphics[width=0.92\textwidth]{figures/step4_auroc.pdf}
-\caption{AUROC with 95\% CI per split. Blue: vision models (one seed). Grey: Step~3 baselines.
+\caption{AUROC with 95\% CI per split. Blue: vision models (one seed). Grey: Step~3 baselines;
+DistilBERT is the AUROC of its 3-seed mean score, as in Table~\ref{tab:main}.
 Dashed: chance. The vision models' intervals move from above 0.5 in distribution to straddling
 0.5 on \texttt{test\_ood}, where only Prompt Guard~2 and the two VLM judges are above chance.}
 \label{fig:auroc}

@@ -63,7 +63,9 @@ def auroc_figure(out: Path) -> None:
     y = np.arange(len(rows))[::-1]
     for ax, split in zip(axes, SPLITS):
         for yy, (_, res, color) in zip(y, rows):
-            a = res["splits"][split]["per_seed_mean"]["metrics"]["auroc"]
+            s = res["splits"][split]
+            # a seeded baseline (DistilBERT) uses its 3-seed mean score ("ensemble"), as Table 2 does
+            a = s["ensemble" if "ensemble" in s else "per_seed_mean"]["metrics"]["auroc"]
             ax.plot(a["ci"], [yy, yy], color=color, lw=2, solid_capstyle="round")
             ax.plot(a["value"], yy, "o", ms=5, color=color, mec="white", mew=1)
         ax.axvline(0.5, color=MUTED, lw=1, ls="--")
@@ -74,8 +76,8 @@ def auroc_figure(out: Path) -> None:
         ax.set_xlabel("AUROC (95% CI)")
     axes[0].set_yticks(y, [r[0] for r in rows])
     axes[0].axhline(len(BASELINES) - 0.5, color=GRID, lw=1)
-    fig.text(0.01, -0.04, "Blue: Step 4 lean models (1 seed). Grey †: Step 3 baselines, threshold rule applied "
-             "post hoc (DistilBERT: 3-seed mean). Dashed: chance.", color=MUTED, fontsize=7)
+    fig.text(0.01, -0.04, "Blue: Step 4 lean models (1 seed). Grey †: Step 3 baselines, threshold rule "
+             "post hoc (DistilBERT: 3-seed mean score). Dashed: chance.", color=MUTED, fontsize=7)
     _save(fig, out, "step4_auroc")
 
 
