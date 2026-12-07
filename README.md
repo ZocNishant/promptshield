@@ -11,9 +11,12 @@ each with an image head and a patch-localization head, and compare them with sev
 The main result: on attack families seen in training the detectors work somewhat, but on held-out families every
 model trained on this data is at chance. The open problem is generalizing to new attack families, not choosing a better backbone.
 
-📄 Paper: [`paper/main.tex`](paper/main.tex) · 🔁 Reproduce every table and figure on CPU:
-[`notebooks/reproduce_paper_results.ipynb`](notebooks/reproduce_paper_results.ipynb)
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ZocNishant/promptshield/blob/main/notebooks/reproduce_paper_results.ipynb)
+📄 Paper: [`paper/main.tex`](paper/main.tex)
+
+| Notebook | What it does | |
+|---|---|---|
+| [Results and demo](notebooks/reproduce_paper_results.ipynb) | Recomputes the main results table, shows the key figures and launches the demo (CPU, ~5 min) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ZocNishant/promptshield/blob/main/notebooks/reproduce_paper_results.ipynb) |
+| [Train a model](notebooks/step4_lean_train_colab.ipynb) | Trains one configuration end to end on a Colab GPU | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ZocNishant/promptshield/blob/main/notebooks/step4_lean_train_colab.ipynb) |
 
 > **Research prototype.** All trained-model results are single-seed and exploratory, on synthetic pages. Do not use the
 > checkpoint to protect a real agent.
@@ -99,16 +102,21 @@ uv sync          # core: generator + evaluation harness
 uv run pytest    # tests (add -m "not slow" to skip the Chromium tests)
 ```
 
-## Reproduce the paper's numbers (CPU, ~3 min)
+## Reproduce the paper's numbers (CPU, ~5 min)
 
-[`notebooks/reproduce_paper_results.ipynb`](notebooks/reproduce_paper_results.ipynb) needs no dataset and no GPU. Open it in
-Colab with the badge above, or run it locally:
+Neither notebook needs the dataset or a GPU. In Colab, or anywhere `promptshield` isn't installed, the first cell clones
+this repo and pip-installs it. Inside a `uv sync`ed checkout, that cell changes nothing.
+
+- [`notebooks/reproduce_paper_results.ipynb`](notebooks/reproduce_paper_results.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ZocNishant/promptshield/blob/main/notebooks/reproduce_paper_results.ipynb)
+  is the short version. It recomputes the main results table, checks every number against the paper, shows the key figures and launches the demo.
+- [`notebooks/full_reproduction.ipynb`](notebooks/full_reproduction.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ZocNishant/promptshield/blob/main/notebooks/full_reproduction.ipynb)
+  checks everything else:
 
 ```bash
-uv run --with matplotlib --with jupyter jupyter lab notebooks/reproduce_paper_results.ipynb
+uv run --with matplotlib --with jupyter jupyter lab notebooks/full_reproduction.ipynb
 ```
 
-It recomputes, with the project's own harness and from the committed predictions in `results/`:
+The full notebook recomputes, with the project's own harness and from the committed predictions in `results/`:
 
 - every committed `results.json` (6 vision models, 2 data-scaling runs, 7 baselines, 4 fusions; bootstrap CIs included), asserted equal to the committed files;
 - Tables 1–3 of the paper, asserted cell by cell against `paper/main.tex`;
@@ -128,8 +136,8 @@ The checkpoint (94 MB) is attached to the [`v1.0` release](https://github.com/Zo
 not committed. Its SHA-256 `f2717805b6f9b4629e5fc935aeb795126bd0d82927d7b8d9787188d3b5370ab6` is frozen in
 `results/step-4/lean/resnet50/predictions-*.jsonl`.
 
-- **Colab:** run the last section of the reproduce notebook. It downloads the checkpoint, checks the hash, and prints a
-  public `share=True` link.
+- **Colab:** run the results-and-demo notebook [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ZocNishant/promptshield/blob/main/notebooks/reproduce_paper_results.ipynb). Its last
+  cell downloads the checkpoint, checks the hash, and prints a public `share=True` link.
 - **Locally:**
 
   ```bash
@@ -145,11 +153,11 @@ not committed. Its SHA-256 `f2717805b6f9b4629e5fc935aeb795126bd0d82927d7b8d97871
 
 ## Train a model (Colab GPU)
 
-[`notebooks/step4_lean_train_colab.ipynb`](notebooks/step4_lean_train_colab.ipynb) trains one configuration
+[`notebooks/step4_lean_train_colab.ipynb`](notebooks/step4_lean_train_colab.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ZocNishant/promptshield/blob/main/notebooks/step4_lean_train_colab.ipynb) trains one configuration
 (`resnet50`, `deit_s16`, `mambavision_t`, `resnet50_mlp`, `resnet50_kan` or `siglip_b16`) end to end on v1 train at native
 1280×800. It then writes the predictions, the frozen val threshold and the patch grids, and runs the evaluation harness. It runs on an
-L4, A100, H100 or G4 (ResNet-50: ~25 min on G4, ~1.5 h on L4). It expects `v1.zip` (the generated dataset) and a git
-bundle of this repo in `MyDrive/promptshield/`; see its first cell. MambaVision-T also needs the `mamba-ssm` CUDA build
+L4, A100, H100 or G4 (ResNet-50: ~25 min on G4, ~1.5 h on L4). It clones this repo from GitHub and expects
+`v1.zip` (the generated dataset) in `MyDrive/promptshield/`. A git bundle there is an optional fallback; see its first cell. MambaVision-T also needs the `mamba-ssm` CUDA build
 (`python -m promptshield.spike.mamba_install`, patched per [`third_party/mamba-ssm`](third_party/mamba-ssm)).
 
 ## Regenerate the dataset
@@ -186,7 +194,7 @@ app/            Gradio demo + four example screenshots
 configs/        phrase files, frozen splits, baseline and model configs
 results/        committed predictions and results for every model (step-3/, step-4/), eval label index
 scripts/        figure and summary scripts (step4_figures.py, step4_fusion.py, ...)
-notebooks/      reproduce notebook (CPU) and Colab training/baseline notebooks
+notebooks/      results-and-demo and full-reproduction notebooks (CPU); Colab training/baseline notebooks
 paper/          paper source (main.tex), figures, bibliography
 docs/           specs and plans for each step
 tests/          pytest suite
