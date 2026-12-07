@@ -315,3 +315,15 @@ def test_cpu_smoke_train_fraction(fx, tmp_path, monkeypatch):
     bad[bad.index("--train-fraction") + 1] = "0"
     bad[bad.index("--out") + 1] = str(tmp_path / "other")
     assert run.main(bad) == 2
+
+
+def test_notebook_clones_from_github_with_bundle_fallback():
+    from pathlib import Path
+
+    nb = Path(__file__).resolve().parents[2] / "notebooks" / "step4_lean_train_colab.ipynb"
+    cells = ["".join(c["source"]) for c in json.loads(nb.read_text(encoding="utf-8"))["cells"]
+             if c["cell_type"] == "code"]
+    assert "REPO_URL = 'https://github.com/ZocNishant/promptshield'" in cells[0] and "USE_BUNDLE = False" in cells[0]
+    code = "\n".join(cells)
+    assert code.index("clone(REPO_URL)") < code.index("ok = clone(BUNDLE)", code.index("clone(REPO_URL)"))
+    assert "GIT_TERMINAL_PROMPT" in code
