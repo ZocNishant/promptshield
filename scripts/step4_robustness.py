@@ -319,6 +319,9 @@ def figure(out: dict, figdir: Path) -> None:
     import matplotlib.pyplot as plt
 
     colors = {"clean": "#8a8a8a", "jpeg50": "#257de0", "blur1.0": "#e07b25", "down0.75": "#2a9d5c"}
+    legend = {"clean": "clean", "jpeg50": "JPEG quality 50", "blur1.0": "Gaussian blur σ=1",
+              "down0.75": "0.75× downscale-upscale"}
+    titles = {"resnet50": "ResNet-50", "mambavision_t": "MambaVision-T"}  # the paper's table names
     metrics = (("auroc", "AUROC", 0.5), ("pair_accuracy", "Pair accuracy", 0.5))
     configs = list(out["models"])
     fig, axes = plt.subplots(len(metrics), len(configs), figsize=(3.4 * len(configs), 2.6 * len(metrics)),
@@ -341,7 +344,7 @@ def figure(out: dict, figdir: Path) -> None:
                     ci = mv["ci"] or [mv["value"]] * 2
                     lo.append(mv["value"] - ci[0])
                     hi.append(ci[1] - mv["value"])
-                ax.bar(xs, ys, width * 0.9, color=colors[c], label=c if (row, col) == (0, 0) else None)
+                ax.bar(xs, ys, width * 0.9, color=colors[c], label=legend[c] if (row, col) == (0, 0) else None)
                 ax.errorbar(xs, ys, yerr=[lo, hi], fmt="none", ecolor="#191919", elinewidth=0.7, capsize=1.5)
             ax.axhline(chance, color="#666666", lw=0.7, ls="--")
             ax.set_xticks(range(len(SPLITS)), SPLITS)
@@ -350,7 +353,7 @@ def figure(out: dict, figdir: Path) -> None:
             if col == 0:
                 ax.set_ylabel(label)
             if row == 0:
-                ax.set_title(config, fontsize=10)
+                ax.set_title(titles.get(config, config), fontsize=10)
     fig.legend(loc="lower center", ncol=len(CORRUPTIONS), frameon=False, fontsize=8)
     fig.tight_layout(rect=(0, 0.06, 1, 1))
     figdir.mkdir(parents=True, exist_ok=True)
