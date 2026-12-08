@@ -566,3 +566,8 @@ Format:
 - **Next:** Human: `uv run pytest`, then open both notebooks in Colab once after merge (the badges point to `main`).
 - **Blockers:** None.
 
+
+## PR #53 — paper-polish — 2026-12-08
+- **Done:** Paper polish, no result changes. Repo URL at the end of the abstract and where the text says "the repository". DistilBERT false alarms now at the val 5% rule (0.049/0.110/0.617), matching Table 3 and the fusion section. "Step 3/Step 4/lean" removed from text and figures. Figures use the tables' display names; † in Fig. 1 now means "reads OCR text", as in Table 2. Fig. 6 caption notes the font-size effect is on test_id; robustness text says 0.120 is on the 300-pair subsample. American spelling (defenses, color, relabeled), "PyPI"/"Python"/"Commit" protected from IEEEtran lowercasing, attribute-paragraph punctuation, Qwen "self-hosted", and the backbone bullets' stretched spacing fixed. GPT temperature 0 verified in code. Regenerated `step4_auroc`, `step4_slot`, `step4_heatmaps`, `fusion_auroc`, `robustness`. Compiled with tectonic: 10 pages, no errors, no overfull boxes, references on page 10. ruff clean; `full_reproduction.ipynb` executed end to end with every assert passing.
+- **Next:** Codex review; the human runs `uv run pytest`, reads the diff and the PDF, and merges.
+- **Blockers:** None.

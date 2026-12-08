@@ -201,8 +201,11 @@ def figure(out: Path = Path("paper/figures")) -> None:
                          "pdf.fonttype": 42})
     rows = json.loads((OUT / "summary.json").read_text())["rows"]
     names = list(COMPONENT_RESULTS) + [f"fusion: {f}" for f in FUSIONS]
-    labels = [n if n in COMPONENT_RESULTS else n.removeprefix("fusion: ").replace("_", " + ") for n in names]
-    labels = [lbl.replace("resnet + ", "resnet50 + ").replace("all + four", "all four") for lbl in labels]
+    display = {"resnet50": "ResNet-50", "distilbert": "DistilBERT", "qwen3_vl_4b": "Qwen3-VL-4B",
+               "gpt_6_luna_judge": "GPT judge (gpt-6-luna)"}  # the paper's table names
+    labels = [display[n] if n in COMPONENT_RESULTS else
+              "all four" if n == "fusion: all_four" else
+              " + ".join(display[c] for c in FUSIONS[n.removeprefix("fusion: ")]) for n in names]
     fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.9), sharey=True)
     y = np.arange(len(names))[::-1]
     for ax, split in zip(axes, EVAL_SPLITS):

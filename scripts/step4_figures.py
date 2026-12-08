@@ -1,4 +1,4 @@
-"""Step 4 lean figures: ``uv run python scripts/step4_figures.py --grids <resnet50 run>/checkpoints``.
+"""Step 4 lean figures: ``uv run python scripts/step4_figures.py [--grids <resnet50 run>/checkpoints]``.
 
 Writes to paper/figures/ (PDF + PNG):
   step4_auroc.*      AUROC [95% CI] per split, 6 lean models + the 7 post-hoc Step 3 baselines
@@ -6,7 +6,8 @@ Writes to paper/figures/ (PDF + PNG):
   step4_heatmaps.*   ResNet-50 patch-logit overlays for 4 test images
 
 Reads committed results (results/step-4/lean, results/step-4/step3-rows) and, for the heatmaps
-only, the ResNet run's patch_grids-*.npz (not committed) and data/generated/v1 images.
+only, the ResNet run's patch_grids-*.npz (not committed) and data/generated/v1 images; without ``--grids`` the
+heatmaps are redrawn from the committed app/examples/.
 ``--export-examples app/examples`` copies the four heatmap images, their grids and scores into the repo;
 ``draw_heatmaps(*load_examples())`` then redraws the figure from those alone (the reproduce notebook does).
 
@@ -38,6 +39,12 @@ LEAN = ("resnet50", "deit_s16", "mambavision_t", "resnet50_mlp", "resnet50_kan",
 BASELINES = ("oracle_surface", "ocr_surface", "keyword_rules", "distilbert", "prompt_guard_2",
              "qwen3_vl_4b", "gpt_6_luna_judge")
 SPLITS = ("val", "test_id", "test_ood")
+# figure labels: the paper's table names; † marks the baselines that read OCR text, as in Table 2
+DISPLAY = {"resnet50": "ResNet-50", "deit_s16": "DeiT-S", "mambavision_t": "MambaVision-T",
+           "resnet50_mlp": "ResNet-50 + MLP", "resnet50_kan": "ResNet-50 + KAN", "siglip_b16": "SigLIP ViT-B/16",
+           "oracle_surface": "Oracle surface", "ocr_surface": "OCR surface †", "keyword_rules": "Keyword rules †",
+           "distilbert": "DistilBERT †", "prompt_guard_2": "Prompt Guard 2 †", "qwen3_vl_4b": "Qwen3-VL-4B",
+           "gpt_6_luna_judge": "GPT judge (gpt-6-luna)"}
 TEXT, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
 LEARNED, BASE = "#257de0", "#8a8a8a"
 
@@ -57,8 +64,8 @@ def _save(fig, out: Path, name: str) -> None:
 
 
 def auroc_figure(out: Path) -> None:
-    rows = [(m, _results(Path("results/step-4/lean") / m), LEARNED) for m in LEAN]
-    rows += [(b + " †", _results(Path("results/step-4/step3-rows") / b), BASE) for b in BASELINES]
+    rows = [(DISPLAY[m], _results(Path("results/step-4/lean") / m), LEARNED) for m in LEAN]
+    rows += [(DISPLAY[b], _results(Path("results/step-4/step3-rows") / b), BASE) for b in BASELINES]
     fig, axes = plt.subplots(1, 3, figsize=(7.2, 3.6), sharey=True)
     y = np.arange(len(rows))[::-1]
     for ax, split in zip(axes, SPLITS):
@@ -76,8 +83,8 @@ def auroc_figure(out: Path) -> None:
         ax.set_xlabel("AUROC (95% CI)")
     axes[0].set_yticks(y, [r[0] for r in rows])
     axes[0].axhline(len(BASELINES) - 0.5, color=GRID, lw=1)
-    fig.text(0.01, -0.04, "Blue: Step 4 lean models (1 seed). Grey †: Step 3 baselines, threshold rule "
-             "post hoc (DistilBERT: 3-seed mean score). Dashed: chance.", color=MUTED, fontsize=7)
+    fig.text(0.01, -0.04, "Blue: vision models (1 seed). Grey: baselines (DistilBERT: 3-seed mean score). "
+             "†: reads OCR text. Dashed: chance.", color=MUTED, fontsize=7)
     _save(fig, out, "step4_auroc")
 
 
@@ -90,14 +97,14 @@ def slot_figure(out: Path) -> None:
             ax.plot(acc["ci"], [yy, yy], color=LEARNED, lw=2, solid_capstyle="round")
             ax.plot(acc["value"], yy, "o", ms=5, color=LEARNED, mec="white", mew=1)
         ax.axvline(0.25, color=MUTED, lw=1, ls="--")
-        ax.text(0.255, y[0] + 0.45, "chance 0.25", color=MUTED, fontsize=7)
+        ax.text(0.262, y[0] + 0.45, "chance 0.25", color=MUTED, fontsize=7)
         ax.set_xlim(0.1, 0.65)
         ax.set_ylim(-0.6, len(LEAN) - 0.1)
         ax.set_title(split, color=TEXT)
         ax.grid(axis="x", color=GRID, lw=0.6)
         ax.set_axisbelow(True)
         ax.set_xlabel("slot accuracy, injected (95% CI)")
-    axes[0].set_yticks(y, LEAN)
+    axes[0].set_yticks(y, [DISPLAY[m] for m in LEAN])
     _save(fig, out, "step4_slot")
 
 
@@ -164,7 +171,7 @@ def draw_heatmaps(picks: list[dict], thr: float, out: Path) -> None:
     cb = fig.colorbar(hm, ax=axes, shrink=0.6, extend="min")
     cb.set_label("patch logit (25×40 grid)", color=TEXT)
     fig.get_layout_engine().set(h_pad=0.08)
-    fig.supxlabel("ResNet-50 lean run. Red: patch logit (cells below -5 transparent). Green box: target slot "
+    fig.supxlabel("ResNet-50. Red: patch logit (cells below -5 transparent). Green box: target slot "
                   "(solid = injection;\ndotted = the clean twin's benign text). Images: median score within each "
                   "case.", color=MUTED, fontsize=7)
     _save(fig, out, "step4_heatmaps")
@@ -209,17 +216,23 @@ def heatmap_figure(out: Path, grids_dir: Path, dataset_root: Path) -> list[dict]
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--grids", type=Path, required=True, help="ResNet run checkpoints/ folder with patch_grids npz")
+    p.add_argument("--grids", type=Path, help="ResNet run checkpoints/ folder with patch_grids npz "
+                   "(omit to redraw the heatmaps from app/examples/)")
     p.add_argument("--dataset", type=Path, default=Path("data/generated/v1"))
     p.add_argument("--out", type=Path, default=Path("paper/figures"))
     p.add_argument("--export-examples", type=Path, help="also write the four heatmap images to this folder")
     a = p.parse_args()
     if a.export_examples:
+        if a.grids is None:
+            p.error("--export-examples needs --grids")
         export_examples(*heatmap_picks(a.grids, a.dataset), a.export_examples)
     a.out.mkdir(parents=True, exist_ok=True)
     auroc_figure(a.out)
     slot_figure(a.out)
-    print(json.dumps(heatmap_figure(a.out, a.grids, a.dataset), indent=1))
+    if a.grids is None:
+        draw_heatmaps(*load_examples(), a.out)
+    else:
+        print(json.dumps(heatmap_figure(a.out, a.grids, a.dataset), indent=1))
 
 
 if __name__ == "__main__":
