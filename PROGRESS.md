@@ -560,3 +560,9 @@ Format:
 - **Done:** Table 2 bolds SigLIP's 0.268 (test_ood Slot). `step4_auroc` plots DistilBERT's 3-seed score ensemble (as Table 2), caption and footnote updated, figure regenerated (only the DistilBERT row moved; same size). The "trail DistilBERT" sentence now uses the same values: 0.161--0.231, with every ensemble paired CI excluding 0 (rechecked). The paper compiles with tectonic: 10 pages, no errors, no overfull boxes. The training notebook clones from GitHub (`BRANCH = 'main'`) with the Drive bundle as fallback, plus a structure test; an anonymous clone of the public repo was verified.
 - **Next:** Human: `uv run pytest`. Rebased onto `main` after PR #50 merged. The reproduce notebook now expects the bold 0.268 and checks the DistilBERT-gap sentence against Table 2. It was run end to end, with the demo downloading the `v1.0` release checkpoint (SHA-256 OK, verdicts match), and every assert passed.
 - **Blockers:** None.
+
+## PR #52 — colab-setup — 2026-12-07
+- **Done:** `reproduce_paper_results.ipynb` rewritten as a short results-and-demo notebook (setup, main table with all 174 numbers checked against the paper, 3 key figures, demo). The detailed checks moved to the new `full_reproduction.ipynb`. The same setup cell (clone + pip install when needed, `src/` first, guard against the unrelated PyPI `promptshield`) is in both and in `step4_lean_train_colab.ipynb`. README has Colab badges for the results and training notebooks. Stranger-tested both notebooks from an empty folder with a fresh venv: all pass, including a demo run that downloads the release checkpoint. ruff clean.
+- **Next:** Human: `uv run pytest`, then open both notebooks in Colab once after merge (the badges point to `main`).
+- **Blockers:** None.
+
