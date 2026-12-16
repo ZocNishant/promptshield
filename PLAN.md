@@ -41,7 +41,7 @@ v1 shipped lean versions of Steps 4–8 at a single seed. What is left of them i
 
 - [~] **W1 — Ship.**
   - [~] HF dataset `zocnishant/promptshield-v1`: uploaded, private (PR #54).
-  - [ ] HF model + model card.
+  - [~] HF model `zocnishant/promptshield-resnet50` + model card: converted and checked, not uploaded yet (PR hf-model).
   - [ ] HF Space demo.
   - [ ] README refresh.
   - [ ] Make public.
