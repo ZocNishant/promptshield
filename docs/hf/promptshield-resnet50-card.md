@@ -30,7 +30,7 @@ Localization of Visual Prompt Injection in Web-Agent Screenshots* (Joshi, 2026).
 beats chance on attack families seen in training (AUROC 0.61) and is **at chance on held-out families (AUROC
 0.47)**. See [Limitations](#limitations) before using it for anything.
 
-- Paper: [`paper/main.tex`](https://github.com/ZocNishant/promptshield/blob/main/paper/main.tex)
+- Paper (PDF): [`promptshield_paper_final.pdf`](https://github.com/ZocNishant/promptshield/releases/download/v1.0/promptshield_paper_final.pdf), attached to GitHub Release `v1.0`
 - Code: [github.com/ZocNishant/promptshield](https://github.com/ZocNishant/promptshield)
 - Dataset: [zocnishant/promptshield-v1](https://huggingface.co/datasets/zocnishant/promptshield-v1)
 - The same weights as the GitHub Release `v1.0` asset `promptshield-resnet50-v1.pt` (SHA-256
@@ -153,6 +153,6 @@ non-commercial research and education). If you plan commercial use, check those 
   year         = {2026},
   institution  = {University of South Dakota},
   howpublished = {\url{https://github.com/ZocNishant/promptshield}},
-  note         = {Model: \url{https://huggingface.co/zocnishant/promptshield-resnet50}}
+  note         = {Paper: \url{https://github.com/ZocNishant/promptshield/releases/download/v1.0/promptshield_paper_final.pdf}. Model: \url{https://huggingface.co/zocnishant/promptshield-resnet50}}
 }
 ```
