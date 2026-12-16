@@ -65,7 +65,7 @@ the same, and it was not evaluated.
 most 5% of them are flagged (achieved 0.049), and frozen before any test page was scored. At that threshold the
 model flags few pages: it catches about 10% of injected pages (see the table).
 
-**Files.** `model.safetensors` (269 float32 tensors, 23.6 M parameters), `config.json` (architecture, input,
+**Files.** `model.safetensors` (23.5 M parameters; 269 float32 tensors, counting the frozen BatchNorm statistics), `config.json` (architecture, input,
 normalization, patch grid, threshold, source checkpoint hash), `README.md` (this card).
 
 ## Model

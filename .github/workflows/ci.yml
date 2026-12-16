@@ -44,4 +44,4 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked --group ml
-      - run: uv run pytest tests/train tests/spike/test_update.py
+      - run: uv run pytest tests/train tests/spike/test_update.py tests/test_hub.py

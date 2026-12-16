@@ -13,6 +13,7 @@ Score = sigmoid(image_logit); a page is flagged when score >= ``config["threshol
 """
 
 import json
+import math
 from pathlib import Path
 
 FORMAT = "promptshield-hub"
@@ -27,37 +28,77 @@ def _expect(config: dict, path: str, want) -> None:
         if not isinstance(node, dict) or key not in node:
             raise ValueError(f"config.json: missing {path!r}")
         node = node[key]
-    if node != want:
+    if node != want or type(node) is not type(want):
         raise ValueError(f"config.json: {path} is {node!r}, this loader supports only {want!r}")
 
 
+def _finite(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+# Every field that changes what the model computes or what it expects as input, with the only value
+# this loader builds. A config that declares anything else is refused, never silently ignored.
+SUPPORTED = {
+    "format": FORMAT,
+    "format_version": FORMAT_VERSION,
+    "backbone.name": "resnet50",
+    "backbone.channels": 2048,
+    "backbone.stride": 32,
+    "backbone.batchnorm": "frozen_statistics",
+    "image_head.type": "linear",
+    "image_head.pooling": ["global_average", "global_max"],
+    "image_head.in_features": 4096,
+    "image_head.out_features": 1,
+    "patch_head.type": "conv1x1",
+    "patch_head.in_channels": 2048,
+    "patch_head.out_channels": 1,
+    "input.width": 1280,
+    "input.height": 800,
+    "input.channels": "RGB",
+    "input.layout": "NCHW",
+    "input.range": [0.0, 1.0],
+    "input.dtype": "float32",
+    "normalization.applied_inside_model": True,
+    "patch_grid": [25, 40],
+    "patch_size_px": 32,
+    "threshold.applies_to": "sigmoid(image_logit)",
+}
+
+
 def check_config(config: dict) -> None:
-    """Refuse a config this loader can't rebuild exactly (other format, backbone, head, size or grid)."""
-    _expect(config, "format", FORMAT)
-    _expect(config, "format_version", FORMAT_VERSION)
-    _expect(config, "backbone.name", "resnet50")
-    _expect(config, "backbone.channels", 2048)
-    _expect(config, "backbone.batchnorm", "frozen_statistics")
-    _expect(config, "image_head.type", "linear")
-    _expect(config, "image_head.pooling", ["global_average", "global_max"])
-    _expect(config, "patch_head.type", "conv1x1")
-    _expect(config, "input.width", 1280)
-    _expect(config, "input.height", 800)
-    _expect(config, "input.layout", "NCHW")
-    _expect(config, "input.range", [0.0, 1.0])
-    _expect(config, "patch_grid", [25, 40])
-    norm = config.get("normalization", {})
+    """Refuse a config this loader can't rebuild exactly: any inference field other than the supported
+    RGB float32 1280x800 input, one image logit and a 25x40 patch grid; normalization means that are
+    not three finite numbers or stds that are not three finite positive numbers; a threshold outside [0, 1]."""
+    if not isinstance(config, dict):
+        raise TypeError(f"config.json: expected a JSON object, got {type(config).__name__}")
+    for path, want in SUPPORTED.items():
+        _expect(config, path, want)
+    norm = config["normalization"]
     for key in ("mean", "std"):
         v = norm.get(key)
-        if not (isinstance(v, list) and len(v) == 3 and all(isinstance(x, (int, float)) for x in v)):
-            raise ValueError(f"config.json: normalization.{key} must be three numbers, got {v!r}")
+        if not (isinstance(v, list) and len(v) == 3 and all(_finite(x) for x in v)):
+            raise ValueError(f"config.json: normalization.{key} must be three finite numbers, got {v!r}")
+    if not all(x > 0 for x in norm["std"]):
+        raise ValueError(f"config.json: normalization.std must be positive, got {norm['std']!r}")
     t = config.get("threshold", {}).get("value")
-    if not isinstance(t, (int, float)) or not 0.0 <= t <= 1.0:
+    if not (_finite(t) and 0.0 <= t <= 1.0):
         raise ValueError(f"config.json: threshold.value must be a score in [0, 1], got {t!r}")
 
 
+def _as_float32(model):
+    """Cast every parameter and buffer (the non-persistent normalization ones too) to float32 and check it,
+    whatever ``torch.get_default_dtype()`` is."""
+    import torch
+
+    model = model.to(torch.float32)
+    bad = [n for n, t in [*model.named_parameters(), *model.named_buffers()] if t.dtype != torch.float32]
+    if bad:
+        raise RuntimeError(f"tensors not float32 after cast: {bad[:5]}")
+    return model
+
+
 def build_model(config: dict):
-    """The untrained network described by ``config`` (eval mode, random weights, nothing downloaded)."""
+    """The untrained network described by ``config``: float32, eval mode, random weights, nothing downloaded."""
     from promptshield.models.backbones import build_backbone
     from promptshield.models.heads import ImageHead, PatchHead, TwoHeadModel
     from promptshield.train.model import Normalized
@@ -67,7 +108,7 @@ def build_model(config: dict):
     model = TwoHeadModel(backbone, ImageHead(c), PatchHead(c))
     norm = config["normalization"]
     model.backbone = Normalized(model.backbone, tuple(norm["mean"]), tuple(norm["std"]))
-    return model.eval()
+    return _as_float32(model).eval()
 
 
 def load_local(folder: str | Path, device: str = "cpu"):
@@ -77,8 +118,12 @@ def load_local(folder: str | Path, device: str = "cpu"):
     folder = Path(folder)
     config = json.loads((folder / CONFIG_NAME).read_text(encoding="utf-8"))
     model = build_model(config)
-    model.load_state_dict(load_file(folder / WEIGHTS_NAME), strict=True)
-    return model.to(device).eval(), config
+    tensors = load_file(folder / WEIGHTS_NAME)
+    bad = sorted(k for k, v in tensors.items() if str(v.dtype) != "torch.float32")
+    if bad:
+        raise ValueError(f"{WEIGHTS_NAME}: tensors must be float32, these are not: {bad[:5]}")
+    model.load_state_dict(tensors, strict=True)
+    return _as_float32(model).to(device).eval(), config
 
 
 def load_from_hub(repo_id: str, *, revision: str | None = None, device: str = "cpu", token: str | None = None):

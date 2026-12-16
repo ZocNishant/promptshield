@@ -8,8 +8,10 @@ Plain words:
    from ``results/step-4/lean/resnet50/val_threshold.json``) and ``README.md`` (the model card, copied
    from ``docs/hf/promptshield-resnet50-card.md``). Nothing else, so the folder can be uploaded as is.
 3. Check: the folder is loaded back with ``promptshield.hub.load_local`` (no pickle) and run beside
-   the ``.pt`` model on the four ``app/examples`` pages on CPU; image logits, scores and 25x40 patch
-   logits must agree within 1e-5.
+   the SHA-verified ``.pt`` loaded by the demo's own loader (``promptshield.demo.core.load_model``,
+   training model defaults, independent of config.json) on the four ``app/examples`` pages on CPU.
+   Both models' logits and grids must be finite, and image logits, scores and 25x40 patch logits must
+   agree within 1e-5.
 
 ``--out`` must not exist, or with ``--replace`` must hold only those three files (then it is rebuilt).
 
@@ -29,7 +31,12 @@ sys.path.insert(0, str(REPO / "src"))
 
 from promptshield import hub
 from promptshield.demo.core import GRID, H, W, sha256_file, to_array
-from promptshield.train.model import IMAGENET_MEAN, IMAGENET_STD
+
+# torch-free on purpose, so the fast (no ml group) tests can import this script. They must equal
+# promptshield.train.model's constants (an ml test checks), and the release check below would catch a
+# wrong value anyway: its reference model is built by the demo loader from the training defaults.
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
 
 RELEASE_SHA256 = "f2717805b6f9b4629e5fc935aeb795126bd0d82927d7b8d9787188d3b5370ab6"
 RELEASE_URL = "https://github.com/ZocNishant/promptshield/releases/download/v1.0/promptshield-resnet50-v1.pt"
@@ -101,13 +108,15 @@ def write_export(state_dict: dict, config: dict, card: Path, out: Path) -> None:
     shutil.copyfile(card, out / "README.md")
 
 
-def load_pt_model(checkpoint: Path, config: dict):
-    """The .pt checkpoint in the same network (strict load, weights_only=True)."""
-    import torch
+def load_reference(checkpoint: Path):
+    """The SHA-verified release .pt through the demo's loader (training defaults, strict load,
+    weights_only=True), as the reference that does not depend on config.json or promptshield.hub."""
+    from promptshield.demo.core import load_model
 
-    model = hub.build_model(config)
-    model.load_state_dict(torch.load(checkpoint, map_location="cpu", weights_only=True), strict=True)
-    return model.eval()
+    got = sha256_file(checkpoint)
+    if got != RELEASE_SHA256:
+        raise SystemExit(f"{checkpoint}: sha256 {got} != release {RELEASE_SHA256}")
+    return load_model(checkpoint.resolve(), "cpu").eval()  # reads configs/step4/spike.json from the repo root
 
 
 def example_pages() -> list[Path]:
@@ -130,12 +139,21 @@ def compare(model_a, model_b, pages: list[Path]) -> list[dict]:
             (za, pa), (zb, pb) = model_a(x), model_b(x)
             if tuple(pa.shape) != (1, *GRID) or tuple(pb.shape) != (1, *GRID):
                 raise AssertionError(f"{page.name}: patch grids {tuple(pa.shape)} / {tuple(pb.shape)}")
+            for name, t in (("image logit A", za), ("patch logits A", pa), ("image logit B", zb),
+                            ("patch logits B", pb)):
+                if not bool(torch.isfinite(t).all()):
+                    raise AssertionError(f"{page.name}: non-finite {name}")
             za, zb = float(za[0]), float(zb[0])
             rows.append({"page": page.name, "logit": za, "score": 1 / (1 + math.exp(-za)),
                          "logit_diff": abs(za - zb),
                          "score_diff": abs(1 / (1 + math.exp(-za)) - 1 / (1 + math.exp(-zb))),
                          "patch_diff": float(np.abs(pa.numpy() - pb.numpy()).max())})
     return rows
+
+
+def within_tolerance(rows: list[dict]) -> bool:
+    """True when every difference is <= TOLERANCE (a NaN difference counts as a failure)."""
+    return all(r[k] <= TOLERANCE for r in rows for k in ("logit_diff", "score_diff", "patch_diff"))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -145,12 +163,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--replace", action="store_true", help="rebuild --out if it holds only this export's files")
     args = ap.parse_args(argv)
 
-    got = sha256_file(args.checkpoint)
-    if got != RELEASE_SHA256:
-        raise SystemExit(f"{args.checkpoint}: sha256 {got} != release {RELEASE_SHA256}")
-    print(f"checkpoint sha256 OK: {got}")
+    import os
+
+    args.checkpoint, args.out = args.checkpoint.resolve(), args.out.resolve()  # before the chdir
+    os.chdir(REPO)  # the demo loader reads configs/step4/spike.json relative to the repo root
+    pt_model = load_reference(args.checkpoint)
+    print(f"checkpoint sha256 OK: {RELEASE_SHA256}")
     config = make_config(json.loads(THRESHOLD_FILE.read_text()))
-    pt_model = load_pt_model(args.checkpoint, config)
 
     prepare_out(args.out, args.replace)
     write_export(pt_model.state_dict(), config, CARD, args.out)
@@ -158,13 +177,12 @@ def main(argv: list[str] | None = None) -> int:
 
     st_model, _ = hub.load_local(args.out)
     rows = compare(st_model, pt_model, example_pages())
-    worst = 0.0
     for r in rows:
-        worst = max(worst, r["logit_diff"], r["score_diff"], r["patch_diff"])
         print(f"  {r['page']}: score {r['score']:.6f}  |dlogit| {r['logit_diff']:.2e}  "
               f"|dscore| {r['score_diff']:.2e}  max|dpatch| {r['patch_diff']:.2e}")
-    if not worst <= TOLERANCE:
-        raise SystemExit(f"safetensors and .pt outputs differ by {worst:.3e} > {TOLERANCE}")
+    if not within_tolerance(rows):
+        raise SystemExit(f"safetensors and .pt outputs differ by more than {TOLERANCE} (see above)")
+    worst = max(max(r["logit_diff"], r["score_diff"], r["patch_diff"]) for r in rows)
     print(f"safetensors matches .pt on {len(rows)} example pages (max diff {worst:.2e} <= {TOLERANCE})")
     return 0
 
