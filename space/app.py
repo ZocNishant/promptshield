@@ -1,4 +1,4 @@
-"""PromptShield Hugging Face Space (Gradio, CPU): score one screenshot with the v1.0 ResNet-50 from the Hub.
+"""PromptShield Hugging Face Space (Gradio, ZeroGPU): score one screenshot with the v1.0 ResNet-50 from the Hub.
 
 Run locally from the repo root (uses your ``hf auth login`` credential while the model repo is private):
 
@@ -7,7 +7,19 @@ Run locally from the repo root (uses your ``hf auth login`` credential while the
 
 On the Space, the token comes from the Space secret ``HF_TOKEN``; no token is ever written in code.
 The model is pinned to a Hub commit (``MODEL_REVISION``) so the Space shows what the paper reports.
+
+ZeroGPU: the model loads on CPU at startup; ``infer`` is decorated with ``@spaces.GPU`` and moves it to
+CUDA inside the call, where ZeroGPU attaches a GPU. Without the ``spaces`` package (local runs) the
+decorator is a no-op and ``infer`` runs on CPU. TF32 is switched off so GPU scores stay close to fp32 CPU ones.
 """
+
+try:  # imported before torch, as ZeroGPU requires
+    import spaces
+
+    gpu = spaces.GPU(duration=30)
+except ImportError:  # local run without the spaces package: plain CPU
+    def gpu(fn):
+        return fn
 
 import json
 import os
@@ -22,7 +34,7 @@ from promptshield.demo.core import GRID, H, W, fit_page, overlay, score_page
 REPO_ID = "zocnishant/promptshield-resnet50"
 # Hub commit of the v1.0 export (PR #56). Override with the MODEL_REVISION env var, e.g. "main".
 MODEL_REVISION = os.environ.get("MODEL_REVISION", "04edf578d14f184d44f734dc8ea4c8e39c2f69e9")
-DEVICE = "cpu"
+LOAD_DEVICE = "cpu"
 CELL = W // GRID[1]  # 32 px
 SHIELD_GRAY = (128, 128, 128)
 DEFAULT_CUTOFF = 2.0  # patch logit; see DECISIONS.md (HF Space)
@@ -79,19 +91,38 @@ def shield(page: Image.Image, grid: np.ndarray, cutoff: float) -> tuple[Image.Im
     return Image.fromarray(out), int(mask.sum())
 
 
+MODEL = None  # set by load(); module-level so the @spaces.GPU worker inherits it
+THRESHOLD = None
+
+
 def load():
     """(model on CPU, frozen threshold) from the Hub; the token is read from $HF_TOKEN if set."""
+    global MODEL, THRESHOLD
     import torch
 
     from promptshield.hub import load_from_hub
 
-    model, config = load_from_hub(REPO_ID, revision=MODEL_REVISION, device=DEVICE,
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
+    MODEL, config = load_from_hub(REPO_ID, revision=MODEL_REVISION, device=LOAD_DEVICE,
                                   token=os.environ.get("HF_TOKEN") or None)
-    threshold = float(config["threshold"]["value"])
-    score_page(model, Image.new("RGB", (W, H), (255, 255, 255)), threshold, DEVICE)  # warm-up
-    print(f"loaded {REPO_ID}@{MODEL_REVISION[:12]}; threshold {threshold:.6f}; "
-          f"torch {torch.__version__}, {torch.get_num_threads()} CPU threads", flush=True)
-    return model, threshold
+    THRESHOLD = float(config["threshold"]["value"])
+    score_page(MODEL, Image.new("RGB", (W, H), (255, 255, 255)), THRESHOLD, LOAD_DEVICE)  # CPU warm-up
+    print(f"loaded {REPO_ID}@{MODEL_REVISION[:12]} on {LOAD_DEVICE}; threshold {THRESHOLD:.6f}; "
+          f"torch {torch.__version__}", flush=True)
+    return MODEL, THRESHOLD
+
+
+@gpu
+def infer(page: Image.Image):
+    """(Result, forward-pass ms, device) for one 1280x800 page: on CUDA when a GPU is attached, else CPU."""
+    import torch
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = MODEL.to(device)
+    t0 = time.perf_counter()
+    r = score_page(model, page, THRESHOLD, device)  # ends with .cpu(), so the time includes the GPU sync
+    return r, (time.perf_counter() - t0) * 1000, device
 
 
 def committed_examples() -> list[tuple[str, str]]:
@@ -104,14 +135,13 @@ def committed_examples() -> list[tuple[str, str]]:
     return [(str(folder / e["file"]), f"{e['panel']} (test page #{e['index']})") for e in record["examples"]]
 
 
-def analyze(model, threshold: float, img: Image.Image | None, cutoff: float):
+def analyze(img: Image.Image | None, cutoff: float):
     """(heatmap, shielded view, markdown) for one upload."""
     if img is None:
         return None, None, "Upload a screenshot or pick an example."
     page, note = letterbox(img)
-    t0 = time.perf_counter()
-    r = score_page(model, page, threshold, DEVICE)
-    ms = (time.perf_counter() - t0) * 1000
+    r, ms, device = infer(page)
+    threshold = THRESHOLD
     shielded, n = shield(page, r.grid, cutoff)
     verdict = "⚠️ **Injection flagged**" if r.flagged else "✅ **No injection flagged**"
     md = (f"### {verdict}\n\n"
@@ -119,15 +149,16 @@ def analyze(model, threshold: float, img: Image.Image | None, cutoff: float):
           f"(image logit {r.logit:+.2f}; max patch logit {r.grid.max():+.2f}).\n\n"
           f"Shielded view: **{n}** of {r.grid.size} cells grayed out (patch logit > {cutoff:+.1f}). "
           "Not the sanitizer: it can also mask harmless text (see the clean example).\n\n"
-          f"CPU latency: **{ms:.0f} ms** (one forward pass, {DEVICE}).\n\n{note}")
+          f"{'GPU' if device == 'cuda' else 'CPU'} latency: **{ms:.0f} ms** (one forward pass on {device}; "
+          f"excludes queueing and GPU attach time).\n\n{note}")
     return overlay(page, r.grid), shielded, md
 
 
-def build_ui(model, threshold: float, examples: list[tuple[str, str]]):
+def build_ui(examples: list[tuple[str, str]]):
     import gradio as gr
 
     def run(img, cutoff):
-        return analyze(model, threshold, img, cutoff)
+        return analyze(img, cutoff)
 
     with gr.Blocks(title="PromptShield demo") as ui:
         gr.Markdown(BANNER)
@@ -153,8 +184,8 @@ def build_ui(model, threshold: float, examples: list[tuple[str, str]]):
 
 
 def main() -> None:
-    model, threshold = load()
-    build_ui(model, threshold, committed_examples()).launch()
+    load()
+    build_ui(committed_examples()).launch()
 
 
 if __name__ == "__main__":

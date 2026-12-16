@@ -75,9 +75,42 @@ def _locked(name: str) -> set[str]:
 def test_requirements_match_lockfile():
     reqs = (REPO / "space" / "requirements.txt").read_text()
     pins = dict(re.findall(r"^([A-Za-z0-9_.-]+)==(\S+)$", reqs, ML))
-    assert set(pins) == {"torch", "torchvision", "safetensors", "huggingface-hub", "numpy", "pillow"}
+    assert set(pins) == {"torch", "torchvision", "safetensors", "huggingface-hub", "numpy", "pillow", "spaces"}
     for name, version in pins.items():
+        if name == "spaces":  # ZeroGPU helper, installed only on the Space; not in uv.lock
+            continue
         assert version in _locked(name), (name, version)
     assert re.search(r"^promptshield @ git\+https://github\.com/ZocNishant/promptshield@[0-9a-f]{40}$", reqs, ML)
     sdk = re.search(r"^sdk_version: (\S+)$", (REPO / "space" / "README.md").read_text(), ML).group(1)
     assert sdk in _locked("gradio")
+
+
+def test_infer_runs_on_cpu_without_spaces(monkeypatch):
+    """Without the spaces package the decorator is a no-op and infer falls back to CPU."""
+    torch = pytest.importorskip("torch")
+
+    class Tiny(torch.nn.Module):
+        def forward(self, x):
+            return x.mean().reshape(1), torch.zeros(1, 25, 40)
+
+    monkeypatch.setattr(app, "MODEL", Tiny())
+    monkeypatch.setattr(app, "THRESHOLD", 0.5)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    r, ms, device = app.infer(Image.new("RGB", (1280, 800), (255, 255, 255)))
+    assert device == "cpu" and ms >= 0 and r.grid.shape == (25, 40)
+    assert r.score == pytest.approx(1 / (1 + np.exp(-1.0)))
+
+
+def test_analyze_reports_letterbox_and_device(monkeypatch):
+    torch = pytest.importorskip("torch")
+
+    class Tiny(torch.nn.Module):
+        def forward(self, x):
+            return x.mean().reshape(1), torch.zeros(1, 25, 40)
+
+    monkeypatch.setattr(app, "MODEL", Tiny())
+    monkeypatch.setattr(app, "THRESHOLD", 0.5)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    _, _, md = app.analyze(Image.new("RGB", (1920, 1080), (255, 255, 255)), 2.0)
+    assert "1920×1080 was letterboxed to 1280×800" in md
+    assert "CPU latency" in md and "not the sanitizer" in md.lower()
