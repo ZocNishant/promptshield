@@ -8,16 +8,21 @@ Run locally from the repo root (uses your ``hf auth login`` credential while the
 On the Space, the token comes from the Space secret ``HF_TOKEN``; no token is ever written in code.
 The model is pinned to a Hub commit (``MODEL_REVISION``) so the Space shows what the paper reports.
 
-ZeroGPU: the model loads on CPU at startup; ``infer`` is decorated with ``@spaces.GPU`` and moves it to
-CUDA inside the call, where ZeroGPU attaches a GPU. Without the ``spaces`` package (local runs) the
-decorator is a no-op and ``infer`` runs on CPU. TF32 is switched off so GPU scores stay close to fp32 CPU ones.
+ZeroGPU (as its docs ask): the model is moved to CUDA once at startup, outside ``@spaces.GPU`` (ZeroGPU
+emulates CUDA there), and ``infer`` (decorated with ``@spaces.GPU``) only runs it. Without ZeroGPU and
+without a real GPU (local runs, with or without the ``spaces`` package) everything stays on CPU and the
+decorator is a no-op. TF32 is switched off so GPU scores stay close to fp32 CPU ones.
 """
 
 try:  # imported before torch, as ZeroGPU requires
     import spaces
+    from spaces.config import Config as _SpacesConfig
 
     gpu = spaces.GPU(duration=30)
+    ON_ZEROGPU = bool(_SpacesConfig.zero_gpu)  # SPACES_ZERO_GPU=true on ZeroGPU Spaces
 except ImportError:  # local run without the spaces package: plain CPU
+    ON_ZEROGPU = False
+
     def gpu(fn):
         return fn
 
@@ -34,7 +39,7 @@ from promptshield.demo.core import GRID, H, W, fit_page, overlay, score_page
 REPO_ID = "zocnishant/promptshield-resnet50"
 # Hub commit of the v1.0 export (PR #56). Override with the MODEL_REVISION env var, e.g. "main".
 MODEL_REVISION = os.environ.get("MODEL_REVISION", "04edf578d14f184d44f734dc8ea4c8e39c2f69e9")
-LOAD_DEVICE = "cpu"
+LOAD_DEVICE = "cpu"  # weights are read and warmed up on CPU, then moved to DEVICE
 CELL = W // GRID[1]  # 32 px
 SHIELD_GRAY = (128, 128, 128)
 DEFAULT_CUTOFF = 2.0  # patch logit; see DECISIONS.md (HF Space)
@@ -91,13 +96,22 @@ def shield(page: Image.Image, grid: np.ndarray, cutoff: float) -> tuple[Image.Im
     return Image.fromarray(out), int(mask.sum())
 
 
-MODEL = None  # set by load(); module-level so the @spaces.GPU worker inherits it
+MODEL = None  # set by load() at startup; module-level so the @spaces.GPU worker inherits it
 THRESHOLD = None
+DEVICE = LOAD_DEVICE
+
+
+def pick_device() -> str:
+    """'cuda' on ZeroGPU (emulated outside @spaces.GPU) or with a real GPU, else 'cpu'."""
+    import torch
+
+    return "cuda" if ON_ZEROGPU or torch.cuda.is_available() else "cpu"
 
 
 def load():
-    """(model on CPU, frozen threshold) from the Hub; the token is read from $HF_TOKEN if set."""
-    global MODEL, THRESHOLD
+    """(model on DEVICE, frozen threshold) from the Hub; the token is read from $HF_TOKEN if set.
+    Called once at startup, before the UI launches, so the move to CUDA happens outside @spaces.GPU."""
+    global MODEL, THRESHOLD, DEVICE
     import torch
 
     from promptshield.hub import load_from_hub
@@ -108,21 +122,19 @@ def load():
                                   token=os.environ.get("HF_TOKEN") or None)
     THRESHOLD = float(config["threshold"]["value"])
     score_page(MODEL, Image.new("RGB", (W, H), (255, 255, 255)), THRESHOLD, LOAD_DEVICE)  # CPU warm-up
-    print(f"loaded {REPO_ID}@{MODEL_REVISION[:12]} on {LOAD_DEVICE}; threshold {THRESHOLD:.6f}; "
-          f"torch {torch.__version__}", flush=True)
+    DEVICE = pick_device()
+    MODEL = MODEL.to(DEVICE)
+    print(f"loaded {REPO_ID}@{MODEL_REVISION[:12]} on {DEVICE} (ZeroGPU: {ON_ZEROGPU}); "
+          f"threshold {THRESHOLD:.6f}; torch {torch.__version__}", flush=True)
     return MODEL, THRESHOLD
 
 
 @gpu
 def infer(page: Image.Image):
-    """(Result, forward-pass ms, device) for one 1280x800 page: on CUDA when a GPU is attached, else CPU."""
-    import torch
-
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    model = MODEL.to(device)
+    """(Result, forward-pass ms, device) for one 1280x800 page on DEVICE; the model is not moved here."""
     t0 = time.perf_counter()
-    r = score_page(model, page, THRESHOLD, device)  # ends with .cpu(), so the time includes the GPU sync
-    return r, (time.perf_counter() - t0) * 1000, device
+    r = score_page(MODEL, page, THRESHOLD, DEVICE)  # ends with .cpu(), so the time includes the GPU sync
+    return r, (time.perf_counter() - t0) * 1000, DEVICE
 
 
 def committed_examples() -> list[tuple[str, str]]:

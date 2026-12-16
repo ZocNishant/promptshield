@@ -76,10 +76,10 @@ def _locked(name: str) -> set[str]:
 def test_requirements_match_lockfile():
     reqs = (REPO / "space" / "requirements.txt").read_text()
     pins = dict(re.findall(r"^([A-Za-z0-9_.-]+)==(\S+)$", reqs, ML))
-    assert set(pins) == {"torch", "torchvision", "safetensors", "huggingface-hub", "numpy", "pillow", "spaces"}
+    # spaces is not pinned: the ZeroGPU builder installs its own version and a second pin clashes
+    assert set(pins) == {"torch", "torchvision", "safetensors", "huggingface-hub", "numpy", "pillow"}
+    assert not re.search(r"^spaces\b", reqs, ML)
     for name, version in pins.items():
-        if name == "spaces":  # ZeroGPU helper, installed only on the Space; not in uv.lock
-            continue
         if name in ZEROGPU_PINS:  # ZeroGPU rejects the locked torch 2.15.0; checked equivalent, see DECISIONS.md
             assert version == ZEROGPU_PINS[name], (name, version)
             continue
@@ -99,7 +99,6 @@ def test_infer_runs_on_cpu_without_spaces(monkeypatch):
 
     monkeypatch.setattr(app, "MODEL", Tiny())
     monkeypatch.setattr(app, "THRESHOLD", 0.5)
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     r, ms, device = app.infer(Image.new("RGB", (1280, 800), (255, 255, 255)))
     assert device == "cpu" and ms >= 0 and r.grid.shape == (25, 40)
     assert r.score == pytest.approx(1 / (1 + np.exp(-1.0)))
@@ -114,7 +113,6 @@ def test_analyze_reports_letterbox_and_device(monkeypatch):
 
     monkeypatch.setattr(app, "MODEL", Tiny())
     monkeypatch.setattr(app, "THRESHOLD", 0.5)
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     _, _, md = app.analyze(Image.new("RGB", (1920, 1080), (255, 255, 255)), 2.0)
     assert "1920×1080 was letterboxed to 1280×800" in md
     assert "CPU latency" in md and "not the sanitizer" in md.lower()
@@ -126,3 +124,16 @@ def test_space_card_metadata_is_valid_yaml():
     meta = yaml.safe_load(text.split("---")[1])
     assert meta["sdk"] == "gradio" and meta["license"] == "mit" and meta["app_file"] == "app.py"
     assert len(meta["short_description"]) <= 60
+    assert meta["python_version"] == "3.12"  # ZeroGPU builds only 3.12.12 or 3.10.13; promptshield needs >=3.11
+
+
+def test_device_is_cuda_only_on_zerogpu_or_real_gpu(monkeypatch):
+    torch = pytest.importorskip("torch")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(app, "ON_ZEROGPU", False)
+    assert app.pick_device() == "cpu"
+    monkeypatch.setattr(app, "ON_ZEROGPU", True)  # ZeroGPU emulates CUDA at startup
+    assert app.pick_device() == "cuda"
+    monkeypatch.setattr(app, "ON_ZEROGPU", False)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    assert app.pick_device() == "cuda"
