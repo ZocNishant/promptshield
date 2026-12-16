@@ -3,7 +3,11 @@
 The project plan. Each step gets its own branch (`step-N-<short-name>`) and PR.
 Details for each step to be filled in.
 
-## Steps
+Legend: `[x]` done, `[~]` partly done, `[ ]` not started.
+
+## v1 — Course project (submitted 2026-12-09, release v1.0)
+
+v1 shipped lean versions of Steps 4–8 at a single seed. What is left of them is listed under each step.
 
 - [x] **Step 0 — Repo setup.** Repo, agent rules, skills, PR workflow.
 - [x] **Step 1 — Screenshot generator v0.** 50 matched clean/injected pairs (100 images) with labels. Spec: docs/specs/step-1-generator.md
@@ -11,12 +15,38 @@ Details for each step to be filled in.
   - [x] **2a — Synthetic v1 + v1 phrases + splits + folds.** 7,500 pairs, 6 families (2 held out for test_ood), phrase-disjoint splits, leave-one-family-out folds. Course-critical path: Step 3 starts when 2a is done.
   - [ ] **2b — Real Mind2Web backgrounds.** Deferred: built **after Steps 3–9** (course deliverables) unless the human says otherwise. Method (MHTML snapshots vs. screenshot panels) chosen by a feasibility spike.
 - [x] **Step 3 — Baselines.** OCR + rules, OCR + text classifier, small VLM judge.
-- [ ] **Step 4 — Training pipeline.** PyTorch dataset with tiling, two-head model (image + patch), ResNet-50 end to end.
-- [ ] **Step 5 — Backbone comparison.** ViT-S/16, MambaVision-T, KAN head ablation, 3 seeds.
-- [ ] **Step 6 — Generalization.** Leave-one-family-out, WAInjectBench, VPI-Bench.
-- [ ] **Step 7 — XAI + robustness.** Grad-CAM/attention vs. true boxes, PGD and adaptive attacks.
-- [ ] **Step 8 — Sanitizer + demo.** Mask flagged regions; Gradio app.
-- [ ] **Step 9 — Paper.** IEEE format, Overleaf.
-- [ ] **Step 10 — Slides + video.** 10–12 slides, 10–12 min recording.
-- [ ] **Step 11 — Reproducibility check.** Fresh run reproduces every number.
+- [x] **Step 4 — Training pipeline.** PyTorch dataset, two-head model (image + patch), ResNet-50 end to end at native resolution.
+- [~] **Step 5 — Backbone comparison.**
+  - [x] DeiT-S, MambaVision-T, KAN vs. MLP heads, SigLIP, 1 seed each.
+  - [ ] 3 seeds.
+- [~] **Step 6 — Generalization.**
+  - [x] Held-out families (test_ood).
+  - [ ] Leave-one-family-out folds.
+  - [ ] WAInjectBench.
+  - [ ] VPI-Bench.
+- [~] **Step 7 — XAI + robustness.**
+  - [x] Corruption robustness.
+  - [x] Target-slot attribute analysis.
+  - [ ] Grad-CAM/attention vs. true boxes.
+  - [ ] PGD and adaptive attacks.
+- [~] **Step 8 — Sanitizer + demo.**
+  - [x] Gradio demo.
+  - [ ] Sanitizer: mask flagged regions.
+- [x] **Step 9 — Paper.** IEEE format, Overleaf.
+- [x] **Step 10 — Slides + video.** 10–12 slides, 10–12 min recording.
+- [x] **Step 11 — Reproducibility check.** Reproduce notebook checks 174 numbers.
 - [ ] **Stretch — Agent-in-the-loop.** Shield in front of a browser agent on a mock site.
+
+## v2 — Public portfolio release (target 2027-01-10)
+
+- [~] **W1 — Ship.**
+  - [~] HF dataset `zocnishant/promptshield-v1`: uploaded, private (PR #54).
+  - [ ] HF model + model card.
+  - [ ] HF Space demo.
+  - [ ] README refresh.
+  - [ ] Make public.
+- [ ] **W2–3 — Distillation.** Distill Qwen3-VL-4B judge scores into a small fast vision detector. Report test_id/test_ood AUROC, slot selection, and ms/page vs. the teacher.
+- [ ] **W2–3 — External eval.** Evaluate the localizer on an external benchmark with evidence boxes (candidate: "Beyond the Verdict", arXiv 2609.05535) and/or WAInjectBench.
+- [ ] **W4 — Agent demo.** Open-weights browser agent on a few pages, with and without PromptShield. Attack success rate + task completion; 2-min video.
+- [ ] **W4 — Write-up.** v2 paper (arXiv), blog/LinkedIn post.
+- **Deferred.** Family-scaling study, 3 seeds (Step 5), 2b real backgrounds.
