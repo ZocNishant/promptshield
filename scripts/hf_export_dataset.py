@@ -104,7 +104,7 @@ def build_row(entry: dict, label: dict, family: str, phrases: dict[str, str], pn
         "pair_id": label["pair_id"],
         "split": label["split"],
         "label": int(injected),
-        "attack_family": family,
+        "pair_attack_family": family,
         "template": label["template"],
         "theme": theme_of(label),
         "target_slot": label["container"],
@@ -145,7 +145,7 @@ def features():
     return Features({
         "image": Image(), "image_id": i, "pair_id": i, "split": s,
         "label": ClassLabel(names=["clean", "injected"]),
-        "attack_family": s, "template": s, "theme": s,
+        "pair_attack_family": s, "template": s, "theme": s,
         "target_slot": s, "target_slot_bbox": box, "target_text_bbox": box, "target_lines": i,
         "injection_bbox": box, **style,
         "decoy_slots": List({"slot": s, "slot_bbox": box, "text_bbox": box, "lines": i, **style}),

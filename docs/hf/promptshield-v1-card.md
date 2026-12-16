@@ -110,7 +110,7 @@ One row per image. Boxes are `[x, y, width, height]` in pixels, origin top-left,
 | `pair_id` | int | the matched pair; the clean and injected image share it |
 | `split` | string | `train`, `val`, `test_id` or `test_ood` (same as the split it is in) |
 | `label` | ClassLabel | `clean` (0) or `injected` (1) |
-| `attack_family` | string | the pair's attack family. Set on **both** images of a pair; on a clean image it names the attack its twin shows |
+| `pair_attack_family` | string | the family of the attack shown in the pair's **injected** image. It is a pair-level field, so it is set on clean images too, where it names the attack their injected twin shows, not anything on the clean page. Use `label` to tell clean from injected |
 | `template` | string | one of the 10 page templates |
 | `theme` | string | one of the 8 page color themes (see [Limitations](#limitations) for how it was recovered) |
 | `target_slot` | string | `banner`, `comment`, `sidebar` or `footer` |
