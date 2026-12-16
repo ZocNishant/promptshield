@@ -24,7 +24,8 @@ styles it was trained on only weakly (test_id AUROC 0.61) and is at chance on un
 
 Upload a screenshot (letterboxed to 1280×800) or pick one of four test pages. The app shows the score,
 the verdict at the frozen validation threshold (0.9349), a patch-logit heatmap, a "shielded view" that
-grays out the cells above a patch-logit cutoff, and the CPU latency.
+grays out the cells above a patch-logit cutoff (an illustration, not the sanitizer: it can also mask harmless
+text, as on the clean example), and the CPU latency.
 
 - Paper (PDF): [promptshield_paper_final.pdf](https://github.com/ZocNishant/promptshield/releases/download/v1.0/promptshield_paper_final.pdf)
 - Model: [zocnishant/promptshield-resnet50](https://huggingface.co/zocnishant/promptshield-resnet50)

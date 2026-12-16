@@ -63,7 +63,8 @@ def test_examples_found_from_repo():
     ex = app.committed_examples()
     assert len(ex) == 4
     for path, label in ex:
-        assert Path(path).is_file() and "paper score" in label
+        assert Path(path).is_file()
+        assert "score" not in label.lower() and not re.search(r"\d\.\d", label)  # no stored paper scores
 
 
 def _locked(name: str) -> set[str]:

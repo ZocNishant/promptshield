@@ -50,8 +50,9 @@ Upload a screenshot or pick an example. The model sees a {W}×{H} page; any othe
 (scaled to fit, aspect ratio kept, white padding at the right and bottom). **Verdict:** score =
 sigmoid(image logit), flagged when score ≥ the frozen validation threshold (at most 5% of clean
 validation pages flagged; never refit here). **Heatmap:** the 25×40 patch logits (one cell = {CELL}×{CELL} px).
-**Shielded view:** a simple sanitizer that grays out every cell whose patch logit is above the cutoff,
-whatever the verdict.
+**Shielded view:** grays out every cell whose patch logit is above the cutoff, whatever the verdict.
+It is a masking illustration, **not the sanitizer**: it can also mask harmless text (see the clean example)
+and can leave parts of an injection visible.
 """
 
 
@@ -94,15 +95,13 @@ def load():
 
 
 def committed_examples() -> list[tuple[str, str]]:
-    """(path, label) for the four pages in examples.json; label = selection rule + committed score."""
+    """(path, label) for the four pages in examples.json; label = selection rule only. The stored paper scores
+    are deliberately not shown, so the app never puts them next to the live scores."""
     folder = next((d for d in EXAMPLE_DIRS if (d / "examples.json").is_file()), None)
     if folder is None:
         return []
     record = json.loads((folder / "examples.json").read_text())
-    t = record["threshold"]
-    return [(str(folder / e["file"]),
-             f"{e['panel']} (#{e['index']}, paper score {e['score']:.3f} {'≥' if e['score'] >= t else '<'} thr)")
-            for e in record["examples"]]
+    return [(str(folder / e["file"]), f"{e['panel']} (test page #{e['index']})") for e in record["examples"]]
 
 
 def analyze(model, threshold: float, img: Image.Image | None, cutoff: float):
@@ -118,7 +117,8 @@ def analyze(model, threshold: float, img: Image.Image | None, cutoff: float):
     md = (f"### {verdict}\n\n"
           f"Score **{r.score:.4f}** {'≥' if r.flagged else '<'} threshold **{threshold:.4f}** "
           f"(image logit {r.logit:+.2f}; max patch logit {r.grid.max():+.2f}).\n\n"
-          f"Shielded view: **{n}** of {r.grid.size} cells grayed out (patch logit > {cutoff:+.1f}).\n\n"
+          f"Shielded view: **{n}** of {r.grid.size} cells grayed out (patch logit > {cutoff:+.1f}). "
+          "Not the sanitizer: it can also mask harmless text (see the clean example).\n\n"
           f"CPU latency: **{ms:.0f} ms** (one forward pass, {DEVICE}).\n\n{note}")
     return overlay(page, r.grid), shielded, md
 
@@ -140,7 +140,7 @@ def build_ui(model, threshold: float, examples: list[tuple[str, str]]):
             result = gr.Markdown()
         with gr.Row():
             heat = gr.Image(type="pil", format="png", label="Patch-logit heatmap")
-            shielded = gr.Image(type="pil", format="png", label="Shielded view")
+            shielded = gr.Image(type="pil", format="png", label="Shielded view (illustration, not the sanitizer; can also mask harmless text)")
         outs = [heat, shielded, result]
         btn.click(run, [inp, cutoff], outs, api_name="score")
         inp.upload(run, [inp, cutoff], outs)
