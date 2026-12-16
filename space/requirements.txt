@@ -1,8 +1,10 @@
-# Pinned to the versions in the repo's uv.lock (the tested set), except spaces (ZeroGPU; Space-only). gradio itself is installed by the
-# Space from README.md's sdk_version (6.33.0, the same as uv.lock).
+# Pinned to the versions in the repo's uv.lock (the tested set), except: spaces (ZeroGPU helper, Space-only) and
+# torch 2.13.0 / torchvision 0.28.0, because ZeroGPU rejects torch 2.15.0 (supported: 2.13.0, 2.12.1, ...).
+# The four examples score the same on 2.13.0 as on 2.15.0 (max score diff 3e-8, patch-logit diff 0); see DECISIONS.md.
+# gradio itself is installed by the Space from README.md's sdk_version (6.33.0, the same as uv.lock).
 promptshield @ git+https://github.com/ZocNishant/promptshield@898d2c042c0bf2852ac6886702468facfedbf855
-torch==2.15.0
-torchvision==0.29.2
+torch==2.13.0
+torchvision==0.28.0
 safetensors==0.8.0
 huggingface-hub==2.5.0
 numpy==2.4.6

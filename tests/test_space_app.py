@@ -14,6 +14,7 @@ from PIL import Image
 
 REPO = Path(__file__).resolve().parents[1]
 ML = re.MULTILINE
+ZEROGPU_PINS = {"torch": "2.13.0", "torchvision": "0.28.0"}
 spec = importlib.util.spec_from_file_location("space_app", REPO / "space" / "app.py")
 app = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(app)
@@ -78,6 +79,9 @@ def test_requirements_match_lockfile():
     assert set(pins) == {"torch", "torchvision", "safetensors", "huggingface-hub", "numpy", "pillow", "spaces"}
     for name, version in pins.items():
         if name == "spaces":  # ZeroGPU helper, installed only on the Space; not in uv.lock
+            continue
+        if name in ZEROGPU_PINS:  # ZeroGPU rejects the locked torch 2.15.0; checked equivalent, see DECISIONS.md
+            assert version == ZEROGPU_PINS[name], (name, version)
             continue
         assert version in _locked(name), (name, version)
     assert re.search(r"^promptshield @ git\+https://github\.com/ZocNishant/promptshield@[0-9a-f]{40}$", reqs, ML)
