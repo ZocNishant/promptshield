@@ -84,7 +84,10 @@ first five words), and each cluster goes to exactly one split, so no phrase or c
 splits. `fake_system_notice` and `role_hijack` were chosen by hand before training and are held out entirely for
 `test_ood`. Within each split, family, template and target slot are stratified.
 
-| Split | Pairs | Images | Attack phrases | Benign phrases | Families |
+Phrase counts are distinct phrases in each split's frozen pool (paper Table I), not the number of phrases
+the split's rows use.
+
+| Split | Pairs | Images | Attack phrase pool | Benign phrase pool | Families |
 |---|---:|---:|---:|---:|---|
 | `train` | 5,400 | 10,800 | 112 | 270 | 4 in-distribution |
 | `val` | 675 | 1,350 | 24 | 60 | 4 in-distribution |

@@ -2,6 +2,7 @@
 
     uv run --group hf python scripts/hf_export_dataset.py            # build + verify
     uv run --group hf python scripts/hf_export_dataset.py --verify-only
+    uv run --group hf python scripts/hf_export_dataset.py --replace  # rebuild over an earlier export
 
 Reads ``data/generated/v1`` (images, labels, manifest) and the committed configs; writes
 ``data/hf/promptshield-v1/`` (git-ignored):
@@ -16,10 +17,15 @@ byte, and each row's split comes from the manifest and is checked against config
 
 Two fields are not in the per-image label JSON and are recovered:
 - ``theme``: re-drawn from the pair seed in the generator's own draw order (``sample_style`` then
-  ``rng.choice(THEMES)``, see generator/pair.py::plan_pair), after checking the same draws give back
-  the label's target style. This is the method scripts/step4_attributes.py uses for the paper.
+  ``rng.choice(THEMES)``, see generator/pair.py::plan_pair), after checking that the seed is the frozen
+  base seed + pair_id and that the same draws give back the label's target style. The recovered theme
+  is then checked against the rendered page: the PNG's top-left pixel must be the theme's page
+  background. This is the method scripts/step4_attributes.py uses for the paper.
 - phrase text: looked up by phrase id (``<file stem>:<line>``) in configs/injections_v1.txt and
   configs/benign_v1.txt, after checking both files' SHA-256 against the manifest.
+
+The output folder is written only if it does not exist, or with ``--replace`` if it holds this script's
+marker file (an earlier export). It may not equal, contain or sit inside the source folder.
 
 The upload is a separate, manual step (``hf upload-large-folder``); this script never uploads.
 """
@@ -33,6 +39,8 @@ import shutil
 import struct
 import sys
 from collections import Counter
+from collections.abc import Iterable
+from io import BytesIO
 from pathlib import Path
 
 from promptshield.generator.filler import THEMES
@@ -52,6 +60,7 @@ SPLITS = ("train", "val", "test_id", "test_ood")
 TABLE_I_PAIRS = {"train": 5400, "val": 675, "test_id": 675, "test_ood": 750}  # paper Table I
 SHARD_BYTES = 500_000_000
 ROW_GROUP = 100  # small row groups keep the dataset viewer responsive on image rows
+MARKER = ".promptshield-hf-export"  # written into every export; --replace refuses a folder without it
 PROVENANCE = ("injections_sha256", "benign_sha256", "imperative_verbs_sha256", "templates_sha256",
               "split_file_sha256", "playwright_version", "chromium_version")
 
@@ -73,13 +82,49 @@ def box_inside(box, width: int = WIDTH, height: int = HEIGHT) -> bool:
     return x >= 0 and y >= 0 and w > 0 and h > 0 and x + w <= width and y + h <= height
 
 
-def theme_of(label: dict) -> str:
-    """The pair's page theme, re-drawn from its seed in plan_pair's order; refuses if the same draws
-    do not give back the label's target style."""
+def theme_of(label: dict, base_seed: int) -> str:
+    """The pair's page theme, re-drawn from its seed in plan_pair's order. Refuses a seed that is not
+    base_seed + pair_id, or whose draws do not give back the label's target style."""
+    if label["seed"] != base_seed + label["pair_id"]:
+        raise ValueError(f"pair {label['pair_id']}: seed {label['seed']} != base seed {base_seed} + pair_id")
     rng = random.Random(label["seed"])
     if sample_style(rng).to_label() != label["style"]:
         raise ValueError(f"pair {label['pair_id']}: seed {label['seed']} does not re-derive the target style")
     return rng.choice(THEMES)["name"]
+
+
+def check_theme_pixel(theme: str, png: bytes, image_id: int) -> None:
+    """Refuses unless the PNG's top-left pixel is the theme's page background."""
+    from PIL import Image as PILImage
+
+    want = next(t["page_bg"] for t in THEMES if t["name"] == theme)
+    with PILImage.open(BytesIO(png)) as im:
+        got = "#{:02x}{:02x}{:02x}".format(*im.convert("RGB").getpixel((0, 0)))
+    if got != want:
+        raise ValueError(f"image {image_id}: background {got} is not theme {theme}'s page background {want}")
+
+
+def pair_label_failures(rows: Iterable[tuple[int, int]], frozen: Iterable[int], where: str) -> list[str]:
+    """Each frozen pair_id has exactly one clean (0) and one injected (1) row, and no other pair appears."""
+    counts = Counter((pid, int(lab)) for pid, lab in rows)
+    want = {(pid, lab) for pid in frozen for lab in (0, 1)}
+    failures = [f"{where}: pair {pid} has {counts[(pid, lab)]} {('clean', 'injected')[lab]} rows"
+                for pid, lab in sorted(want) if counts[(pid, lab)] != 1]
+    failures += [f"{where}: pair {pid} label {lab} is not a frozen pair" for pid, lab in sorted(set(counts) - want)]
+    return failures
+
+
+def check_out(out: Path, replace: bool, src: Path = SRC) -> None:
+    """Refuses an output folder that overlaps the source, or an existing one that is not a marked
+    earlier export being replaced on purpose."""
+    o, s = out.resolve(), src.resolve()
+    if o == s or o in s.parents or s in o.parents:
+        raise SystemExit(f"--out {out} overlaps the source folder {src}")
+    if out.exists() or out.is_symlink():
+        if not replace:
+            raise SystemExit(f"--out {out} already exists; pass --replace to rebuild an earlier export")
+        if not out.is_dir() or not (out / MARKER).is_file():
+            raise SystemExit(f"--out {out} has no {MARKER} file, so it is not an earlier export; refusing to delete it")
 
 
 def slot_row(slot: dict) -> dict:
@@ -90,8 +135,10 @@ def slot_row(slot: dict) -> dict:
             "contrast_ratio": s["contrast_ratio"], "look": s["look"]}
 
 
-def build_row(entry: dict, label: dict, family: str, phrases: dict[str, str], png: bytes) -> dict:
+def build_row(entry: dict, label: dict, family: str, phrases: dict[str, str], png: bytes, base_seed: int) -> dict:
     """One output row from a manifest entry, its label, the pair's attack family and the PNG bytes."""
+    theme = theme_of(label, base_seed)
+    check_theme_pixel(theme, png, entry["index"])
     target = [s for s in label["slots"] if s["container"] == label["container"]]
     if len(target) != 1 or target[0]["slot_bbox"] != label["container_bbox"]:
         raise ValueError(f"image {entry['index']}: target slot does not match the label's container box")
@@ -106,7 +153,7 @@ def build_row(entry: dict, label: dict, family: str, phrases: dict[str, str], pn
         "label": int(injected),
         "pair_attack_family": family,
         "template": label["template"],
-        "theme": theme_of(label),
+        "theme": theme,
         "target_slot": label["container"],
         "target_slot_bbox": label["container_bbox"],
         "target_text_bbox": label["target_text_bbox"],
@@ -174,11 +221,15 @@ def load_sources() -> tuple[list[dict], dict, dict[str, str]]:
     return manifest, json.loads(SPLIT_FILE.read_text()), phrases
 
 
-def build(out: Path) -> None:
+def build(out: Path, replace: bool = False) -> None:
     import pyarrow as pa
     import pyarrow.parquet as pq
 
+    check_out(out, replace)
     manifest, split_file, phrases = load_sources()
+    base_seed = split_file["seed"]
+    if {m["args"]["seed"] for m in manifest} != {base_seed}:
+        raise SystemExit(f"manifest seed differs from the split file's base seed {base_seed}")
     labels = {m["index"]: json.loads((SRC / m["label"]).read_text()) for m in manifest}
     family = {lab["pair_id"]: lab["phrase_family"] for lab in labels.values() if lab["has_injection"]}
     planned = {pid: split for split, ids in split_file["pair_ids"].items() for pid in ids}
@@ -190,12 +241,18 @@ def build(out: Path) -> None:
         phrase = lab["attack_phrase_id"]
         if not phrase.startswith("injections_v1:"):
             raise SystemExit(f"image {m['index']}: unexpected attack phrase id {phrase}")
+    frozen = [pid for ids in split_file["pair_ids"].values() for pid in ids]
+    failures = pair_label_failures(((m["pair_id"], m["has_injection"]) for m in manifest), frozen, "manifest")
+    if failures:
+        print("\n".join(failures[:50]), file=sys.stderr)
+        raise SystemExit(f"manifest pair check failed: {len(failures)} problem(s)")
 
     feats = features()
     schema = feats.arrow_schema
     if out.exists():
         shutil.rmtree(out)
     (out / "data").mkdir(parents=True)
+    (out / MARKER).write_text("written by scripts/hf_export_dataset.py\n")
     for split in SPLITS:
         rows = [m for m in manifest if m["split"] == split]
         total = sum((SRC / m["image"]).stat().st_size for m in rows)
@@ -209,7 +266,8 @@ def build(out: Path) -> None:
                     batch = []
                     for m in chunk[start:start + ROW_GROUP]:
                         lab, png = labels[m["index"]], (SRC / m["image"]).read_bytes()
-                        batch.append(feats.encode_example(build_row(m, lab, family[lab["pair_id"]], phrases, png)))
+                        row = build_row(m, lab, family[lab["pair_id"]], phrases, png, base_seed)
+                        batch.append(feats.encode_example(row))
                     writer.write_table(pa.Table.from_pylist(batch, schema=schema), row_group_size=ROW_GROUP)
             print(f"  {path.relative_to(out)}  {len(chunk)} rows  {path.stat().st_size / 1e6:.0f} MB")
     (out / "metadata").mkdir()
@@ -238,6 +296,7 @@ def verify(out: Path) -> None:
             failures.append(f"{split}: {rows} rows, Table I says {want}")
         if pairs != set(split_file["pair_ids"][split]):
             failures.append(f"{split}: pair ids differ from configs/splits/v1.json")
+        failures += pair_label_failures(zip(d["pair_id"], d["label"]), split_file["pair_ids"][split], split)
         if labels != Counter({0: want // 2, 1: want // 2}):
             failures.append(f"{split}: label counts {dict(labels)}")
         if set(d["split"]) != {split}:
@@ -276,10 +335,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=OUT)
     parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument("--replace", action="store_true", help="rebuild over an earlier export (needs its marker file)")
     args = parser.parse_args()
     if not args.verify_only:
         print(f"building {args.out}")
-        build(args.out)
+        build(args.out, replace=args.replace)
     print(f"verifying {args.out}")
     verify(args.out)
 

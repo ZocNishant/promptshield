@@ -1254,3 +1254,7 @@ Format:
 - **License:** CC BY 4.0 for the data (proposed; human to confirm). The code stays MIT.
 - **Dependency:** new `hf` dependency group (`datasets`, which brings `pyarrow`), so the default install is unchanged.
 - **Why:** the user asked for a traceable public release that keeps the paper's splits exactly; storing images as `Image` and splits as Hub splits lets the dataset viewer render them.
+- **Review round 1 (2026-12-16, Codex on PR #54):**
+  - **Theme check tightened:** a matching style alone is not enough (seeds 160 and 168 give the same style but different themes). The seed must equal the split file's base seed + pair_id, and the recovered theme's `page_bg` must equal the PNG's top-left pixel, which the page background always covers.
+  - **Output safety:** the build writes a `.promptshield-hf-export` marker. An existing `--out` is replaced only with `--replace` and only if it has the marker. Any `--out` that equals, contains or is inside the source folder is refused, with paths resolved first so symlinks cannot get around the check.
+  - **Pair check:** counts are taken per `(pair_id, label)`, because pair ids, row count and label totals can all match while one pair has two clean rows and another two injected rows.
