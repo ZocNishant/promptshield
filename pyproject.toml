@@ -34,6 +34,9 @@ dev = [
     "pytest>=9.2.0",
     "ruff==0.17.6",
 ]
+hf = [
+    "datasets>=5.2.0",
+]
 ml = [
     "accelerate>=1.16.0",
     "einops>=0.8",

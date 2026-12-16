@@ -1244,3 +1244,13 @@ Format:
 - **`scripts/step4_figures.py`:** `--grids` is now optional; without it the heatmaps are redrawn from the committed `app/examples/`.
 - **GPT judge temperature 0:** kept; `src/promptshield/baselines/gpt_judge.py` sends `"temperature": 0`.
 - **Backbone list:** long model identifiers use a breakable monospace `\code{}` (url package) and the list is ragged-right, to remove stretched inter-word spacing.
+
+## 2026-12-16 — Hugging Face export of the v1 dataset (human request)
+- **Decision:** Publish v1 as `zocnishant/promptshield-v1` (private first) from `scripts/hf_export_dataset.py`: Parquet shards (`data/<split>-0000i-of-0000n.parquet`, ≤ ~500 MB each, 100-row row groups), one row per image, with the `datasets` `Image` feature and `ClassLabel(clean, injected)`. Each fixed split is its own Hub split via the card's `configs` block. The PNGs are copied byte for byte from `data/generated/v1`; nothing is re-rendered or re-split.
+- **Theme:** not in the label JSON. It is recomputed from the pair seed in `plan_pair`'s draw order (`sample_style`, then `rng.choice(THEMES)`), and every pair is checked by confirming that the replay gives back the stored target style. This is the method `scripts/step4_attributes.py` already uses; it held for all 7,500 pairs.
+- **Phrase text:** looked up by phrase id in `configs/{injections,benign}_v1.txt` after checking their SHA-256 against the manifest. Decoy phrase texts are not recorded per image and are not exported.
+- **`attack_family` on clean rows:** the pair's family, so both images of a pair carry it; `label` says which image shows the attack.
+- **Provenance per row:** `generator_commit`, the five input hashes from the manifest, Playwright/Chromium versions, and `image_sha256`.
+- **License:** CC BY 4.0 for the data (proposed; human to confirm). The code stays MIT.
+- **Dependency:** new `hf` dependency group (`datasets`, which brings `pyarrow`), so the default install is unchanged.
+- **Why:** the user asked for a traceable public release that keeps the paper's splits exactly; storing images as `Image` and splits as Hub splits lets the dataset viewer render them.
