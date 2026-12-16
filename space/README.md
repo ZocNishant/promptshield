@@ -9,7 +9,7 @@ python_version: "3.11"
 app_file: app.py
 pinned: false
 license: mit
-short_description: Research demo: visual prompt-injection detector (weak)
+short_description: "Research demo: visual prompt-injection detector (weak)"
 models:
 - zocnishant/promptshield-resnet50
 datasets:

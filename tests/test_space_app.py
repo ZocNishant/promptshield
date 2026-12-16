@@ -114,3 +114,11 @@ def test_analyze_reports_letterbox_and_device(monkeypatch):
     _, _, md = app.analyze(Image.new("RGB", (1920, 1080), (255, 255, 255)), 2.0)
     assert "1920×1080 was letterboxed to 1280×800" in md
     assert "CPU latency" in md and "not the sanitizer" in md.lower()
+
+
+def test_space_card_metadata_is_valid_yaml():
+    yaml = pytest.importorskip("yaml")
+    text = (REPO / "space" / "README.md").read_text()
+    meta = yaml.safe_load(text.split("---")[1])
+    assert meta["sdk"] == "gradio" and meta["license"] == "mit" and meta["app_file"] == "app.py"
+    assert len(meta["short_description"]) <= 60
