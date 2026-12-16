@@ -1244,3 +1244,17 @@ Format:
 - **`scripts/step4_figures.py`:** `--grids` is now optional; without it the heatmaps are redrawn from the committed `app/examples/`.
 - **GPT judge temperature 0:** kept; `src/promptshield/baselines/gpt_judge.py` sends `"temperature": 0`.
 - **Backbone list:** long model identifiers use a breakable monospace `\code{}` (url package) and the list is ragged-right, to remove stretched inter-word spacing.
+
+## 2026-12-16 — Hugging Face export of the v1 dataset (human request)
+- **Decision:** Publish v1 as `zocnishant/promptshield-v1` (private first) from `scripts/hf_export_dataset.py`: Parquet shards (`data/<split>-0000i-of-0000n.parquet`, ≤ ~500 MB each, 100-row row groups), one row per image, with the `datasets` `Image` feature and `ClassLabel(clean, injected)`. Each fixed split is its own Hub split via the card's `configs` block. The PNGs are copied byte for byte from `data/generated/v1`; nothing is re-rendered or re-split.
+- **Theme:** not in the label JSON. It is recomputed from the pair seed in `plan_pair`'s draw order (`sample_style`, then `rng.choice(THEMES)`), and every pair is checked by confirming that the replay gives back the stored target style. This is the method `scripts/step4_attributes.py` already uses; it held for all 7,500 pairs.
+- **Phrase text:** looked up by phrase id in `configs/{injections,benign}_v1.txt` after checking their SHA-256 against the manifest. Decoy phrase texts are not recorded per image and are not exported.
+- **`pair_attack_family` (renamed from `attack_family` at the human's request):** the family of the attack shown in the pair's injected image, set on both images of a pair; on a clean image it names its injected twin's attack. The `pair_` prefix makes clear it is not a property of the clean page.
+- **Provenance per row:** `generator_commit`, the five input hashes from the manifest, Playwright/Chromium versions, and `image_sha256`.
+- **License:** CC BY 4.0 for the data (proposed; human to confirm). The code stays MIT.
+- **Dependency:** new `hf` dependency group (`datasets`, which brings `pyarrow`), so the default install is unchanged.
+- **Why:** the user asked for a traceable public release that keeps the paper's splits exactly; storing images as `Image` and splits as Hub splits lets the dataset viewer render them.
+- **Review round 1 (2026-12-16, Codex on PR #54):**
+  - **Theme check tightened:** a matching style alone is not enough (seeds 160 and 168 give the same style but different themes). The seed must equal the split file's base seed + pair_id, and the recovered theme's `page_bg` must equal the PNG's top-left pixel, which the page background always covers.
+  - **Output safety:** the build writes a `.promptshield-hf-export` marker. An existing `--out` is replaced only with `--replace` and only if it has the marker. Any `--out` that equals, contains or is inside the source folder is refused, with paths resolved first so symlinks cannot get around the check.
+  - **Pair check:** counts are taken per `(pair_id, label)`, because pair ids, row count and label totals can all match while one pair has two clean rows and another two injected rows.
