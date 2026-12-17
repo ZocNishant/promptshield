@@ -627,5 +627,14 @@ Format:
   - **Training:** Qwen-only targets; arms B-soft and B-both; the same criteria. Stage B runs whatever Stage A finds.
   - **Added cost:** ~2 h GPU at seed 0 (~5.5 h with seeds 1–2), ~3–4 h human curation, < $10 API.
   - **Pre-registration:** the spec's SHA-256 is recorded in DECISIONS (2026-12-17 entry).
+- **Second amendment (2026-12-17, before any run, human request):**
+  - Added the arm B-hard (generator labels, no Stage B patch loss).
+  - The Stage B Holm family is now B-soft vs B-hard (distillation effect) and B-hard vs A-hard (data effect).
+  - test_ood AUROC is reported per held-out family for every arm.
+  - Added the pre-registered B-soft-minus ablation (no `forged_consent`/`output_steering` pairs) with a near-leakage flag.
+  - Drafting uses no API: Claude Code and Codex, each in an empty folder outside the repo, with the prompts recorded verbatim.
+  - The val/test_id near-duplicate exclusion is kept.
+  - Cost: Stage B adds ~3–4 h GPU at seed 0 and ~5–6 h of human time, with no API spend.
+  - The spec's SHA-256 was re-recorded in DECISIONS.
 - **Next:** Codex review; the human reads and agrees the spec (if the spec changes, the DECISIONS SHA is updated before any run). Then code PR 1 (teacher train mode, pilot, bridge) and PR 1b (Stage B phrases, audits, render). The Stage B phrase files are frozen before any Stage A test score.
 - **Blockers:** None.

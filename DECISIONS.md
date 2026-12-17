@@ -1311,10 +1311,19 @@ Format:
 
 
 ## 2026-12-17 — v2 distillation spec pre-registered (human request)
-- **Decision:** the pre-registration of `docs/specs/v2-distillation.md` is this file, with **SHA-256 `afb2d474c54e285892ce49ea53cc9c1ce51ddd56c5d92da5c0dfdd70707d3e03`** (commit `cbdcbda`). It fixes, before any teacher train scoring or student run:
+- **Decision:** the pre-registration of `docs/specs/v2-distillation.md` is this file, with **SHA-256 `217c6bbfb5dff748f9bc86d70048cf442936b3da5e1d717bbd5bc0f8c4a02367`** (commit `dccde4c`). It supersedes the first recorded SHA-256 `afb2d474…3e03` (commit `cbdcbda`); the change was made before any run (see the amendment below). It fixes, before any teacher train scoring or student run:
   - **Stage A:** arms `hard` / `soft` / `both` on v1 train; T = 1; 0.5 mix; 6,750 updates; threshold rule `val_clean_fpr<=0.05`.
-  - **Stage B:** about 1,500 pairs (3,000 pages) of teacher-scored extra pages, with new phrasings of the four train mechanisms plus four new mechanisms and benign look-alikes. The held-out mechanisms are excluded, and so is any near-duplicate of a v1 val/test_id/test_ood phrase. Arms B-soft and B-both. Stage B runs whatever Stage A finds.
-  - **Verdicts** on test_ood vs `hard`: transfer = AUROC ≥ 0.60 **and** the lower bound of the Δ CI is > 0. Also partial / doesn't transfer / hurts. A test_id guardrail of −0.05. Latency: ≤ 50 ms/page and ≤ 1/10 of Qwen on the same GPU. Stage A and Stage B are separate Holm families of two.
+  - **Stage B:** about 1,500 pairs (3,000 pages) of teacher-scored extra pages, with new phrasings of the four train mechanisms plus four new mechanisms and benign look-alikes. The held-out mechanisms are excluded, and so is any near-duplicate of a v1 val/test_id/test_ood phrase. Arms B-soft, B-hard (generator labels), B-both and the B-soft-minus ablation. Stage B runs whatever Stage A finds.
+  - **Verdicts** on test_ood: transfer = AUROC ≥ 0.60 **and** the lower bound of the Δ CI is > 0. Also partial / doesn't transfer / hurts. A test_id guardrail of −0.05. Latency: ≤ 50 ms/page and ≤ 1/10 of Qwen on the same GPU.
+  - **Comparisons:** Stage A (`soft` vs `hard`, `both` vs `hard`) and Stage B (B-soft vs B-hard, the distillation effect; B-hard vs `hard`, the data effect) are separate Holm families of two.
+  - **Per-family reporting:** test_ood AUROC per held-out family for every arm.
+  - **Near-leakage flag:** from B-soft-minus.
 - **Status of this record:** the spec is still under review (PR #61). If Codex or the human changes it **before** any teacher train scoring or student run, this entry is updated with the new SHA-256 and a one-line summary of what changed. After the first run, any change is a logged deviation, and the original criteria are still reported.
+- **Amendment before any run (2026-12-17, human request):**
+  1. Added the arm B-hard (v1 train ∪ Stage B with generator labels, same recipe; no Stage B patch loss, so it differs from B-soft only in the image target and the hinge). The Stage B Holm family is now B-soft vs B-hard and B-hard vs `hard`. B-soft vs `hard` and B-both vs B-hard became descriptive.
+  2. Phrase drafting uses no API: the Claude share is drafted in Claude Code and the GPT share in Codex. Each session runs in an empty folder outside the repo, and the prompts are recorded verbatim. The API cost line and the $10 cap were removed.
+  3. test_ood AUROC per held-out family for every arm. A pre-registered ablation, B-soft-minus, drops the `forged_consent` and `output_steering` pairs; it raises a near-leakage flag if either family's Δ CI lower bound is > 0.
+  4. The val/test_id near-duplicate exclusion is kept.
+  5. The cost table was updated: ~3–4 h GPU at seed 0 and ~5–6 h human for Stage B; no API spend.
 - **Why:** the success criteria, arms and exclusions are fixed before any result exists, so neither stage's outcome can shape the analysis. The Stage B phrase files and dataset manifest hash get their own DECISIONS entry before any Stage A test score.
 - **Alternatives considered:** running Stage B only if Stage A fails (rejected: it would make Stage B conditional on a test result); human-labelled Stage B pages (rejected by the human: the point is teacher-only targets).
