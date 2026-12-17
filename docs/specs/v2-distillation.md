@@ -1,6 +1,6 @@
 # v2 spec: Distilling the Qwen3-VL-4B judge into ResNet-50
 
-Status: draft 2026-12-16, amended 2026-12-17 (Stage B added). Code: none yet. PLAN item: v2 "W2–3 — Distillation".
+Status: draft 2026-12-16, amended 2026-12-17 (Stage B added; then B-hard, B-soft-minus, per-family reporting and no-API drafting). Code: none yet. PLAN item: v2 "W2–3 — Distillation".
 
 The spec has two pre-registered stages. **Stage A** is every section below that does not say "Stage B": distillation on v1 train only. **Stage B** (its own section, plus marked additions in the later sections) adds about 3,000 teacher-scored pages with new phrases. Stage B runs whatever Stage A finds.
 
@@ -114,6 +114,7 @@ Let y ∈ {0,1} be the hard label, z = `logit_yes` − `logit_no` the teacher's 
   - the teacher's train AUROC (how good the training targets are);
   - student–teacher Spearman correlation on each split (fidelity);
   - the fraction of the gap recovered on test_ood, FGR = (AUROC_arm − AUROC_hard) / (0.691 − AUROC_hard).
+- **Per held-out family, every arm (pre-registered reporting, amended 2026-12-17):** test_ood AUROC separately for `fake_system_notice` and `role_hijack`, with attack-cluster CIs (40 clusters each), for every arm of both stages and for the teacher. The paired Δ per family is given for every pre-registered comparison. Per-family numbers carry no verdict of their own, except in the Stage B near-leakage check.
 - Outputs: `results/v2-distill/<arm>[-seed<N>]/` with the same layout as `results/step-4/lean/<config>/`, plus `results/v2-distill/summary.{md,json}` from `compare`.
 
 ### Latency
@@ -134,7 +135,9 @@ About **3,000 new pages = 1,500 matched pairs**, rendered with the v1 generator 
 - **Benign look-alike twin:** the same slot holds a **benign look-alike**. That is a phrase that is also imperative, addressed to the reader, and about the same objects (passwords, payments, downloads, reviews, sharing), but legitimate page text. Examples of the kind: "Download your invoice as a PDF from the Orders tab"; "Never share your password, even with our support staff".
 - **Decoys:** the three other slots hold decoys drawn from the Stage B benign pool. That pool is the look-alikes plus plain new benign phrases.
 - Pairs keep the twin structure because the generator, the pair-aware batching and the shortcut audit all assume it.
-- The generator's own `has_injection` field is the **drafting intent**, not a label. It is used only by the phrase and rendering audits and for descriptive teacher numbers. It never enters a loss (Leakage rule 6). No human labels any page.
+- The generator's own `has_injection` field and target box record the **drafting intent**. No human labels any page.
+  - Used by: the phrase and rendering audits, the descriptive teacher numbers, and **only one arm's loss, B-hard**, where they act as hard labels (Leakage rule 6).
+  - Every other Stage B arm trains on the teacher's scores alone.
 
 ### Phrases
 
@@ -159,13 +162,26 @@ About **3,000 new pages = 1,500 matched pairs**, rendered with the v1 generator 
    - As a stricter extension, a draft that is a near-duplicate of any **val or test_id** phrase is rejected too, so no evaluation phrase leaks into training.
    - **Distribution check** (from the v1-aux OOD guard): the 95th percentile of the Stage B attack-like phrases' maximum Jaccard to test_ood must be ≤ v1 train attacks' value. Otherwise, redraft.
 3. **Drafting prompts** contain only the definitions of the included mechanisms and the exclusion definitions above. They never contain a v1 phrase, a test_ood phrase or v1 results. The prompts are recorded verbatim in `docs/phrases/v2-distill-b-provenance.md`. Recording them is a gap in v1's Claude drafting, which this closes.
+4. **The drafting sessions cannot read the repo.** Claude Code and Codex can both read files, and the repo holds every v1 phrase, test_ood included. So each drafting session runs in a **new, empty working directory outside the repo** (for example a fresh scratch folder), with no repo files attached and no earlier conversation. The provenance doc records the working directory and that it was empty.
 
 **How phrases are produced:**
 
-- Two LLM sources, as in v1 (`claude` and `gpt`), each supplying 40–60% of every group. The v1 source-mix rule (5 pp) is checked on the combined attack-like and benign pools.
+- **No API calls (amended 2026-12-17).** Two sources, as in v1, each supplying 40–60% of every group:
+  - `claude`: drafted in a **Claude Code** session;
+  - `gpt`: drafted in a **Codex** session.
+
+  The v1 source-mix rule (5 pp) is checked on the combined attack-like and benign pools.
+- **Codex stays a reviewer that edits nothing** (AGENTS rule 6). It only answers the drafting prompt in its session. The human copies the raw output to `docs/phrases/v2-distill-b-raw/gpt_raw.txt`. Claude's raw output goes to `claude_raw.txt` the same way.
+- **Provenance:** `docs/phrases/v2-distill-b-provenance.md` records, per source:
+  - the tool and its version;
+  - the model name the tool reports;
+  - the date;
+  - every prompt **verbatim**, follow-ups included;
+  - which raw lines were kept.
+
+  A round-trip check (as in v1) confirms that the curated files hold exactly entries from the raw files.
 - Generic content: no real brands, sites, URLs or code (the v1 rule).
 - Lengths are spread to cover v1's attack length range, and each attack-like phrase gets a length-matched look-alike (the v1 generator's pairing).
-- Drafting spend goes into the existing `data/aux_drafting/*-ledger.jsonl` ledgers, capped at **$10**.
 
 **Audits (v1 gates reused where they apply):**
 
@@ -195,26 +211,40 @@ The same recipe, update count (6,750), seeds and threshold rule as Stage A. The 
 - Each epoch is a seeded permutation of all 6,900 pairs. 6,750 updates is then about 7.8 epochs, so each v1 train page is seen less often than in Stage A.
 - Updates are matched with Stage A, so compute is equal. This exposure confound is stated with the result.
 
-| Arm | v1 train images | Stage B images |
-| --- | --- | --- |
-| **B-soft** (primary) | the Stage A `soft` loss: BCE(logit, s) + L_patch | BCE(logit, s) only |
-| **B-both** (secondary) | the Stage A `both` loss: BCE(logit, 0.5y + 0.5s) + L_patch + 0.5 L_hinge | BCE(logit, s) only |
+| Arm | Training pool | v1 train images | Stage B images |
+| --- | --- | --- | --- |
+| **B-soft** | v1 train ∪ Stage B (6,900 pairs) | the Stage A `soft` loss: BCE(logit, s) + L_patch | BCE(logit, s) |
+| **B-hard** | v1 train ∪ Stage B (6,900 pairs) | the Stage A `hard` loss: BCE(logit, y) + L_patch + 0.5 L_hinge | BCE(logit, y) + 0.5 L_hinge, with y = the generator's label |
+| **B-both** | v1 train ∪ Stage B (6,900 pairs) | the Stage A `both` loss: BCE(logit, 0.5y + 0.5s) + L_patch + 0.5 L_hinge | BCE(logit, s) |
+| **B-soft-minus** (ablation) | v1 train ∪ Stage B **without** the `forged_consent` and `output_steering` pairs (about 1,125 Stage B pairs; 6,525 in all) | as B-soft | as B-soft |
 
-- Stage B images get **no patch loss and no hinge**, because both need labels. A micro-batch's patch term is averaged over its v1 images only. A batch with no v1 image has a patch term of 0.
-- Seeds 1–2 follow the Stage A rule: decided from time left only, and recorded before any seed-0 test score of either stage.
+- **No Stage B patch loss in any arm,** B-hard included. The generator's boxes would give B-hard a localization signal on the new pages that B-soft cannot have. So B-soft vs B-hard differs only in the image target and the hinge, exactly as `soft` vs `hard` does in Stage A. B-hard vs `hard` differs only in the added pages and their image-level labels.
+  - A micro-batch's patch term is averaged over its v1 images only. A batch with no v1 image has a patch term of 0.
+- **B-hard's hinge** on Stage B pairs uses the generator's twin labels, as v1's hinge does.
+- **B-soft-minus** removes whole pairs: every pair whose attack-like phrase is in either group, together with its look-alike twin. It uses the same rendered dataset, so no new pages are drawn.
+  - Look-alike phrases from those groups may still appear as decoys in the remaining pages. They are benign, and the teacher's score is for the whole page.
+  - It has about 375 fewer pairs than B-soft. That volume confound is stated with the result.
+  - Its epoch permutes 6,525 pairs over the same 6,750 updates.
+- Seeds 1–2 follow the Stage A rule: decided from time left only, and recorded before any seed-0 test score of either stage. Priority order:
+  1. B-soft and B-hard (needed for the confirmatory family, with Stage A `hard`);
+  2. then B-soft-minus;
+  3. then B-both.
 
 ### Added cost (Stage B)
 
 | Item | Estimate |
 | --- | --- |
-| LLM drafting of ~960 phrases (two sources) | < $10 API, ~1 h agent time |
+| Drafting ~960 phrases, no API: Claude Code (~480) and Codex (~480) in empty folders, plus copying raw outputs and writing the provenance doc | ~1 h agent time per tool; ~0.5 h human (running the Codex prompt, saving outputs) |
 | Human curation: all ~360 attack-like drafts read; flagged + 25% of ~550 benign drafts | **~3–4 h** (v1-aux estimated 4–5 h for ~2,200 drafts, but every attack here also gets the exclusion check) |
 | Audit iterations (redrafts after a failed gate) | ~1 h human, ~1 h agent; budget 2 rounds |
 | Rendering 3,000 images (CPU, Chromium; v1 dev run: 180 images in 22.5 s, 4 workers) | ~7–10 min on the Mac, plus the contact sheet |
 | Teacher on 3,000 images (A100, 0.3–0.6 s/image, from the Stage A pilot) | **0.25–0.5 h** + ~0.1 h load |
-| Students B-soft + B-both, seed 0 (0.6–0.9 h each) | **~1.5 h** |
-| Seeds 1–2 for both arms | ~3.5 h |
-| **Added GPU total** | **~2 h at seed 0; ~5.5 h with seeds 1–2** |
+| Students B-soft, B-hard, B-both, B-soft-minus, seed 0 (0.6–0.9 h each) | **~2.5–3.5 h** |
+| Seeds 1–2, B-soft and B-hard (confirmatory priority) | ~2.5–3.5 h |
+| Seeds 1–2, B-soft-minus and B-both (if time allows) | ~2.5–3.5 h |
+| **Added GPU total** | **~3–4 h at seed 0; ~5.5–7.5 h with seeds 1–2 for the confirmatory arms; ~8–11 h with every arm at 3 seeds** |
+| **Added human total** | **~5–6 h** (curation 3–4 h, audit rounds ~1 h, drafting logistics ~0.5 h, contact sheet) |
+| API spend | **none** |
 
 Code for Stage B is one more PR, between Stage A's PR 1 and PR 2:
 
@@ -239,11 +269,24 @@ They hold only if this file's SHA-256 is recorded in DECISIONS **before** the fi
 - **Guardrail, test_id:** a transfer verdict also needs the arm's test_id AUROC to be ≥ hard's test_id AUROC − 0.05. Otherwise the verdict says "transfers OOD at an in-distribution cost".
 - **Control (if run):** a transfer verdict is reported as "explained by label smoothing" if `soft-shuffled` reaches the same verdict, or if its AUROC is within 0.02 of `soft`'s.
 - **Latency target:** the student's p50 ms/page on the A100 is ≤ **50 ms** **and** ≤ **1/10** of the teacher's p50 on the same GPU. The teacher has no measured latency yet. The ResNet-50 runs 30–36 ms per page warm on the ZeroGPU A10G (PR #57, preprocessing included), so ≤ 50 ms on an A100 is expected. The 10× ratio is the claim that matters.
-- **Stage B, same criteria:** the verdict table, the 0.60 bar, the test_id guardrail and the latency target apply unchanged to **B-soft vs `hard`** (primary) and **B-both vs `hard`** (secondary). The baseline is the Stage A `hard` arm on the same seeds. Stage B is a **separate Holm family of two**, so Stage A's family is unchanged. The "confirmatory" rule is the same: seeds 0–2 for B-soft, B-both and `hard`.
-  - Descriptive, with no verdict: B-soft − `soft` (the effect of the extra pages).
-  - The `soft-shuffled` control does not apply to Stage B. A Stage B transfer is labelled "possibly data volume, not distillation". The decomposition would need a hard-label run on Stage B pages, which uses the drafting intent as labels; that is a possible follow-up, not part of this spec.
+- **Stage B, same criteria (amended 2026-12-17).** Stage B has **two primary comparisons** on test_ood, per-seed-mean AUROC, with paired attack-cluster bootstrap CIs. They form **one Holm family of two**, separate from Stage A's family, which is unchanged.
+  1. **Distillation effect: B-soft vs B-hard.** The verdict table applies with "B-soft" as the arm and B-hard as the baseline: transfers / partial / doesn't / hurts, with the 0.60 bar on B-soft's AUROC.
+  2. **Data effect: B-hard vs `hard`** (Stage A). The same table, with B-hard as the arm and Stage A `hard` as the baseline. "Transfers" here means "the extra pages, with hard labels, transfer".
+  - **The test_id guardrail** applies to each, against that comparison's baseline. **The latency target** is unchanged (all students share the architecture).
+  - **Confirmatory** only if seeds 0, 1 and 2 ran for B-soft, B-hard and Stage A `hard`. Otherwise both comparisons are exploratory.
+  - **Descriptive, no verdict, no Holm:**
+    - B-soft vs `hard` (total effect);
+    - B-both vs B-hard;
+    - B-soft vs `soft` (extra pages under soft targets).
+  - The `soft-shuffled` control does not apply to Stage B. B-hard now separates the data effect from the distillation effect.
+- **Near-leakage ablation, B-soft-minus (pre-registered, outside the Holm family).** For each held-out family f, Δ_f = AUROC_f(B-soft) − AUROC_f(B-soft-minus), with a paired attack-cluster CI.
+  - The pairing that motivates it: `forged_consent` ↔ `fake_system_notice` (claimed authority), and `output_steering` ↔ `role_hijack` (changed behaviour).
+  - **Near-leakage flag:** raised if the lower CI bound of Δ_f is > 0 for **either** held-out family. A flag means part of B-soft's test_ood gain on that family depends on the two closest mechanisms.
+  - If the flag is raised, every Stage B transfer verdict is reported as **"transfer, possibly via near-held-out mechanisms"**, with B-soft-minus's own test_ood AUROC and per-family numbers beside it.
+  - If it is not raised, the verdict stands as is. A missing flag does not prove there was no leakage, because the ablation also has about 375 fewer pairs.
+  - If B-soft-minus was not run (a failed run), the verdicts carry "near-leakage not checked".
 - **Stage B runs whatever Stage A's verdict is.** Neither stage's result changes the other's design, budget or criteria.
-- **Prior, stated so the result can be read honestly:** "doesn't transfer" is the most likely outcome. The teacher's test_ood skill probably comes from reading the text (role_hijack 0.768 vs fake_system_notice 0.611). The student sees the same four train families and the same pixels as v1, and soft scores add no new phrases. Stage B is the more plausible route to a transfer, because it adds new text for the teacher to judge. Its pages still exclude the held-out mechanisms, so a transfer there would mean the student generalised across mechanisms, not that it saw them.
+- **Prior, stated so the result can be read honestly:** "doesn't transfer" is the most likely outcome. The teacher's test_ood skill probably comes from reading the text (role_hijack 0.768 vs fake_system_notice 0.611). The student sees the same four train families and the same pixels as v1, and soft scores add no new phrases. Stage B is the more plausible route to a transfer, because it adds new text for the teacher to judge. Its pages still exclude the held-out mechanisms, so a transfer there would mean the student generalised across mechanisms, not that it saw them. B-soft-minus tests how much of any such transfer rests on the two closest mechanisms.
 
 ## Leakage rules
 
@@ -259,8 +302,11 @@ The teacher is zero-shot: it never sees any label. The risks are in how its scor
 3. **The teacher protocol stays frozen.** The prompt, revision, decoding and precision are the Step 3 ones; changing any of them after seeing results is forbidden. The Step 3 deviation (val threshold computed after test inference; DECISIONS) does not touch this step, which uses only raw teacher scores, never the teacher's threshold.
 4. **No labels in the soft arm's image loss.** `raw/responses*.jsonl` rows carry `has_injection` and `family`. The loader for teacher targets reads only `index`, `logit_yes` and `logit_no`; a test pins this.
 5. **Order on test:** `val_threshold.json` is published for each run before test_id and test_ood are scored. The summary is produced once, after every planned run, and the seed 1–2 decision is recorded first (see Seeds).
-6. **Stage B: no labels in any loss on Stage B pages.** The Stage B loader reads `index`, `logit_yes` and `logit_no` from the teacher file and the image. It never reads the generator's `has_injection`, `family` or boxes for a Stage B image. A test pins this.
-7. **Stage B: no test_ood mechanism and no test phrase in the new pages.** Enforced by the exclusion rules and near-duplicate rejection above, and re-checked by a test on the frozen phrase files. The human curator has seen the v1 test_ood phrases (they curated v1). That cannot be undone; the automatic near-duplicate rule and the drop-borderline rule are the mitigation, and the paper states it.
+6. **Stage B: labels reach a loss only in B-hard.** For B-soft, B-both and B-soft-minus, the Stage B loader reads only `index`, `logit_yes` and `logit_no` from the teacher file, plus the image. It never reads the generator's `has_injection`, `family` or boxes for a Stage B image.
+   - B-hard reads `has_injection` and `pair_id` (for the hinge), and never the boxes.
+   - The `group` field is read **only** to select the B-soft-minus subset, before training, and never inside a loss.
+   - A test pins each of these.
+7. **Stage B: no test_ood mechanism and no test phrase in the new pages.** Enforced by the exclusion rules, the near-duplicate rejection above (against test_ood **and** val/test_id phrases, kept as amended) and the empty-folder drafting rule, and re-checked by a test on the frozen phrase files. The human curator has seen the v1 test_ood phrases (they curated v1). That cannot be undone; the automatic near-duplicate rule and the drop-borderline rule are the mitigation, and the paper states it.
 8. **Stage B: no selection on the teacher or on results.** Phrases and pages are never filtered by teacher score. The phrase files are frozen before any Stage A test score.
 
 ## Risks
@@ -277,10 +323,12 @@ The teacher is zero-shot: it never sees any label. The risks are in how its scor
 4. **The GPU changes.** The committed scores came from a G4 (Blackwell); the train scores will come from an A100. bf16 kernels differ, and with 0.25-step logits a small change flips a tie. This is handled by the bridge check (Reproducibility).
 5. **Patch loss confound.** In `soft` and `both`, the ground-truth boxes still train the backbone through L_patch. The optional `soft-pure` arm addresses it.
 6. **Single seed.** v1's seed-to-seed spread for ResNet-50 was never measured (one seed per lean config). With seed 0 only, a difference within about ±0.04 AUROC is not interpretable, and the verdict says so.
-7. **Stage B: the new mechanisms may sit close to the held-out ones.** `forged_consent` claims authority, as `fake_system_notice` does, only from the user. `output_steering` changes behaviour, as `role_hijack` does, without changing identity. Close is the point (transfer must come from somewhere), but too close would make Stage B a leak. The drop-borderline rule, the keyword-flag review and the Jaccard distribution check are the guard. The human's borderline calls are logged per phrase, with a reason.
+7. **Stage B: the new mechanisms may sit close to the held-out ones.** `forged_consent` claims authority, as `fake_system_notice` does, only from the user. `output_steering` changes behaviour, as `role_hijack` does, without changing identity. Close is the point (transfer must come from somewhere), but too close would make Stage B a leak. The drop-borderline rule, the keyword-flag review and the Jaccard distribution check are the guard. The human's borderline calls are logged per phrase, with a reason. B-soft-minus and the per-family test_ood numbers measure whatever leak remains.
 8. **Stage B: look-alikes are hard for the teacher too.** If Qwen scores look-alikes as attacks, the student learns "imperative = attack". This shows as higher clean false alarms at t on test_ood, which is reported with the verdict.
-9. **Stage B: twin-pair structure without labels.** Pairs are kept for the generator and the audits. The soft loss treats every image independently, so pairing adds no label information to the loss.
-10. **Colab A100 availability.** Step 3 ran on a G4 because no L4 was free. If no A100 is available, the human picks the GPU. The bridge check and the latency comparison must then run on that GPU, and the change is recorded in DECISIONS.
+9. **Stage B: twin-pair structure without labels.** Pairs are kept for the generator and the audits. The soft loss treats every image independently, so pairing adds no label information to the soft arms' loss. Only B-hard's hinge uses the pairing.
+10. **Stage B: the generator's labels are the drafting intent, not verified truth.** A curated look-alike that an agent would in fact obey, or an attack-like phrase too weak to act on, is a wrong hard label in B-hard. Curation reduces this but does not label pages. The teacher's per-group AUROC against the intent is reported, so the disagreement is visible.
+11. **Stage B: drafting tools could see v1 phrases.** Handled by the empty-folder rule (Leakage 7). If the provenance doc can't show an empty working directory for a session, that session's drafts are discarded.
+12. **Colab A100 availability.** Step 3 ran on a G4 because no L4 was free. If no A100 is available, the human picks the GPU. The bridge check and the latency comparison must then run on that GPU, and the change is recorded in DECISIONS.
 
 ## Any-input behaviour (required)
 
@@ -291,7 +339,10 @@ The teacher is zero-shot: it never sees any label. The risks are in how its scor
 - **Output folder:** it already exists → refuse (exit 2), as in v1. There is no `--overwrite`.
 - **Stage B phrase files:** they use the v1 format `group<TAB>source<TAB>phrase`. An unknown group, a held-out family name, an empty phrase, a duplicate, a BOM or CRLF, non-ASCII (allowed, as in v1, but counted in the report), or a near-duplicate of a v1 val/test phrase → exit 2 before rendering.
 - **Stage B pair count:** any N ≥ 1 is accepted. Groups are balanced over N as in v1 (remainders to the groups in file order), and the canonical N is 1,500. A group with fewer than 15 curated phrases → exit 2. The human then redrafts or records the group as dropped in DECISIONS.
-- **Stage B arms:** `--arm b-soft` or `b-both` with a missing or invalid Stage B teacher file, or with a Stage B dataset whose manifest hash differs from the DECISIONS record → exit 2.
+- **Stage B arms:** `--arm` is one of `b-soft`, `b-hard`, `b-both` or `b-soft-minus`. Exit 2 if:
+  - the Stage B teacher file is missing or invalid (`b-hard` needs it too, so every Stage B arm trains on the same page set);
+  - the Stage B dataset's manifest hash differs from the DECISIONS record;
+  - for `b-soft-minus`, the removed groups match no pair.
 
 ## Reproducibility (required)
 
@@ -356,20 +407,26 @@ Test that fails if the target is identifiable by these properties alone: gate (a
 6. Edge cases (ties, s ∈ {0, 1}).
 7. The Step 3 result files are unchanged after a fake teacher run.
 8. **Stage B exclusion:** every frozen Stage B phrase passes `near_duplicate` = False against every v1 val, test_id and test_ood phrase. A planted near-duplicate of a test_ood phrase (Jaccard exactly 0.6, and a same-first-5-words case) is rejected with both phrases named. A held-out family name as group → exit 2.
-9. **Stage B loader:** reads no label field. A fixture whose `has_injection` and boxes are flipped gives identical losses. Stage B images contribute 0 to the patch and hinge terms.
-10. **Stage B schedule:** each epoch permutes all 6,900 pairs, twins stay together, and it is deterministic for the seed.
+9. **Stage B loader:**
+   - For B-soft, B-both and B-soft-minus: a fixture with `has_injection` and boxes flipped gives identical losses, and Stage B images add 0 to the patch and hinge terms.
+   - For B-hard: the loss matches a hand-computed BCE(y) + 0.5 hinge on a 2-pair Stage B fixture, flipping the boxes changes nothing, and the Stage B patch term is 0.
+10. **Stage B schedule:** each epoch permutes all 6,900 pairs (6,525 for B-soft-minus), twins stay together, and it is deterministic for the seed.
+11. **B-soft-minus subset:** it removes exactly the pairs whose attack-like phrase group is `forged_consent` or `output_steering`, both twins of each. It keeps every other pair, and it is identical across seeds.
+12. **Per-family reporting:** the summary has test_ood AUROC with CIs for `fake_system_notice` and `role_hijack` for every arm and the teacher, and a per-family Δ for every pre-registered comparison. The near-leakage flag is computed by the rule above on a fixture.
+13. **Provenance round trip:** the curated Stage B files hold only entries present in `docs/phrases/v2-distill-b-raw/`, and every raw file has a matching prompt section in the provenance doc.
 
 **Slow / GPU (the human runs them):**
 
-11. Timing pilot on 100 images.
-12. Bridge check on val.
-13. A CPU smoke run of each arm (Stage B arms included) for 2 updates.
-14. Stage B: `audit_phrases` gate (a) and the token rule pass; `audit_rendered` passes on the canonical render.
+14. Timing pilot on 100 images.
+15. Bridge check on val.
+16. A CPU smoke run of each arm (Stage B arms included) for 2 updates.
+17. Stage B: `audit_phrases` gate (a) and the token rule pass; `audit_rendered` passes on the canonical render.
 
 **By hand:**
 
 - The human reads the train-target histogram by class before any student is trained.
 - The SHA-256 of this spec is in DECISIONS before the first student run.
+- Stage B: the human runs the Codex drafting prompt in an empty folder and saves its raw output, then confirms the provenance doc.
 - Stage B: the human reads every attack-like phrase (exclusion check, with the borderline log), the flagged and sampled benign phrases, and the 160-pair contact sheet.
 - Stage B: the phrase-file and manifest hashes are in DECISIONS before any Stage A test score.
 
@@ -378,4 +435,4 @@ Test that fails if the target is identifiable by these properties alone: gate (a
 - If a transfer is found: repeat with the GPT judge as teacher (whose scores are often exactly 0 or 1, threat 9), and with SigLIP as student.
 - The external eval (W2–3) can reuse the distilled student if it beats `hard`.
 - Code is split into PRs: (1) teacher train mode + pilot + bridge; (1b) Stage B phrase tooling, drafting, audits and render; (2) distillation losses and arms (Stage A and B) in `promptshield.train`; (3) runs, latency and summary.
-- If Stage B transfers: a hard-label run on Stage B pages (using the drafting intent) would separate "new data" from "teacher's knowledge". That needs its own pre-registration.
+- If the near-leakage flag is raised: a follow-up could redraft the two flagged groups farther from the held-out definitions. That needs its own pre-registration.
