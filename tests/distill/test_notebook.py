@@ -1,5 +1,5 @@
 """The teacher-scoring Colab notebook's structure (pure JSON checks; nothing is run): pilot, then the
-1.0 s/image stop, then the bridge and its stop, then the train run with the bridge record."""
+1.5 s/image stop, then the bridge and its stop, then the train run with the bridge record."""
 
 import json
 from pathlib import Path
@@ -32,7 +32,7 @@ def test_each_gate_stops_the_notebook():
     assert "if not pilot['pass']:" in pilot and "raise SystemExit" in pilot
     bridge = _code()[_at("'--bridge-val'")]
     assert "not report['passed']" in bridge and "raise SystemExit" in bridge
-    assert jt.PILOT_MAX_S_PER_IMAGE == 1.0
+    assert jt.PILOT_MAX_S_PER_IMAGE == 1.5
 
 
 def test_pilot_is_100_images_and_dataset_is_checked():

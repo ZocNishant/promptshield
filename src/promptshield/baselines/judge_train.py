@@ -60,7 +60,7 @@ TIMING_PILOT = "timing-pilot.json"
 BRIDGE = "bridge.json"
 ATTEMPTS = "attempts.jsonl"
 MAX_ATTEMPTS = 3  # the first attempt and at most 2 retries
-PILOT_MAX_S_PER_IMAGE = 1.0  # above this the notebook stops before the full run (DECISIONS 2026-12-17)
+PILOT_MAX_S_PER_IMAGE = 1.5  # spec "Inventory": above this, stop and ask the human before the full run
 BRIDGE_AUROC_TOLERANCE = 0.005
 BRIDGE_MIN_SPEARMAN = 0.95
 

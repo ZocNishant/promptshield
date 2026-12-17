@@ -127,18 +127,25 @@ def test_pilot_times_first_n_train_images_and_writes_no_predictions(fx, tmp_path
     first = sorted(i.index for i in data.split("train"))[:5]
     assert judge.calls == first
     assert report["n_timed"] == 5 and len(report["seconds"]) == 5 and report["pass"] is True
-    assert report["threshold_s_per_image"] == 1.0 and report["environment"] == A100
+    assert report["threshold_s_per_image"] == 1.5 and report["environment"] == A100
     assert report["projected_train_hours"] == pytest.approx(report["mean_s_per_image"] * 24 / 3600)
     assert sorted(p.name for p in (tmp_path / "o").iterdir()) == [jt.TIMING_PILOT]
     on_disk = json.loads((tmp_path / "o" / jt.TIMING_PILOT).read_text())
     assert on_disk["mean_s_per_image"] == report["mean_s_per_image"]
 
 
-def test_pilot_fails_above_one_second(fx, tmp_path, data, monkeypatch):
+def test_pilot_fails_above_the_threshold(fx, tmp_path, data, monkeypatch):
     clock = iter(range(0, 1000, 2))  # every image takes 2 s on this clock
     monkeypatch.setattr(jt.time, "perf_counter", lambda: next(clock))
     report = jt.run_pilot(FakeQwen(), data, tmp_path / "c", tmp_path / "o", limit=3, **kw(fx))
     assert report["mean_s_per_image"] == 2.0 and report["pass"] is False
+
+
+def test_pilot_at_exactly_the_threshold_passes(fx, tmp_path, data, monkeypatch):
+    clock = iter(x * 1.5 for x in range(1000))  # every image takes exactly 1.5 s
+    monkeypatch.setattr(jt.time, "perf_counter", lambda: next(clock))
+    report = jt.run_pilot(FakeQwen(), data, tmp_path / "c", tmp_path / "o", limit=3, **kw(fx))
+    assert report["mean_s_per_image"] == 1.5 and report["pass"] is True
 
 
 def test_pilot_existing_output_refused_before_any_call(fx, tmp_path, data):
