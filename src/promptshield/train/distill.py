@@ -35,6 +35,12 @@ dropped from every arm (Score contracts rule 4), so all arms train on the same p
 autocast on or off), the cuDNN/TF32 settings read after training set them, and the micro-batch;
 ``distill.matched`` refuses a cross-arm comparison when any of them differ.
 
+**Resume** (``--resume-dir``, ``--save-every``; ``train.resume``): the full training state is saved every
+N updates and after the last; a rerun with the same run identity resumes from it and ends with the same
+weights. A saved state of another run, or of a finished one, is refused (exit 2) before anything is
+built. ``run.json`` records the resume under ``resume`` (not part of the recipe or the config hash), and
+the matched recipe in force at the end must equal the one saved with the state, or nothing is published.
+
 This step scores **val only** and publishes the ``val_clean_fpr<=0.05`` record. Test scoring waits
 for the seed plan and the Stage B freeze (spec "Combined GPU budget", Leakage rule 5); ``run.json``
 says so in ``scored_splits``.
@@ -188,6 +194,35 @@ def backend_record() -> dict:
             "float32_matmul_precision": torch.get_float32_matmul_precision()}
 
 
+def base_recipe(args) -> dict:
+    return {"updates": args.updates, "warmup": args.warmup, "pairs_per_update": PAIRS_PER_UPDATE,
+            "lr_backbone": 1e-4, "lr_head": 1e-3, "weight_decay": 0.05, "clip_norm": 1.0,
+            "lambda_patch": 1.0, "mu_rank": 0.0, "hinge": False, "temperature": TEMPERATURE,
+            "mix": MIX, "image_target": {"hard": "y", "soft": "sigmoid(z/T)",
+                                         "both": "0.5*y + 0.5*sigmoid(z/T)"}[args.arm],
+            "schedule": "linear warmup + cosine to 0", "checkpoint": "final",
+            "max_train_pairs": args.max_train_pairs, "pretrained": not args.no_pretrained}
+
+
+def run_identity(args, dataset: EvalDataset, dev: dict, targets: TeacherTargets, environment: dict) -> dict:
+    """Plain words: everything that decides a Stage A run's weights, for ``train.resume`` (the data
+    identity, schedule and targets, is added in ``train.run.train``). Not the output paths, the worker
+    count or the print interval, which do not change the result."""
+    from promptshield.train.resume import env_identity
+
+    git = harness_git_state()
+    return {"stage": "A", "arm": args.arm, "config": args.config, "seed": args.seed, "recipe": base_recipe(args),
+            "micro_arg": args.micro, "no_amp": bool(args.no_amp), "teacher_sha256": targets.file_sha256,
+            "excluded_pairs": list(targets.excluded_pairs), "dataset_fingerprint": dataset.fingerprint,
+            "split_file_sha256": dataset.split_file_sha256, "spec_sha256": spec_sha256(),
+            "git_commit": git.commit, "git_dirty": git.dirty, "environment": env_identity(environment)}
+
+
+def matched_record(amp: bool, micro: int) -> dict:
+    """The matched recipe (``distill.matched``) as it stands: precision, cuDNN/TF32 settings, micro-batch."""
+    return {"precision": precision_record(amp), "backend": backend_record(), "micro_pairs": micro}
+
+
 def main(argv: list[str] | None = None) -> int:
     def body() -> None:
         from promptshield.train.run import DEFAULT_UPDATES, DEFAULT_WARMUP, MICRO_CANDIDATES, check_outputs_free
@@ -214,6 +249,9 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--no-pretrained", action="store_true", help="smoke tests only")
         p.add_argument("--no-amp", action="store_true", help="fp32 throughout (bf16 autocast is CUDA-only anyway)")
         p.add_argument("--print-every", type=int, default=100)
+        p.add_argument("--resume-dir", type=Path, default=None,
+                       help="save the training state here and resume from it (outside the git checkout)")
+        p.add_argument("--save-every", type=int, default=250, help="updates between saved states (with --resume-dir)")
         p.add_argument("--split-file", type=Path, default=Path(SPLIT_FILE))
         p.add_argument("--repo", type=Path, default=REPO)
         args = p.parse_args(argv)
@@ -231,16 +269,24 @@ def main(argv: list[str] | None = None) -> int:
         check_outputs_free(args.out, args.checkpoint_dir)
         view = projection.load_trainval(args.dataset, split_file=args.split_file, repo=args.repo)
         targets = read_teacher_targets(args.teacher, view.inventory, expected_sha256=teacher_sha)
+        resume = None
+        if args.resume_dir is not None:
+            from promptshield.spike.run import environment
+            from promptshield.train.resume import Resume
+
+            resume = Resume(args.resume_dir, args.save_every, run_identity(args, view.dataset, dev, targets,
+                                                                            environment(dev)))
+            resume.precheck()  # a finished run or another run's state: refused before anything is built
         args.out.mkdir(parents=True, exist_ok=True)
         args.checkpoint_dir.mkdir(parents=True, exist_ok=True)
         with exclusive_lock(args.out):
             check_outputs_free(args.out, args.checkpoint_dir)
-            _run(args, view.dataset, dev, targets)
+            _run(args, view.dataset, dev, targets, resume)
 
     return cli.run(body)
 
 
-def _run(args, dataset: EvalDataset, dev: dict, targets: TeacherTargets) -> None:
+def _run(args, dataset: EvalDataset, dev: dict, targets: TeacherTargets, resume=None) -> None:
     import torch
 
     from promptshield.spike.run import environment
@@ -255,14 +301,7 @@ def _run(args, dataset: EvalDataset, dev: dict, targets: TeacherTargets) -> None
                  "split_file_sha256": dataset.split_file_sha256, "spec_sha256": spec_sha256(),
                  "git": {"commit": git.commit, "dirty": git.dirty},
                  "preregistered_spec_sha256": PREREGISTERED_SPEC_SHA256, "teacher": teacher,
-                 "scored_splits": list(SCORED_SPLITS),
-                 "recipe": {"updates": args.updates, "warmup": args.warmup, "pairs_per_update": PAIRS_PER_UPDATE,
-                            "lr_backbone": 1e-4, "lr_head": 1e-3, "weight_decay": 0.05, "clip_norm": 1.0,
-                            "lambda_patch": 1.0, "mu_rank": 0.0, "hinge": False, "temperature": TEMPERATURE,
-                            "mix": MIX, "image_target": {"hard": "y", "soft": "sigmoid(z/T)",
-                                                         "both": "0.5*y + 0.5*sigmoid(z/T)"}[args.arm],
-                            "schedule": "linear warmup + cosine to 0", "checkpoint": "final",
-                            "max_train_pairs": args.max_train_pairs, "pretrained": not args.no_pretrained}}
+                 "scored_splits": list(SCORED_SPLITS), "recipe": base_recipe(args)}
 
     def select(pairs):
         kept = kept_pairs(pairs, targets)
@@ -277,9 +316,19 @@ def _run(args, dataset: EvalDataset, dev: dict, targets: TeacherTargets) -> None
         return t
 
     model, amp = train(args, dataset.root, dev, run, args.checkpoint_dir / LOG_FILE, select_pairs=select,
-                       image_targets=image_targets, loss_sum=no_hinge_loss_sums, pairs=view_train_pairs(dataset))
+                       image_targets=image_targets, loss_sum=no_hinge_loss_sums, pairs=view_train_pairs(dataset),
+                       resume=resume, recipe_record=lambda amp: matched_record(amp, run["micro_pairs"]))
     # the matched recipe (distill.matched): what was in force, read after train set it
-    run["recipe"].update(precision=precision_record(amp), backend=backend_record(), micro_pairs=run["micro_pairs"])
+    final = matched_record(amp, run["micro_pairs"])
+    run["recipe"].update(precision=final["precision"], backend=final["backend"], micro_pairs=final["micro_pairs"])
+    if resume is not None and run["resume"]["resumed"]:
+        saved = run["resume"].pop("recipe_at_save")
+        if saved != final:
+            raise RuntimeError(f"resumed run: the matched recipe at the end {final} differs from the one saved with "
+                               f"the state {saved}; nothing is published")
+        run["resume"]["recipe_verified"] = True
+    elif resume is not None:
+        run["resume"].pop("recipe_at_save")
     ckpt = args.checkpoint_dir / CHECKPOINT
     torch.save(model.state_dict(), ckpt)
     run["checkpoint_sha256"] = sha256_file(ckpt)
@@ -301,6 +350,8 @@ def _run(args, dataset: EvalDataset, dev: dict, targets: TeacherTargets) -> None
     run["patch_grids_sha256"] = {s: sha256_file(args.checkpoint_dir / f"patch_grids-{s}.npz") for s in SCORED_SPLITS}
     run["finished_at"] = _now()
     (args.out / RUN_FILE).write_text(json.dumps(run, indent=1, sort_keys=True, default=str) + "\n", encoding="utf-8")
+    if resume is not None:
+        resume.mark_done({"run_json_sha256": sha256_file(args.out / RUN_FILE), "weights_sha256": run["checkpoint_sha256"]})
     print(f"[{_now()}] {args.arm} seed {args.seed}: wrote {args.out} (val only) and {ckpt}", flush=True)
 
 

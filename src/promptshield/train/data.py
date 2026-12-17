@@ -121,8 +121,11 @@ def pair_example(pair: TrainPair, seed: int, epoch: int):
 
 
 def update_batches(pairs: list[TrainPair], seq: list[tuple[int, int]], seed: int, device: str, num_workers: int,
-                   pairs_per_update: int = PAIRS_PER_UPDATE, image_targets: np.ndarray | None = None) -> Iterator:
-    """The planned updates in order, as ``spike.update.Batch`` (with the mask) on ``device``.
+                   pairs_per_update: int = PAIRS_PER_UPDATE, image_targets: np.ndarray | None = None,
+                   start: int = 0) -> Iterator:
+    """The planned updates in order, as ``spike.update.Batch`` (with the mask) on ``device``, from update
+    ``start`` (0-based; a resumed run). Each batch depends only on (seed, its update's planned pairs), so
+    starting at ``start`` gives exactly the batches an uninterrupted run sees from there.
 
     ``y_img`` is the hard label (0 clean, 1 injected) unless ``image_targets`` is given: then it is
     ``image_targets[k]`` = (clean twin's target, injected twin's target) for each planned pair k, in
@@ -132,12 +135,16 @@ def update_batches(pairs: list[TrainPair], seq: list[tuple[int, int]], seed: int
 
     from promptshield.spike.update import Batch
 
+    if not 0 <= start <= len(seq) // pairs_per_update:
+        raise SpikeInputError(f"start update {start} is outside the {len(seq) // pairs_per_update} planned updates")
+    planned = seq[start * pairs_per_update:]
+
     class Planned(Dataset):
         def __len__(self):
-            return len(seq)
+            return len(planned)
 
         def __getitem__(self, i):
-            epoch, k = seq[i]
+            epoch, k = planned[i]
             x, y, m = pair_example(pairs[k], seed, epoch)
             return torch.from_numpy(x), torch.from_numpy(y), torch.from_numpy(m)
 
@@ -150,7 +157,7 @@ def update_batches(pairs: list[TrainPair], seq: list[tuple[int, int]], seed: int
     if image_targets is not None and np.shape(image_targets) != (len(pairs), 2):
         raise SpikeInputError(f"image targets have shape {np.shape(image_targets)}, expected ({len(pairs)}, 2)")
     y_img = torch.tensor([0.0, 1.0] * pairs_per_update, device=device)
-    for u, (x, y, m) in enumerate(loader):
+    for u, (x, y, m) in enumerate(loader, start=start):
         if image_targets is None:
             y_u = y_img[: x.shape[0]]
         else:
