@@ -112,6 +112,7 @@ def _batch(y_img):
     return Batch(torch.zeros((4, 3, 8, 8)), torch.tensor(y_img, dtype=torch.float32), y_patch, mask)
 
 
+@pytest.mark.ml
 def test_arm_losses_by_hand_and_no_hinge():
     """Spec test 4 on a 2-pair fixture: each arm's image sum is BCE against its target, the patch sum
     is v1's, the rank sum is 0 (here the hinge would be > 0: injected logits below clean ones)."""
@@ -139,6 +140,7 @@ def test_arm_losses_by_hand_and_no_hinge():
     assert sums["both"][0] == pytest.approx(0.5 * sums["hard"][0] + 0.5 * sums["soft"][0], rel=1e-5)
 
 
+@pytest.mark.ml
 def test_update_loss_has_no_hinge_term():
     """Through ``accumulated_update``: L = img/I + patch/I exactly (mu * 0 / P adds nothing)."""
     import torch
@@ -166,6 +168,7 @@ def test_update_loss_has_no_hinge_term():
     assert loss == pytest.approx(float(i / 4 + p / 4), rel=1e-6)
 
 
+@pytest.mark.ml
 @pytest.mark.parametrize("target", [0.0, 1.0])
 def test_saturated_targets_give_finite_loss_and_gradient(target):
     """Edge case s in {0, 1} (z beyond about +-36): BCE with logits, no log(0)."""
@@ -306,6 +309,7 @@ def test_refusals_write_nothing(fx, tmp_path, monkeypatch, case):
     assert not out.exists() and not ckpt.exists()
 
 
+@pytest.mark.ml
 def test_hard_arm_needs_the_teacher_file_too(fx, tmp_path, monkeypatch):
     _teacher_file(fx, tmp_path / "teacher.jsonl", monkeypatch)  # the fixture passes as canonical v1
     out, ckpt = tmp_path / "out", tmp_path / "ckpt"

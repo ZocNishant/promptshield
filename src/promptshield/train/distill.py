@@ -48,19 +48,9 @@ from promptshield.eval.predictions import REPO, harness_git_state, sigmoid
 from promptshield.eval.publish import exclusive_lock
 from promptshield.eval.threshold_rule import publish_folder
 from promptshield.train.data import PAIRS_PER_UPDATE
-from promptshield.train.run import (
-    CHECKPOINT,
-    DEFAULT_UPDATES,
-    DEFAULT_WARMUP,
-    LOG_FILE,
-    MICRO_CANDIDATES,
-    RUN_FILE,
-    _now,
-    check_outputs_free,
-    sha256_file,
-    train,
-    write_split,
-)
+
+# train.run imports train.model (torch), so it is imported inside main and _run: this module's target
+# and pair helpers stay importable without the ml group (CI's fast tests).
 
 ARMS = ("hard", "soft", "both")
 TEMPERATURE = 1.0  # spec "Arms": T = 1, so s is the committed teacher score exactly
@@ -140,11 +130,13 @@ def tied_pairs(pairs: list, twins: Mapping[int, tuple[int, int]], logits: Mappin
 
 def spec_sha256(repo: Path = REPO) -> str | None:
     path = Path(repo) / SPEC
-    return sha256_file(path) if path.is_file() else None
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
 
 def main(argv: list[str] | None = None) -> int:
     def body() -> None:
+        from promptshield.train.run import DEFAULT_UPDATES, DEFAULT_WARMUP, MICRO_CANDIDATES, check_outputs_free
+
         p = cli.parser("python -m promptshield.train.distill",
                        "v2 distillation Stage A: train one student arm on v1 train, score val only.")
         p.add_argument("--arm", required=True, choices=ARMS)
@@ -194,6 +186,7 @@ def _run(args, dataset: EvalDataset, dev: dict, targets: TeacherTargets) -> None
     import torch
 
     from promptshield.spike.run import environment
+    from promptshield.train.run import CHECKPOINT, LOG_FILE, RUN_FILE, _now, sha256_file, train, write_split
 
     twins = train_twins(dataset)
     git = harness_git_state()
