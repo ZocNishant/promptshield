@@ -619,7 +619,7 @@ Format:
 - **Next:** Codex re-check; the human runs `uv run pytest` and merges. Merge PR #57 too (the Space code shown in the screenshot).
 - **Blockers:** None.
 
-## PR (spec) — spec-distill — 2026-12-16
+## PR #61 — spec-distill — 2026-12-17
 - **Done:** Draft spec `docs/specs/v2-distillation.md` (v2 W2–3 distillation), docs only, no code. Inventory: committed Qwen3-VL-4B scores exist for val/test_id/test_ood only (4,200 images, all `ok`, revision `ebb281ec…`, prompt `32c7e55b…`, G4 GPU); **train (10,800 images) has none**, and `judge_run` cannot score train yet. No Qwen timing was ever recorded; the A100 estimate is 1.5–2.5 h (unmeasured, replaced by a 100-image pilot). Found while inventorying: only 115 distinct teacher scores across 4,200 images (bf16 logit steps), 810 below 0.001. Design: ResNet-50 v1 recipe, arms hard / soft / both (only the image-head target changes; soft drops the hinge), seed 0 then 1–2 if time allows (decided before any seed-0 test score). Pre-registered verdicts on test_ood (transfer = AUROC ≥ 0.60 and Δ vs hard CI > 0), test_id guardrail, latency target (≤ 50 ms/page and ≤ 1/10 of Qwen on the same A100), leakage rules, bridge check for the GPU change.
 - **Amendment (2026-12-17, human request):** Stage A is kept as written. **Stage B** is added and pre-registered: about 1,500 pairs (3,000 pages) rendered with the v1 generator, with new phrasings of the four train mechanisms, four new mechanisms (`forged_consent`, `transaction_tampering`, `output_steering`, `download_execute`) and 200 benign look-alikes.
   - **Exclusions:** the fake_system_notice and role_hijack mechanisms (borderline drafts dropped); any near-duplicate of a v1 val/test_id/test_ood phrase (`near_duplicate`, Jaccard ≥ 0.6 or the same first 5 words); a Jaccard-distribution check.
@@ -636,5 +636,14 @@ Format:
   - The val/test_id near-duplicate exclusion is kept.
   - Cost: Stage B adds ~3–4 h GPU at seed 0 and ~5–6 h of human time, with no API spend.
   - The spec's SHA-256 was re-recorded in DECISIONS.
-- **Next:** Codex review; the human reads and agrees the spec (if the spec changes, the DECISIONS SHA is updated before any run). Then code PR 1 (teacher train mode, pilot, bridge) and PR 1b (Stage B phrases, audits, render). The Stage B phrase files are frozen before any Stage A test score.
+- **Third amendment (2026-12-17, Codex review round 1, human request; simplifies, no new arms):**
+  - Hold-out: a separate verifier (not the drafting sessions) checks drafts against the frozen val/test_id/test_ood pools from `configs/splits/v1.json` (test_ood 80 attack + 60 benign; "40" fixed); drafting gets pass/fail counts only; drafting runs in no-access cloud sessions; every Stage B artifact is frozen before any test score in either stage.
+  - Score contracts: dataset-qualified keys, per-row PNG SHA-256 + fingerprint + split checks before join, train-logit-only reader, fixed non-`ok` exclusion policy; formats and rejection fixtures deferred to code PR 1.
+  - No pair-ranking hinge in any arm; B-hard vs `hard` renamed "fixed-compute mixed-data recipe effect".
+  - B-soft-minus is descriptive only; the near-leakage flag is gone.
+  - One exhaustive precedence verdict table on the Step 4 helpers, Holm required for directional verdicts, with test cases for Codex's overlaps.
+  - Integer shuffle salt; "within 0.02" descriptive.
+  - One combined GPU budget (full two-pass Qwen path): tiers 0–2 ~10.7–16.7 A100 h of ~18–20 (~216 units). Seed 0 all core arms → seeds 1–2 for B-soft, B-hard **and Stage A `hard`** (the mixed-data comparison's baseline) → optional arms if units remain; the seed plan is recorded before any test score.
+  - Spec SHA-256 re-recorded in DECISIONS (`af32befc…602e`, commit `374613c`).
+- **Next:** Codex re-check of the fixes; the human reads and agrees the spec. Then code PR 1 (teacher train mode, pilot, bridge, score contracts) and PR 1b (Stage B phrases, verifier, audits, render).
 - **Blockers:** None.
