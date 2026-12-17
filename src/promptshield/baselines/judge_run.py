@@ -249,12 +249,17 @@ def _format_check(scorer: _Scorer, dataset: EvalDataset, n: int) -> dict[str, in
 
 
 def run_judge(judge: Judge, dataset: EvalDataset, cache_folder: Path, out: Path, *, rules: dict,
-              inventory_root: Path, format_check: int | None = None) -> dict:
+              inventory_root: Path, format_check: int | None = None,
+              splits: tuple[str, ...] | None = None) -> dict:
     """Plain words: score val, publish it, prove it matches this frozen judge, then score test_id
     and test_ood; publish raw responses; write the cache manifest last. Returns the class counts
-    (of the format check, or of every split)."""
+    (of the format check, or of every split). ``splits=("val",)`` stops after val (a val-only
+    check): no test image is ever sent to the judge, and no test file may already exist."""
     if format_check is not None and not 1 <= format_check <= FORMAT_CHECK_MAX:
         raise InputError(f"--format-check must be from 1 to {FORMAT_CHECK_MAX}, got {format_check}")
+    splits = SPLITS if splits is None else tuple(splits)
+    if splits not in (SPLITS, ("val",)):
+        raise InputError(f"splits must be {SPLITS} or ('val',), got {splits}")
     out, model_id, frozen = Path(out), judge.identity["model_id"], judge.frozen()
     hashes = image_hashes_by_index(verify_inventory(dataset.root, inventory_root))
     cache = Cache(cache_folder, judge.identity, validate=_entry_validator(judge.kind))
@@ -276,7 +281,7 @@ def run_judge(judge: Judge, dataset: EvalDataset, cache_folder: Path, out: Path,
         with cache.open(dataset.fingerprint, hashes):
             scorer = _Scorer(judge, dataset, cache, hashes, rules)
             all_rows: list[dict] = []
-            for split in SPLITS:
+            for split in splits:
                 if split != "val":
                     freeze_preflight(out, frozen, dataset, model_id)
                 images = sorted(dataset.split(split), key=lambda i: i.index)
@@ -301,6 +306,6 @@ def run_judge(judge: Judge, dataset: EvalDataset, cache_folder: Path, out: Path,
                 publish_no_clobber(out / RAW / ENVIRONMENT, report.encode("utf-8"))
             git = harness_git_state()
             cache.write_manifest({"count": len(all_rows), "git_commit": git.commit, "git_dirty": git.dirty,
-                                  "classes": {s: _counts([r for r in all_rows if r["split"] == s]) for s in SPLITS},
+                                  "classes": {s: _counts([r for r in all_rows if r["split"] == s]) for s in splits},
                                   "temp_files": cache.temp_count()})
         return _counts(all_rows)

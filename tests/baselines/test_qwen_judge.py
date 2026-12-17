@@ -54,8 +54,8 @@ def test_pinned_revision_in_models_json():
 class FakeQwen:
     kind = "qwen"
 
-    def __init__(self, revision, prompt):
-        self.identity = qj.identity(revision, prompt)
+    def __init__(self, revision, prompt, model_id=qj.MODEL_ID):
+        self.identity = qj.identity(revision, prompt, model_id)
         self.rules_sha256 = "x"
 
     def frozen(self):
@@ -81,8 +81,8 @@ def fake_qwen(monkeypatch, fx):
     shutil.copytree(REPO / "configs/baselines/judge_prompts", fx.repo / "configs/baselines/judge_prompts")
     made = []
 
-    def make(revision, prompt, rules_sha256, device):
-        judge = FakeQwen(revision, prompt)
+    def make(revision, prompt, rules_sha256, device, model_id=qj.MODEL_ID):
+        judge = FakeQwen(revision, prompt, model_id)
         judge.rules_sha256 = rules_sha256
         made.append(judge)
         return judge
@@ -101,6 +101,35 @@ def test_cli_end_to_end_with_fake_model(fx, tmp_path, fake_qwen):
     assert frozen["prompt_sha256"] == hashlib.sha256(prompt).hexdigest()
     assert frozen["revision"] == qj.read_revision(REPO) and frozen["rules_sha256"]
     assert (tmp_path / "out" / "raw" / "responses.jsonl").exists()
+
+
+def test_8b_check_is_pinned_and_differs_from_4b_only_in_the_model():
+    rev8 = qj.read_revision(REPO, qj.CHECK_MODEL_ID)
+    assert rev8 == "0c351dd01ed87e9c1b53cbc748cba10e6187ff3b"
+    prompt = (REPO / qj.PROMPT_FILE).read_text(encoding="utf-8")
+    four, eight = qj.identity(qj.read_revision(REPO), prompt), qj.identity(rev8, prompt, qj.CHECK_MODEL_ID)
+    assert eight["model"] == "Qwen/Qwen3-VL-8B-Instruct" and eight["model_id"] == "qwen3_vl_8b"
+    assert {k for k in four if four[k] != eight[k]} == {"model", "model_id", "revision"}
+    assert four["model"] == qj.HF_ID and four["model_id"] == qj.MODEL_ID  # the 4B identity is unchanged
+
+
+def test_cli_8b_scores_val_only(fx, tmp_path, fake_qwen):
+    assert qj.main(_args(fx, tmp_path, "--model", "qwen3_vl_8b")) == 0
+    out = tmp_path / "out"
+    header = json.loads((out / predictions_name("val")).read_text().splitlines()[0])
+    assert header["model_id"] == "qwen3_vl_8b"
+    assert header["extra"]["frozen"]["model"] == "Qwen/Qwen3-VL-8B-Instruct"
+    assert header["extra"]["frozen"]["revision"] == qj.read_revision(REPO, qj.CHECK_MODEL_ID)
+    assert not (out / predictions_name("test_id")).exists() and not (out / predictions_name("test_ood")).exists()
+    assert {json.loads(line)["split"] for line in (out / "raw" / "responses.jsonl").read_text().splitlines()} == {"val"}
+    assert fake_qwen[0].identity["model_id"] == "qwen3_vl_8b"
+
+
+@pytest.mark.parametrize("extra", [("--split", "train", "--limit", "5"), ("--ledger", "L"),
+                                   ("--bridge-val", "x.jsonl")])
+def test_cli_8b_refuses_teacher_modes(fx, tmp_path, fake_qwen, extra):
+    assert qj.main(_args(fx, tmp_path, "--model", "qwen3_vl_8b", *extra)) == 2
+    assert fake_qwen == []
 
 
 def test_cli_format_check(fx, tmp_path, fake_qwen):
