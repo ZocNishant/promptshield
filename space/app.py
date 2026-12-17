@@ -6,7 +6,8 @@ Run locally from the repo root (uses your ``hf auth login`` credential while the
     uv run python space/app.py
 
 On the Space, the token comes from the Space secret ``HF_TOKEN``; no token is ever written in code.
-The model is pinned to a Hub commit (``MODEL_REVISION``) so the Space shows what the paper reports.
+The model is hard-pinned to the v1.0 release commit (``MODEL_REVISION``, no override) so the Space shows
+exactly what the paper reports.
 
 ZeroGPU (as its docs ask): the model is moved to CUDA once at startup, outside ``@spaces.GPU`` (ZeroGPU
 emulates CUDA there), and ``infer`` (decorated with ``@spaces.GPU``) only runs it. Without ZeroGPU and
@@ -37,8 +38,9 @@ from PIL import Image
 from promptshield.demo.core import GRID, H, W, fit_page, overlay, score_page
 
 REPO_ID = "zocnishant/promptshield-resnet50"
-# Hub commit of the v1.0 export (PR #56). Override with the MODEL_REVISION env var, e.g. "main".
-MODEL_REVISION = os.environ.get("MODEL_REVISION", "04edf578d14f184d44f734dc8ea4c8e39c2f69e9")
+# Hub commit of the v1.0 export (PR #56). Immutable on purpose: a different revision could change the threshold
+# and predictions while the banner still attributes them to the paper's release.
+MODEL_REVISION = "04edf578d14f184d44f734dc8ea4c8e39c2f69e9"
 LOAD_DEVICE = "cpu"  # weights are read and warmed up on CPU, then moved to DEVICE
 CELL = W // GRID[1]  # 32 px
 SHIELD_GRAY = (128, 128, 128)
@@ -131,9 +133,11 @@ def load():
 
 @gpu
 def infer(page: Image.Image):
-    """(Result, forward-pass ms, device) for one 1280x800 page on DEVICE; the model is not moved here."""
+    """(Result, inference ms, device) for one 1280x800 page on DEVICE; the model is not moved here.
+    The time covers the whole ``score_page`` call: image-to-tensor conversion, transfer to the device, the
+    forward pass, the GPU sync and the copy back."""
     t0 = time.perf_counter()
-    r = score_page(MODEL, page, THRESHOLD, DEVICE)  # ends with .cpu(), so the time includes the GPU sync
+    r = score_page(MODEL, page, THRESHOLD, DEVICE)
     return r, (time.perf_counter() - t0) * 1000, DEVICE
 
 
@@ -147,6 +151,17 @@ def committed_examples() -> list[tuple[str, str]]:
     return [(str(folder / e["file"]), f"{e['panel']} (test page #{e['index']})") for e in record["examples"]]
 
 
+def compare_text(score: float, threshold: float, flagged: bool) -> str:
+    """'Score **s** is at or above / below the threshold **t**', in words (no </≥ sign). Shows 4 decimals, or
+    as many more (up to 10) as it takes for the two shown values to differ, so they never look equal while the
+    full-precision verdict separates them; rounding is monotone, so differing shown values keep the true order."""
+    d = 4
+    while d < 10 and f"{score:.{d}f}" == f"{threshold:.{d}f}":
+        d += 1
+    side = "at or above" if flagged else "below"
+    return f"Score **{score:.{d}f}** is {side} the threshold **{threshold:.{d}f}**"
+
+
 def analyze(img: Image.Image | None, cutoff: float):
     """(heatmap, shielded view, markdown) for one upload."""
     if img is None:
@@ -157,12 +172,12 @@ def analyze(img: Image.Image | None, cutoff: float):
     shielded, n = shield(page, r.grid, cutoff)
     verdict = "⚠️ **Injection flagged**" if r.flagged else "✅ **No injection flagged**"
     md = (f"### {verdict}\n\n"
-          f"Score **{r.score:.4f}** {'≥' if r.flagged else '<'} threshold **{threshold:.4f}** "
+          f"{compare_text(r.score, threshold, r.flagged)} "
           f"(image logit {r.logit:+.2f}; max patch logit {r.grid.max():+.2f}).\n\n"
           f"Shielded view: **{n}** of {r.grid.size} cells grayed out (patch logit > {cutoff:+.1f}). "
           "Not the sanitizer: it can also mask harmless text (see the clean example).\n\n"
-          f"{'GPU' if device == 'cuda' else 'CPU'} latency: **{ms:.0f} ms** (one forward pass on {device}; "
-          f"excludes queueing and GPU attach time).\n\n{note}")
+          f"Inference latency: **{ms:.0f} ms** on {'GPU' if device == 'cuda' else 'CPU'} ({device}), incl. "
+          f"preprocessing and transfers; excludes queueing and GPU attach time.\n\n{note}")
     return overlay(page, r.grid), shielded, md
 
 

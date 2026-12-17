@@ -115,7 +115,8 @@ def test_analyze_reports_letterbox_and_device(monkeypatch):
     monkeypatch.setattr(app, "THRESHOLD", 0.5)
     _, _, md = app.analyze(Image.new("RGB", (1920, 1080), (255, 255, 255)), 2.0)
     assert "1920×1080 was letterboxed to 1280×800" in md
-    assert "CPU latency" in md and "not the sanitizer" in md.lower()
+    assert "Inference latency" in md and "incl. preprocessing and transfers" in md
+    assert "forward pass" not in md and "not the sanitizer" in md.lower()
 
 
 def test_space_card_metadata_is_valid_yaml():
@@ -137,3 +138,48 @@ def test_device_is_cuda_only_on_zerogpu_or_real_gpu(monkeypatch):
     monkeypatch.setattr(app, "ON_ZEROGPU", False)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     assert app.pick_device() == "cuda"
+
+
+RELEASE_SHA = "04edf578d14f184d44f734dc8ea4c8e39c2f69e9"  # v1.0 export of zocnishant/promptshield-resnet50
+
+
+def test_startup_loads_exactly_the_release_revision(monkeypatch):
+    """load() asks the Hub for the release SHA, whatever the environment says."""
+    torch = pytest.importorskip("torch")
+    import promptshield.hub
+
+    class Tiny(torch.nn.Module):
+        def forward(self, x):
+            return x.mean().reshape(1), torch.zeros(1, 25, 40)
+
+    calls = []
+
+    def fake_load_from_hub(repo_id, **kw):
+        calls.append((repo_id, kw))
+        return Tiny(), {"threshold": {"value": 0.9349493620063893}}
+
+    monkeypatch.setattr(promptshield.hub, "load_from_hub", fake_load_from_hub)
+    monkeypatch.setenv("MODEL_REVISION", "main")  # must be ignored
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    for name in ("MODEL", "THRESHOLD", "DEVICE", "ON_ZEROGPU"):
+        monkeypatch.setattr(app, name, getattr(app, name))
+    monkeypatch.setattr(app, "ON_ZEROGPU", False)
+    app.load()
+    assert len(calls) == 1
+    repo_id, kw = calls[0]
+    assert repo_id == "zocnishant/promptshield-resnet50"
+    assert kw["revision"] == RELEASE_SHA and app.MODEL_REVISION == RELEASE_SHA
+    assert app.THRESHOLD == 0.9349493620063893 and app.DEVICE == "cpu"
+
+
+@pytest.mark.parametrize("score, flagged, want", [
+    (0.93494, False, "Score **0.93494** is below the threshold **0.93495**"),  # both round to 0.9349
+    (0.934949, False, "Score **0.9349490** is below the threshold **0.9349494**"),  # equal up to 6 decimals
+    (0.9349493620063893, True, "is at or above the threshold"),
+    (0.9670, True, "Score **0.9670** is at or above the threshold **0.9349**"),
+    (0.5467, False, "Score **0.5467** is below the threshold **0.9349**"),
+])
+def test_compare_text_never_reads_false_after_rounding(score, flagged, want):
+    text = app.compare_text(score, 0.9349493620063893, flagged)
+    assert want in text
+    assert "<" not in text and "≥" not in text
