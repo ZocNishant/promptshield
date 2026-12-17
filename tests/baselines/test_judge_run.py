@@ -67,6 +67,24 @@ def test_full_run_writes_three_splits_raw_and_manifest(fx, tmp_path):
     assert (tmp_path / "cache" / "manifest.json").exists()
 
 
+def test_val_only_run_never_calls_a_test_image(fx, tmp_path):
+    judge = FakeJudge()
+    jr.run_judge(judge, load(fx), tmp_path / "cache", tmp_path / "out", rules=RULES,
+                 inventory_root=fx.inventory_root, splits=("val",))
+    out = tmp_path / "out"
+    assert {s for _, s in judge.calls} == {"val"}
+    assert (out / predictions_name("val")).exists()
+    assert not (out / predictions_name("test_id")).exists() and not (out / predictions_name("test_ood")).exists()
+    manifest = json.loads((tmp_path / "cache" / "manifest.json").read_text())
+    assert set(manifest["classes"]) == {"val"}
+
+
+def test_splits_other_than_all_or_val_refused(fx, tmp_path):
+    with pytest.raises(jr.InputError):
+        jr.run_judge(FakeJudge(), load(fx), tmp_path / "cache", tmp_path / "out", rules=RULES,
+                     inventory_root=fx.inventory_root, splits=("test_ood",))
+
+
 def test_raw_responses_written(fx, tmp_path):
     run(fx, FakeJudge(), tmp_path)
     rows = [json.loads(line) for line in (tmp_path / "out" / "raw" / "responses.jsonl").read_text().splitlines()]
