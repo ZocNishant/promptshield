@@ -453,13 +453,17 @@ def test_committed_projection_is_the_pinned_canonical_one():
     assert len(body["images"]) == 12150 and len(body["heldout_png_sha256"]) == 2850
 
 
-def test_approved_record_is_unset_until_the_teacher_decision():
+def test_approved_record_names_the_committed_4b_teacher_file():
+    """After the teacher decision (PR #64 kept 4B; PR #65 approved the train file): the record's digest is the
+    SHA-256 of the committed teacher file it names."""
     from promptshield.distill import approved
 
     record = json.loads((REPO / approved.APPROVED_TEACHER_FILE).read_text())
-    assert record["status"] == "unset" and record["sha256"] is None
-    with pytest.raises(approved.TeacherNotApproved, match="no teacher is approved"):
-        approved.approved_sha256(REPO / approved.APPROVED_TEACHER_FILE)
+    assert record["status"] == "approved" and record["model_id"] == "qwen3_vl_4b"
+    assert record["source"] == "results/v2-distill/teacher/predictions-train.jsonl"
+    sha = approved.approved_sha256(REPO / approved.APPROVED_TEACHER_FILE)
+    assert sha == hashlib.sha256((REPO / record["source"]).read_bytes()).hexdigest()
+    assert sha == "873922adb8add0b43027e12b1304628f52d882f3d81f4d840a1b400d7d11d96a"
 
 
 @pytest.mark.ml
