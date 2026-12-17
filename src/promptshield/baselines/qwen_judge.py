@@ -14,9 +14,9 @@ publishing needs. The notebook copies it to and from Drive with ``scripts/cache_
 
 v2 distillation (``baselines.judge_train``; the val/test path above is unchanged):
 
-    ... --split train --limit 100 --cache C --out O      # timing pilot: writes O/timing-pilot.json only
-    ... --bridge-val results/step-3/qwen3_vl_4b/predictions-val.jsonl --cache NEW --out SCRATCH
-    ... --split train --bridge SCRATCH/bridge.json --cache C --out results/v2-distill/teacher
+    ... --split train --limit 100 --cache C --ledger L --out O    # pilot: O/timing-pilot.json only
+    ... --bridge-val results/step-3/qwen3_vl_4b/predictions-val.jsonl --cache NEW --ledger NEW_L --out SCRATCH
+    ... --split train --pilot O/timing-pilot.json --bridge SCRATCH/bridge.json --cache C --ledger L --out O
 """
 
 import hashlib
@@ -33,13 +33,14 @@ from promptshield.eval.dataset import INVENTORY_ROOT, SPLIT_FILE, load_eval_data
 
 from .judge_output import RULES_FILE
 from .judge_run import run_judge
-from .judge_train import check_limit, refuse_existing_outputs, run_bridge, run_pilot, run_train
+from .judge_train import preflight, run_bridge, run_pilot, run_train
 
 HF_ID = "Qwen/Qwen3-VL-4B-Instruct"
 MODEL_ID = "qwen3_vl_4b"
 PROMPT_FILE = "configs/baselines/judge_prompts/qwen3_vl_4b.txt"
 MODELS_FILE = "configs/baselines/models.json"
 MAX_NEW_TOKENS = 32
+MAX_PIXELS = 16_777_216  # the processor's pixel limit in the frozen Step 3 run (every v1 page is below it)
 REPO = Path(".")
 
 
@@ -92,12 +93,28 @@ def identity(revision: str, prompt: str) -> dict:
 
 def _versions() -> dict:
     out = {}
-    for name in ("torch", "transformers"):
+    for name in ("torch", "transformers", "tokenizers", "pillow"):
         try:
             out[name] = importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
             out[name] = None
     return out
+
+
+def runtime_environment() -> dict:
+    """Plain words: the GPU and software that score here (GPU name, CUDA, torch, transformers,
+    tokenizers, Pillow) and the pixel limit. Needs CUDA but not the model, so every check that
+    depends on it runs before the model is loaded."""
+    import torch
+
+    if not torch.cuda.is_available():
+        raise cli.InputError("Qwen3-VL-4B needs a CUDA GPU")
+    return {"gpu": torch.cuda.get_device_name(), "cuda": torch.version.cuda, **_versions(), "max_pixels": MAX_PIXELS}
+
+
+def frozen_protocol(revision: str, prompt: str, rules_sha256: str) -> dict:
+    """The frozen block a ``QwenJudge`` with these inputs reports, without building it."""
+    return {**identity(revision, prompt), "rules_sha256": rules_sha256}
 
 
 class QwenJudge:
@@ -118,11 +135,12 @@ class QwenJudge:
             HF_ID, revision=revision, dtype=torch.bfloat16, attn_implementation="sdpa").to(device).eval()
         self.yes, self.no = yes_no_token_ids(self.processor.tokenizer)
         self.max_pixels = int(self.processor.image_processor.size["longest_edge"])
-        self.environment = {"gpu": torch.cuda.get_device_name(), "cuda": torch.version.cuda, **_versions(),
-                            "max_pixels": self.max_pixels}
+        if self.max_pixels != MAX_PIXELS:
+            raise JudgeError(f"the processor's pixel limit is {self.max_pixels}, not the frozen {MAX_PIXELS}")
+        self.environment = runtime_environment()
 
     def frozen(self) -> dict:
-        return {**self.identity, "rules_sha256": self.rules_sha256}
+        return frozen_protocol(self.identity["revision"], self.prompt, self.rules_sha256)
 
     def respond(self, png: bytes, image) -> dict:
         import torch
@@ -158,18 +176,32 @@ def _format_check_arg(text: str) -> int:
         raise cli.InputError(f"--format-check must be an integer from 1 to 50, got {text!r}") from None
 
 
-def _check_modes(args) -> None:
-    """Plain words: which of the four modes this is, refusing any mix (exit 2)."""
+def _check_modes(args) -> str | None:
+    """Plain words: which v2-distillation mode this is (pilot, bridge, train) or None for Step 3,
+    refusing any mix (exit 2)."""
     if args.split == "train":
         if args.format_check is not None or args.bridge_val is not None:
             raise cli.InputError("--split train can't be combined with --format-check or --bridge-val")
-        if (args.limit is None) == (args.bridge is None):
-            raise cli.InputError("--split train needs exactly one of --limit N (the timing pilot) or --bridge FILE "
-                                 "(the full run, after a passing bridge check)")
-    elif args.limit is not None or args.bridge is not None:
-        raise cli.InputError("--limit and --bridge need --split train")
-    if args.bridge_val is not None and args.format_check is not None:
-        raise cli.InputError("--bridge-val can't be combined with --format-check")
+        if args.limit is not None and (args.bridge is not None or args.pilot is not None):
+            raise cli.InputError("--split train needs exactly one of --limit N (the timing pilot) or "
+                                 "--pilot FILE --bridge FILE (the full run)")
+        if args.limit is None and (args.bridge is None or args.pilot is None):
+            raise cli.InputError("--split train needs exactly one of --limit N (the timing pilot) or "
+                                 "--pilot FILE --bridge FILE (the full run)")
+        mode = "pilot" if args.limit is not None else "train"
+    elif args.limit is not None or args.bridge is not None or args.pilot is not None:
+        raise cli.InputError("--limit, --pilot and --bridge need --split train")
+    elif args.bridge_val is not None:
+        if args.format_check is not None:
+            raise cli.InputError("--bridge-val can't be combined with --format-check")
+        mode = "bridge"
+    else:
+        mode = None
+    if mode is not None and args.ledger is None:
+        raise cli.InputError("--ledger is required for the pilot, the bridge and the train run")
+    if mode is None and args.ledger is not None:
+        raise cli.InputError("--ledger is only for the pilot, the bridge and the train run")
+    return mode
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -186,11 +218,14 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--split", choices=("train",), default=None,
                        help="v2 distillation: score v1 train (with --limit N for the pilot, or --bridge FILE)")
         p.add_argument("--limit", type=int, default=None, help="timing pilot on the first N train images")
-        p.add_argument("--bridge", type=Path, default=None, help="a passing bridge.json from this environment")
+        p.add_argument("--pilot", type=Path, default=None, help="a passing timing-pilot.json for this run identity")
+        p.add_argument("--bridge", type=Path, default=None, help="a passing bridge.json for this run identity")
+        p.add_argument("--ledger", type=Path, default=None,
+                       help="the retry ledger (append-only; on Colab, on Drive so a VM loss can't roll it back)")
         p.add_argument("--bridge-val", type=Path, default=None,
                        help="bridge check: re-score val and compare with these committed val predictions")
         args = p.parse_args(argv)
-        _check_modes(args)
+        mode = _check_modes(args)
         if args.out.exists() and not args.out.is_dir():
             raise cli.InputError(f"--out {args.out} is a file, not a folder")
         revision = read_revision(args.repo)
@@ -198,27 +233,30 @@ def main(argv: list[str] | None = None) -> int:
         rules_raw = (args.repo / RULES_FILE).read_bytes()
         rules = json.loads(rules_raw)
         dataset = load_eval_dataset(args.dataset, split_file=args.split_file, repo=args.repo)
-        mode = "bridge" if args.bridge_val is not None else ("pilot" if args.limit is not None else
-                                                             "train" if args.split == "train" else None)
-        if mode is not None:  # every refusal before the model is loaded
-            refuse_existing_outputs(mode, args.out)
-        if mode == "pilot":
-            check_limit(dataset, args.limit)
-        judge = make_judge(revision, prompt, hashlib.sha256(rules_raw).hexdigest(), args.device)
-        common = {"rules": rules, "inventory_root": args.repo / INVENTORY_ROOT}
-        if args.bridge_val is not None:
+        rules_sha = hashlib.sha256(rules_raw).hexdigest()
+        environment = None
+        if mode is not None:  # every file, dataset, store and gate check before the model is loaded
+            environment = runtime_environment()
+            preflight(mode, dataset, frozen_protocol(revision, prompt, rules_sha), environment, out=args.out,
+                      cache_folder=args.cache, ledger=args.ledger, limit=args.limit, pilot=args.pilot,
+                      bridge=args.bridge, committed_val=args.bridge_val)
+        judge = make_judge(revision, prompt, rules_sha, args.device)
+        if mode is not None and judge.environment != environment:
+            raise cli.InputError(f"the loaded judge reports {judge.environment!r}, not the checked {environment!r}")
+        common = {"rules": rules, "inventory_root": args.repo / INVENTORY_ROOT, "ledger": args.ledger}
+        if mode == "bridge":
             report = run_bridge(judge, dataset, args.cache, args.out, committed_val=args.bridge_val, **common)
             print(f"bridge passed: AUROC {report['auroc_new']:.4f} vs committed {report['auroc_committed']:.4f}, "
                   f"Spearman {report['spearman']:.4f}")
             return
-        if args.split == "train" and args.limit is not None:
+        if mode == "pilot":
             report = run_pilot(judge, dataset, args.cache, args.out, limit=args.limit, **common)
-            print(f"pilot: {report['mean_s_per_image']:.3f} s/image over {report['n_timed']} images "
-                  f"(p50 {report['p50_s']:.3f}, p90 {report['p90_s']:.3f}); projected train "
-                  f"{report['projected_train_hours']:.2f} h; pass={report['pass']}")
+            mean = report["mean_s_per_image"]
+            print(f"pilot: {'n/a' if mean is None else f'{mean:.3f}'} s/image over {report['n_timed']} of "
+                  f"{report['n_requested']} images; complete={report['complete']}; pass={report['pass']}")
             return
-        if args.split == "train":
-            print(f"classes: {run_train(judge, dataset, args.cache, args.out, bridge=args.bridge, **common)}")
+        if mode == "train":
+            print(f"classes: {run_train(judge, dataset, args.cache, args.out, pilot=args.pilot, bridge=args.bridge, **common)}")
             return
         counts = run_judge(judge, dataset, args.cache, args.out, rules=rules,
                            inventory_root=args.repo / INVENTORY_ROOT, format_check=args.format_check)

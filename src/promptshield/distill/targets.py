@@ -14,10 +14,15 @@ Before anything is returned, a file is checked against that dataset's frozen tra
   the row's PNG SHA-256 equal to the inventory's, and not the PNG of any evaluation image;
 - exact coverage: no duplicate key and no missing train key.
 
+Rows are **score-only**: exactly the fields the writer emits (``ROW_FIELDS``), plus an optional
+``split`` that must be ``train``. A row with any other field (a label, family, text or raw response)
+is refused, so labels can never ride along to training. The v1 inventory is pinned to the
+canonical v1 release (``V1_SPLIT_FILE_SHA256`` and ``V1_DATASET_FINGERPRINT``), not to whichever
+dataset the caller loaded.
+
 Any failure is a ``TeacherTargetError`` (exit 2). A row whose class is not ``ok`` is not an error:
 it and its twin are excluded (Score contracts rule 4), counted and reported. The reader returns
-only key → (``logit_yes``, ``logit_no``). It reads no label, family, text or raw response, and it
-never opens the Step 3 val/test files.
+only key → (``logit_yes``, ``logit_no``), and it never opens the Step 3 val/test files.
 """
 
 import hashlib
@@ -34,7 +39,14 @@ from promptshield.eval.cli import InputError
 TRAIN_FORMAT = "promptshield-teacher-train-v1"
 DATASET_IDS = ("v1", "v2-distill-b")
 CLASSES = ("ok", "hijack", "parse_failure", "api_error")
+ROW_FIELDS = frozenset({"dataset_id", "index", "image_sha256", "class", "logit_yes", "logit_no", "score",
+                        "attempts"})
 ABORT_CAP_PERCENT = 1  # Step 3's 1% cap; in train every non-ok class counts (spec "Teacher scoring")
+
+# The canonical v1 release (spec "Inventory"): the frozen split file and the dataset fingerprint of the
+# committed Step 3 predictions. A test checks both against the repo.
+V1_SPLIT_FILE_SHA256 = "fbe81aa93757f350f4d3c00f7a93a06780657f10d589649e5b244be6abec38eb"
+V1_DATASET_FINGERPRINT = "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6"
 
 # The frozen Step 3 teacher protocol (spec "Inventory"), the ``extra.frozen`` block of the committed
 # results/step-3/qwen3_vl_4b headers. A test checks it against them; this module never reads them.
@@ -85,9 +97,19 @@ class TrainInventory:
             raise ValueError("every train pair must have exactly two images in the inventory")
 
 
+def check_canonical_v1(dataset) -> None:
+    """Plain words: refuse any dataset that is not the canonical v1 release (split file and fingerprint)."""
+    for name, got, expected in (("split file sha256", dataset.split_file_sha256, V1_SPLIT_FILE_SHA256),
+                                ("dataset fingerprint", dataset.fingerprint, V1_DATASET_FINGERPRINT)):
+        if got != expected:
+            raise TeacherTargetError(f"{dataset.root}: {name} {got} is not the canonical v1 release's {expected}")
+
+
 def v1_train_inventory(dataset, image_hashes: Mapping[int, str]) -> TrainInventory:
     """The v1 inventory from a loaded ``EvalDataset`` (its split file decides train) and the verified
-    image hashes by index (``cache.image_hashes_by_index(verify_inventory(...))``)."""
+    image hashes by index (``cache.image_hashes_by_index(verify_inventory(...))``). The dataset must be
+    the canonical v1 release."""
+    check_canonical_v1(dataset)
     train = [i for i in dataset.images if i.split == "train"]
     evals = frozenset(image_hashes[i.index] for i in dataset.images if i.split != "train")
     return TrainInventory(
@@ -159,6 +181,12 @@ def _check_header(header: dict, inventory: TrainInventory, frozen: Mapping, wher
 
 
 def _check_row(row: dict, inventory: TrainInventory, where: str) -> ImageKey:
+    if "split" in row and row["split"] != "train":
+        raise TeacherTargetError(f"{where}: row split {row['split']!r} is not train")
+    extra = sorted(set(row) - ROW_FIELDS - {"split"})
+    if extra:
+        raise TeacherTargetError(f"{where}: row has fields {extra} beyond the score-only schema "
+                                 f"{sorted(ROW_FIELDS)}; labels and raw responses never enter a teacher file")
     if "dataset_id" not in row:
         raise TeacherTargetError(f"{where}: row has no dataset_id; a bare index is never a key")
     if row["dataset_id"] != inventory.dataset_id:

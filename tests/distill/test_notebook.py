@@ -23,7 +23,7 @@ def _at(text: str) -> int:
 def test_order_pilot_then_bridge_then_train():
     pilot = _at("'--limit', str(PILOT_N)")
     bridge = _at("'--bridge-val', 'results/step-3/qwen3_vl_4b/predictions-val.jsonl'")
-    train = _at("'--bridge', bridge_path")
+    train = _at("'--pilot', pilot_path, '--bridge', bridge_path")
     assert pilot < bridge < train
 
 
@@ -45,3 +45,21 @@ def test_pilot_is_100_images_and_dataset_is_checked():
 def test_bridge_uses_its_own_new_cache():
     bridge = _code()[_at("'--bridge-val'")]
     assert "'/content/qwen_bridge_cache'" in bridge and "CACHE," not in bridge
+
+
+def test_setup_is_checked_and_has_no_shell_magics():
+    """Codex round 1 (P3): no `!` or `%` magics, whose exit codes nothing checks; setup uses check=True."""
+    for src in _code():
+        for line in src.splitlines():
+            assert not line.lstrip().startswith(("!", "%")), line
+    code = "\n".join(_code())
+    assert "subprocess.run(cmd, check=True" in code
+    assert "run('uv', 'sync', '--group', 'ml')" in code
+    assert "run('uv', 'run', '--no-sync', 'python', 'scripts/colab_unpack.py'" in code
+
+
+def test_train_ledger_is_written_directly_to_drive():
+    code = "\n".join(_code())
+    assert "LEDGER = os.path.join(DRIVE, 'judges', 'qwen3_vl_4b-train-ledger.jsonl')" in code
+    assert code.count("'--ledger', LEDGER") == 2  # the pilot and the train run
+    assert "attempts.jsonl" not in code  # never copied: no stale copy can be restored over it

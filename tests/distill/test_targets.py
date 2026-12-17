@@ -1,6 +1,7 @@
 """The train-only teacher-score reader (v2 distillation spec "Score contracts"; Codex's rejection
 fixtures: swapped files, overlapping local indices, an eval row under a train index)."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -187,15 +188,23 @@ def test_non_ok_above_cap_refused(tmp_path, v1):
         t.read_teacher_targets(write(tmp_path / "t.jsonl", header(v1), body), v1)
 
 
-def test_labels_are_never_read(tmp_path, v1):
-    """A row with no has_injection loads; one whose has_injection contradicts its pair gives the same target."""
-    plain = t.read_teacher_targets(good(tmp_path, v1, "a.jsonl"), v1)
+@pytest.mark.parametrize("field, value", [
+    ("split", "test_ood"), ("split", "val"), ("has_injection", True), ("family", "role_hijack"),
+    ("pair_id", 3), ("response", {"text": "Yes"}), ("text", "Yes"), ("raw", {}),
+])
+def test_rows_are_score_only(tmp_path, v1, field, value):
+    """Codex round 1: a row claiming an eval split, or carrying a label or raw field, is refused."""
+    body = rows(v1)
+    body[4][field] = value
+    with pytest.raises(TeacherTargetError, match="not train" if field == "split" else "score-only"):
+        t.read_teacher_targets(write(tmp_path / "t.jsonl", header(v1), body), v1)
+
+
+def test_split_train_on_a_row_is_allowed(tmp_path, v1):
     body = rows(v1)
     for r in body:
-        r["has_injection"] = r["index"] % 2 == 0  # the opposite of the generator's odd = injected
-        r["family"] = "role_hijack"
-    labelled = t.read_teacher_targets(write(tmp_path / "b.jsonl", header(v1), body), v1)
-    assert dict(labelled.logits) == dict(plain.logits)
+        r["split"] = "train"
+    assert len(t.read_teacher_targets(write(tmp_path / "t.jsonl", header(v1), body), v1).logits) == 2 * PAIRS
 
 
 def test_inventory_needs_two_images_per_pair_and_known_dataset():
@@ -205,9 +214,18 @@ def test_inventory_needs_two_images_per_pair_and_known_dataset():
         TrainInventory("v1", "fp", None, {0: "a", 1: "b", 2: "c"}, {0: 0, 1: 0, 2: 1})
 
 
-def test_v1_train_inventory_from_dataset(fx):
+def test_v1_train_inventory_refuses_a_non_canonical_dataset(fx):
     dataset = load_eval_dataset(fx.root, split_file=fx.split_file, repo=fx.repo)
     hashes = image_hashes_by_index(verify_inventory(fx.root, fx.inventory_root))
+    with pytest.raises(TeacherTargetError, match="canonical v1"):
+        t.v1_train_inventory(dataset, hashes)
+
+
+def test_v1_train_inventory_from_dataset(fx, monkeypatch):
+    dataset = load_eval_dataset(fx.root, split_file=fx.split_file, repo=fx.repo)
+    hashes = image_hashes_by_index(verify_inventory(fx.root, fx.inventory_root))
+    monkeypatch.setattr(t, "V1_SPLIT_FILE_SHA256", dataset.split_file_sha256)  # the fixture stands in for v1
+    monkeypatch.setattr(t, "V1_DATASET_FINGERPRINT", dataset.fingerprint)
     inv = t.v1_train_inventory(dataset, hashes)
     train = {i.index for i in dataset.images if i.split == "train"}
     assert set(inv.png_sha256) == train and inv.fingerprint == dataset.fingerprint
@@ -221,3 +239,11 @@ def test_step3_frozen_matches_committed_headers():
         with open(path, encoding="utf-8") as f:
             head = json.loads(f.readline())
         assert head["extra"]["frozen"] == dict(t.STEP3_FROZEN), split
+
+
+def test_canonical_v1_constants_match_the_repo():
+    assert hashlib.sha256((REPO / "configs" / "splits" / "v1.json").read_bytes()).hexdigest() == t.V1_SPLIT_FILE_SHA256
+    with open(REPO / "results" / "step-3" / "qwen3_vl_4b" / "predictions-val.jsonl", encoding="utf-8") as f:
+        head = json.loads(f.readline())
+    assert head["dataset_manifest_sha256"] == t.V1_DATASET_FINGERPRINT
+    assert head["split_file_sha256"] == t.V1_SPLIT_FILE_SHA256
