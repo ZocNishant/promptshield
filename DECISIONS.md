@@ -1308,3 +1308,13 @@ Format:
     - The generalization sentence is limited to the six vision configurations and the two held-out families.
   - **Screenshot:** recaptured from the Space after its image labels moved into captions above the images (PR #57, Space commit `4d9f4fa`), with the same method (header hidden), now cropped at the bottom of the output images. The stray "n Second" is gone.
   - **Deferred:** the P2 test-strictness finding is in issue #59 (`tests/test_readme.py` unchanged apart from the renamed phrase). The P2 badge-privacy finding was declined by the human: the Space and dataset go public right after merge.
+
+
+## 2026-12-17 — v2 distillation spec pre-registered (human request)
+- **Decision:** the pre-registration of `docs/specs/v2-distillation.md` is this file, with **SHA-256 `afb2d474c54e285892ce49ea53cc9c1ce51ddd56c5d92da5c0dfdd70707d3e03`** (commit `cbdcbda`). It fixes, before any teacher train scoring or student run:
+  - **Stage A:** arms `hard` / `soft` / `both` on v1 train; T = 1; 0.5 mix; 6,750 updates; threshold rule `val_clean_fpr<=0.05`.
+  - **Stage B:** about 1,500 pairs (3,000 pages) of teacher-scored extra pages, with new phrasings of the four train mechanisms plus four new mechanisms and benign look-alikes. The held-out mechanisms are excluded, and so is any near-duplicate of a v1 val/test_id/test_ood phrase. Arms B-soft and B-both. Stage B runs whatever Stage A finds.
+  - **Verdicts** on test_ood vs `hard`: transfer = AUROC ≥ 0.60 **and** the lower bound of the Δ CI is > 0. Also partial / doesn't transfer / hurts. A test_id guardrail of −0.05. Latency: ≤ 50 ms/page and ≤ 1/10 of Qwen on the same GPU. Stage A and Stage B are separate Holm families of two.
+- **Status of this record:** the spec is still under review (PR #61). If Codex or the human changes it **before** any teacher train scoring or student run, this entry is updated with the new SHA-256 and a one-line summary of what changed. After the first run, any change is a logged deviation, and the original criteria are still reported.
+- **Why:** the success criteria, arms and exclusions are fixed before any result exists, so neither stage's outcome can shape the analysis. The Stage B phrase files and dataset manifest hash get their own DECISIONS entry before any Stage A test score.
+- **Alternatives considered:** running Stage B only if Stage A fails (rejected: it would make Stage B conditional on a test result); human-labelled Stage B pages (rejected by the human: the point is teacher-only targets).

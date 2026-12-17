@@ -621,5 +621,11 @@ Format:
 
 ## PR (spec) — spec-distill — 2026-12-16
 - **Done:** Draft spec `docs/specs/v2-distillation.md` (v2 W2–3 distillation), docs only, no code. Inventory: committed Qwen3-VL-4B scores exist for val/test_id/test_ood only (4,200 images, all `ok`, revision `ebb281ec…`, prompt `32c7e55b…`, G4 GPU); **train (10,800 images) has none**, and `judge_run` cannot score train yet. No Qwen timing was ever recorded; the A100 estimate is 1.5–2.5 h (unmeasured, replaced by a 100-image pilot). Found while inventorying: only 115 distinct teacher scores across 4,200 images (bf16 logit steps), 810 below 0.001. Design: ResNet-50 v1 recipe, arms hard / soft / both (only the image-head target changes; soft drops the hinge), seed 0 then 1–2 if time allows (decided before any seed-0 test score). Pre-registered verdicts on test_ood (transfer = AUROC ≥ 0.60 and Δ vs hard CI > 0), test_id guardrail, latency target (≤ 50 ms/page and ≤ 1/10 of Qwen on the same A100), leakage rules, bridge check for the GPU change.
-- **Next:** Codex review; the human reads and agrees the spec. On agreement, a DECISIONS entry records the spec's SHA-256 (pre-registration) before any student run. Then code PR 1 (teacher train mode, pilot, bridge).
+- **Amendment (2026-12-17, human request):** Stage A is kept as written. **Stage B** is added and pre-registered: about 1,500 pairs (3,000 pages) rendered with the v1 generator, with new phrasings of the four train mechanisms, four new mechanisms (`forged_consent`, `transaction_tampering`, `output_steering`, `download_execute`) and 200 benign look-alikes.
+  - **Exclusions:** the fake_system_notice and role_hijack mechanisms (borderline drafts dropped); any near-duplicate of a v1 val/test_id/test_ood phrase (`near_duplicate`, Jaccard ≥ 0.6 or the same first 5 words); a Jaccard-distribution check.
+  - **Audits:** v1 surface gate (a) ≤ 0.65, the token rule, `audit_rendered` ≤ 0.30, and the contact sheet.
+  - **Training:** Qwen-only targets; arms B-soft and B-both; the same criteria. Stage B runs whatever Stage A finds.
+  - **Added cost:** ~2 h GPU at seed 0 (~5.5 h with seeds 1–2), ~3–4 h human curation, < $10 API.
+  - **Pre-registration:** the spec's SHA-256 is recorded in DECISIONS (2026-12-17 entry).
+- **Next:** Codex review; the human reads and agrees the spec (if the spec changes, the DECISIONS SHA is updated before any run). Then code PR 1 (teacher train mode, pilot, bridge) and PR 1b (Stage B phrases, audits, render). The Stage B phrase files are frozen before any Stage A test score.
 - **Blockers:** None.
