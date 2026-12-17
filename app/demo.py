@@ -3,7 +3,7 @@
     uv sync --group ml --group demo
     PROMPTSHIELD_CKPT=~/promptshield-runs/step-4-lean/<resnet50 run>/checkpoints uv run python app/demo.py
 
-or pass ``--checkpoint``. The checkpoint is never committed. See README "Demo".
+or pass ``--checkpoint``. The checkpoint is never committed. See docs/GUIDE.md "Try the demo".
 """
 
 import argparse
