@@ -593,3 +593,12 @@ Format:
 - **Done:** `README.md` rewritten as a short portfolio front page (pitch, badges for the Space, model, dataset, paper PDF and Colab, a Space screenshot, what it is, 4 key findings, the v2 plan and open items, quickstart, citation, license). The old README moved verbatim to `docs/GUIDE.md`, with links fixed, and the README links to it. `docs/img/space-demo.png` is a screenshot of the live Space on example 01. The new `tests/test_readme.py` ties every README number to a committed results file and checks the counts, the qualitative claims and every relative link and anchor (15 tests; mutation-checked). `app/demo.py` and a `tests/test_hub.py` skip reason point to the guide. ruff clean; fast suite 1298 passed, 3 skipped.
 - **Next:** Codex review; the human runs `uv run pytest`. The Space link depends on PR #57 (the app code) and, like the dataset link, works for visitors only after "Make public". The model repo is already public.
 - **Blockers:** None.
+
+## PR #60 — chore-readme-review — 2026-12-17
+- **Done:** Codex's PR #58 review (#58 had already merged):
+  - README wording: single-seed scoped to the vision models; "outputs patch scores for localization"; "highest observed `test_id` AUROC" plus "no backbone separates"; the generalization sentence limited to the six vision configurations and two held-out families.
+  - `docs/img/space-demo.png` recaptured from the Space with the caption fix from PR #57.
+  - The P2 test-strictness finding is issue #59. The P2 badge-privacy finding was declined (going public after merge).
+  - `tests/test_readme.py`: one phrase renamed; 15 pass; ruff clean.
+- **Next:** Codex re-check; the human runs `uv run pytest` and merges. Merge PR #57 too (the Space code shown in the screenshot).
+- **Blockers:** None.

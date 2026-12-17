@@ -15,22 +15,23 @@
   flagged at the frozen threshold, the patch-logit heatmap, and the shielded view (an illustration, not a sanitizer).</em>
 </p>
 
-> **Research prototype.** Single-seed results on synthetic pages. Not a production filter: do not use it to protect a
-> real agent.
+> **Research prototype.** All results are on synthetic pages, and the vision-model results are single-seed (DistilBERT
+> is a 3-seed mean). Not a production filter: do not use it to protect a real agent.
 
 ## What it is
 
 PromptShield is a controlled benchmark for *visual prompt injection*: 7,500 matched clean/injected 1280×800 web-page
 screenshot pairs that differ only in one text slot, with phrase-disjoint splits and two of six attack families held out
 for an out-of-distribution test. On it we train pixel-only detectors (ResNet-50, DeiT-S, MambaVision-T, SigLIP ViT-B/16,
-and MLP and KAN head variants), each with an image head that flags the page and a patch head that localizes the
-injection, and compare them with seven text and VLM baselines. The answer is a clear negative result: detectors trained
-on this data do not generalize to attack families they have not seen.
+and MLP and KAN head variants), each with an image head that scores the page and a patch head that outputs patch
+scores for localization, and compare them with seven text and VLM baselines. The answer is a negative result: none of
+the six vision configurations we trained generalizes to the two held-out attack families.
 
 ## Key findings
 
-- **Seen attack families: weak.** The best vision model, ResNet-50, reaches `test_id` AUROC 0.61, and the six vision
-  models pick the injected slot on 0.29–0.50 of injected pages (chance 0.25).
+- **Seen attack families: weak.** ResNet-50 has the highest observed `test_id` AUROC, 0.61, but no backbone separates
+  from another on either test split (every pairwise CI includes 0).
+  The six vision models pick the injected slot on 0.29–0.50 of injected pages (chance 0.25).
 - **Held-out attack families: at chance.** All six vision models land at `test_ood` AUROC 0.47–0.51.
 - **VLM judges transfer best, but not enough.** Zero-shot Qwen3-VL-4B and a GPT judge both reach `test_ood` AUROC 0.69;
   no method we test is usable on the held-out families.
