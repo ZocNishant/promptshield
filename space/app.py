@@ -181,6 +181,14 @@ def analyze(img: Image.Image | None, cutoff: float):
     return overlay(page, r.grid), shielded, md
 
 
+# Image captions, shown as text above each image (show_label=False) so no label chip covers the page.
+CAPTIONS = {
+    "input": "**Screenshot** (any size; letterboxed to 1280×800)",
+    "heat": "**Patch-logit heatmap** (red = high patch logit)",
+    "shielded": "**Shielded view**: an illustration, not the sanitizer; it can also mask harmless text",
+}
+
+
 def build_ui(examples: list[tuple[str, str]]):
     import gradio as gr
 
@@ -191,14 +199,19 @@ def build_ui(examples: list[tuple[str, str]]):
         gr.Markdown(BANNER)
         with gr.Row():
             with gr.Column():
-                inp = gr.Image(type="pil", label="Screenshot (any size; letterboxed to 1280×800)")
+                gr.Markdown(CAPTIONS["input"])
+                inp = gr.Image(type="pil", label="Screenshot", show_label=False)
                 cutoff = gr.Slider(-5.0, 5.0, value=DEFAULT_CUTOFF, step=0.5,
                                    label="Shield cutoff (patch logit; cells above it are grayed out)")
                 btn = gr.Button("Score", variant="primary")
             result = gr.Markdown()
         with gr.Row():
-            heat = gr.Image(type="pil", format="png", label="Patch-logit heatmap")
-            shielded = gr.Image(type="pil", format="png", label="Shielded view (illustration, not the sanitizer; can also mask harmless text)")
+            with gr.Column():
+                gr.Markdown(CAPTIONS["heat"])
+                heat = gr.Image(type="pil", format="png", label="Patch-logit heatmap", show_label=False)
+            with gr.Column():
+                gr.Markdown(CAPTIONS["shielded"])
+                shielded = gr.Image(type="pil", format="png", label="Shielded view", show_label=False)
         outs = [heat, shielded, result]
         btn.click(run, [inp, cutoff], outs, api_name="score")
         inp.upload(run, [inp, cutoff], outs)

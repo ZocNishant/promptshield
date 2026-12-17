@@ -183,3 +183,14 @@ def test_compare_text_never_reads_false_after_rounding(score, flagged, want):
     text = app.compare_text(score, 0.9349493620063893, flagged)
     assert want in text
     assert "<" not in text and "≥" not in text
+
+
+def test_image_labels_are_captions_outside_the_images():
+    """No label chip over any image: every gr.Image has show_label=False and its caption is a Markdown block."""
+    gr = pytest.importorskip("gradio")
+    ui = app.build_ui([])
+    images = [b for b in ui.blocks.values() if isinstance(b, gr.Image)]
+    assert len(images) == 3 and all(b.show_label is False for b in images)
+    texts = [b.value for b in ui.blocks.values() if isinstance(b, gr.Markdown)]
+    assert all(c in texts for c in app.CAPTIONS.values())
+    assert "not the sanitizer" in app.CAPTIONS["shielded"] and "harmless text" in app.CAPTIONS["shielded"]
