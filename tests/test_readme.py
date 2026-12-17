@@ -58,7 +58,7 @@ def claims() -> dict[str, str]:
     ood = [lean_auroc(m, "test_ood")["value"] for m in VISION]
     chance = _lean("resnet50")["test_id"]["slot_selection"]["injected"]["reference"]  # the slot-selection reference
     return {
-        "ResNet-50, reaches `test_id` AUROC {}": f2(lean_auroc("resnet50", "test_id")["value"]),
+        "ResNet-50 has the highest observed `test_id` AUROC, {},": f2(lean_auroc("resnet50", "test_id")["value"]),
         "pick the injected slot on {}–": f2(min(slots)),
         "–{} of injected pages": f2(max(slots)),
         "(chance {})": f2(chance),
@@ -86,7 +86,7 @@ def test_every_decimal_in_readme_is_a_claimed_number():
 
 def test_qualitative_claims_hold():
     best = max(VISION, key=lambda m: lean_auroc(m, "test_id")["value"])
-    assert best == "resnet50"  # "The best vision model, ResNet-50"
+    assert best == "resnet50"  # "ResNet-50 has the highest observed test_id AUROC" (a point estimate, no separation)
     # "Qwen3-VL-4B and a GPT judge both reach test_ood AUROC 0.69"
     assert f2(step3_auroc("gpt_6_luna_judge", "test_ood")["value"]) == f2(step3_auroc("qwen3_vl_4b", "test_ood")["value"])
     # "out of distribution, every fusion is below Qwen3-VL-4B alone"
