@@ -155,8 +155,14 @@ def check_outputs_free(out: Path, ckpt_dir: Path) -> None:
         raise cli.InputError(f"{found[0]} already exists; outputs are never overwritten (delete it to re-run)")
 
 
-def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path):
-    """Build and train; returns the trained model. Fills ``run`` as it goes."""
+def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path, *, select_pairs=None, image_targets=None,
+          loss_sum=None):
+    """Build and train; returns the trained model. Fills ``run`` as it goes.
+
+    Hooks for the v2 distillation arms (``train.distill``); all default to the v1 recipe:
+    ``select_pairs(pairs) -> pairs`` runs after the train fraction and ``--max-train-pairs``, before the
+    schedule; ``image_targets(pairs) -> (n, 2) array`` replaces the hard image labels
+    (``data.update_batches``); ``loss_sum`` replaces ``train.loss.loss_sums``."""
     import torch
 
     from promptshield.models.heads import param_groups
@@ -178,6 +184,10 @@ def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path):
     pairs, subset = phrase_subset(load_train_pairs(dataset_root), args.train_fraction, args.seed)
     if args.max_train_pairs:
         pairs = pairs[: args.max_train_pairs]
+    if select_pairs is not None:
+        pairs = select_pairs(pairs)
+    targets = image_targets(pairs) if image_targets is not None else None
+    loss_sum = loss_sum or loss_sums
     seq = schedule(len(pairs), args.updates, args.seed)
     print(f"[{_now()}] train fraction {args.train_fraction}: {subset['attack_phrases']['kept']}/"
           f"{subset['attack_phrases']['total']} attack phrases (benign unfiltered: "
@@ -196,13 +206,13 @@ def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path):
 
     opt = make_opt(model)
     base_lrs = [g["lr"] for g in opt.param_groups]
-    batches = update_batches(pairs, seq, args.seed, device, args.workers)
+    batches = update_batches(pairs, seq, args.seed, device, args.workers, image_targets=targets)
     first = next(batches)
     if args.micro is not None:
         micro = args.micro
     elif cuda:
         micro = update.choose_micro_pairs(model, make_opt, first, MICRO_CANDIDATES, device, amp_dtype=amp_dtype,
-                                          loss_sum=loss_sums)
+                                          loss_sum=loss_sum)
     else:
         micro = PAIRS_PER_UPDATE
     run["micro_pairs"] = micro
@@ -220,7 +230,7 @@ def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path):
             for group, base in zip(opt.param_groups, base_lrs, strict=True):
                 group["lr"] = base * factor
             loss = update.accumulated_update(model, opt, batch, micro, device, amp_dtype=amp_dtype,
-                                             loss_sum=loss_sums)
+                                             loss_sum=loss_sum)
             epoch_losses.setdefault(u // per_epoch, []).append(loss)
             log.write(json.dumps({"update": u + 1, "loss": loss, "lr_factor": factor,
                                   "elapsed_s": round(time.perf_counter() - t0, 3)}) + "\n")
