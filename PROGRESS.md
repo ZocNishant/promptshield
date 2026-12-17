@@ -660,3 +660,8 @@ Format:
 - **Result:** the notebook ran on a Colab A100 40 GB: 8B val AUROC 0.6271 vs 4B 0.6565, 8B − 4B −0.0294, 95% CI [−0.0581, −0.0017]; both gates false → **keep 4B**, spec unchanged. Peak GPU memory 18,094 MiB; about 0.18 A100 h. Committed `results/v2-distill/teacher-8b-check/` (`decision.json`, `gpu_memory.json`, 8B val predictions and raw files) from Drive, with a DECISIONS entry; the decision was re-run locally and matches.
 - **Next:** Codex re-check; the human runs `uv run pytest` and merges. PR #63 goes ahead unchanged; the 4B train teacher file goes in its own results PR.
 - **Blockers:** None.
+
+## PR #TBD — distill-teacher-results — 2026-12-17
+- **Done:** Committed the 4B train teacher file and its run records from Drive into `results/v2-distill/teacher/` (`predictions-train.jsonl`, `raw/responses-train.jsonl`, `raw/environment-train.json`, `timing-pilot.json`, `bridge.json`). DECISIONS records the teacher file SHA-256 (`873922ad…d96a`), the counts (10,800 ok, 0 excluded pairs), the run environment and the train-target histogram by class. `configs/distill/approved_teacher.json` is filled with that digest (`status: approved`). The file passes PR #63's score-contract reader locally.
+- **Next:** Codex review; the human reads the histogram in DECISIONS, runs `uv run pytest` and merges. Then Stage A (PR #63) can train with `--teacher-sha256 873922adb8add0b43027e12b1304628f52d882f3d81f4d840a1b400d7d11d96a`.
+- **Blockers:** `configs/distill/approved_teacher.json` is also added (unset) by PR #63, so whichever PR merges second has an add/add conflict in that file: keep this PR's approved version.

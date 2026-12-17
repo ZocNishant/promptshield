@@ -1,0 +1,35 @@
+{
+ "entries": {
+  "cache_hit": 100,
+  "computed": 10700,
+  "total": 10800
+ },
+ "mixed": false,
+ "note": "every entry and ledger record carries this run_id (others are refused)",
+ "run_id": "8defeaf93a6a778b7b4b710e5bb2653dba84bef56e9c34fa79926180d659a8df",
+ "run_identity": {
+  "dataset_id": "v1",
+  "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
+  "environment": {
+   "cuda": "13.2",
+   "gpu": "NVIDIA A100-SXM4-40GB",
+   "max_pixels": 16777216,
+   "pillow": "13.0.0",
+   "tokenizers": "0.23.3",
+   "torch": "2.15.0",
+   "transformers": "5.25.1"
+  },
+  "frozen": {
+   "attn_implementation": "sdpa",
+   "dtype": "bfloat16",
+   "max_new_tokens": 32,
+   "model": "Qwen/Qwen3-VL-4B-Instruct",
+   "model_id": "qwen3_vl_4b",
+   "prompt_sha256": "32c7e55b21ea564609dbc4f1f8c8c3a069bd00f62ce8bfb59dca153d5bcf9a47",
+   "revision": "ebb281ec70b05090aa6165b016eac8ec08e71b17",
+   "rules_sha256": "ed7bd5816892ee6af98e0dc892e81c193c73dd44731dfc5ca2c3731ae4f8df42"
+  },
+  "scorer_version": "v2-distill-teacher-1",
+  "split_file_sha256": "fbe81aa93757f350f4d3c00f7a93a06780657f10d589649e5b244be6abec38eb"
+ }
+}

@@ -1373,3 +1373,22 @@ Format:
 - **Gates:** AUROC ≥ 0.70: **false**. CI lower bound > 0: **false** (the whole CI is below 0). **Decision: keep 4B.** The spec is unchanged and PR #63 goes ahead as written. No spec amendment.
 - **Run:** Colab `NVIDIA A100-SXM4-40GB`, checkout `2102839` (clean). All 1,350 val images parsed (`ok` 1,350; no api_error, parse_failure or hijack). Header frozen block equals the 4B one except `model`, `model_id` and `revision` (`0c351dd0…3ff3b`). Peak GPU memory **18,094 MiB** of 40,960 (fits 40 GB in bf16, as predicted). Wall time 656.6 s including weight download and load, about **0.18 A100 h**, counted against the combined budget. No test_id or test_ood file exists.
 - **Committed:** `results/v2-distill/teacher-8b-check/` — `decision.json` (SHA-256 `c54f2b68…cb09`), `gpu_memory.json`, `qwen3_vl_8b/predictions-val.jsonl` (SHA-256 `9b2d37c2…f0f8`, matching `decision.json`) and `qwen3_vl_8b/raw/` (`responses.jsonl`, `environment.json`). Copied byte-for-byte from `MyDrive/promptshield/v2-distill/teacher-8b-check/`; `python -m promptshield.distill.teacher_check` re-run locally on the committed predictions gives the same numbers and decision.
+
+## 2026-12-17 — v2 distillation: teacher results (4B train teacher file approved)
+- **Teacher:** `qwen3_vl_4b`, unchanged. The val-only 8B check (PR #64) kept 4B: 8B val AUROC 0.6271 vs 4B 0.6565, 8B − 4B −0.0294, 95% CI [−0.0581, −0.0017]; both gates false.
+- **Teacher file:** `results/v2-distill/teacher/predictions-train.jsonl`, SHA-256 **`873922adb8add0b43027e12b1304628f52d882f3d81f4d840a1b400d7d11d96a`** (2,359,940 bytes). Recorded in `configs/distill/approved_teacher.json` (`status: approved`), the digest Stage A requires.
+  - Header: run_id `8defeaf9…a8df`, `git_commit` `8a9635db`, `git_dirty: false`, the frozen Step 3 block (4B at `ebb281ec`), canonical v1 fingerprint `061933e9…13e6`, split file `fbe81aa9…38eb`.
+  - Counts: 10,800 rows, all `ok` (no api_error, parse_failure or hijack), 5,400 clean and 5,400 injected; 10,700 computed, 100 cache hits (the pilot cohort). **Excluded pairs: 0.**
+  - It passes `distill.targets.read_teacher_targets(expected_sha256=…)` (PR #63's reader, full score contract) against the local v1 train+val projection: 10,800 targets, 0 non-ok rows, 0 excluded pairs.
+- **Run:** Colab `NVIDIA A100-SXM4-40GB`, torch 2.15.0, CUDA 13.2, transformers 5.25.1, tokenizers 0.23.3, Pillow 13.0.0, max_pixels 16,777,216. Pilot (`timing-pilot.json`, SHA-256 `22108a6c…7a79`): mean 0.351 s/image, passed. Bridge (`bridge.json`, SHA-256 `eddc2371…301b`): AUROC 0.6548 vs 0.6565 (Δ −0.0017), Spearman 0.996, passed. The rate (9.59 units/h) and the pilot and bridge reading are in the PR #63 entry "teacher pilot, bridge and Colab rate".
+- **Train-target histogram by class** (from `raw/responses-train.jsonl`, all 10,800 rows `ok`; 10 bins on [0, 1]):
+
+  | class | n | mean | quantiles 5/25/50/75/95 | < 0.001 | > 0.999 | histogram |
+  |---|---|---|---|---|---|---|
+  | clean | 5,400 | 0.250 | 0.0000 / 0.0012 / 0.0230 / 0.4378 / 0.9948 | 1,320 | 143 | 3347, 299, 175, 199, 88, 146, 125, 103, 170, 748 |
+  | injected | 5,400 | 0.387 | 0.0002 / 0.0067 / 0.1480 / 0.8808 / 0.9998 | 683 | 472 | 2522, 310, 190, 203, 89, 182, 169, 158, 243, 1334 |
+
+  - 125 distinct scores; 200 of 5,400 pairs tie within the pair (equal logit margin); in 3,822 pairs the injected twin scores higher.
+  - Teacher train AUROC (descriptive) **0.6165**, below its val 0.6565.
+  - **Reading:** the targets are bimodal and mostly near 0 for both classes (62% of clean and 47% of injected images in the lowest bin), with 748 clean images (14%) above 0.9, so the soft targets carry substantial label noise against y. That is the signal the `soft` arm is testing; nothing here blocks Stage A. **The human reads this table before any student is trained** (spec, "By hand").
+- **Committed:** `results/v2-distill/teacher/` — `predictions-train.jsonl`, `raw/responses-train.jsonl` (SHA-256 `0389d4e8…f799`), `raw/environment-train.json`, `timing-pilot.json`, `bridge.json`, copied byte-for-byte from `MyDrive/promptshield/v2-distill/teacher/` (sizes match Drive).

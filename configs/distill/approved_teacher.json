@@ -1,0 +1,9 @@
+{
+ "decision": "DECISIONS.md, 2026-12-17 — v2 distillation: teacher results (4B train teacher file approved)",
+ "format": "promptshield-approved-teacher/1",
+ "model_id": "qwen3_vl_4b",
+ "note": "Written after the teacher decision: the val-only 8B check (PR #64) kept 4B (both gates false), and the 4B train scores pass the score contract (10,800 rows ok, 0 excluded pairs).",
+ "sha256": "873922adb8add0b43027e12b1304628f52d882f3d81f4d840a1b400d7d11d96a",
+ "source": "results/v2-distill/teacher/predictions-train.jsonl",
+ "status": "approved"
+}
