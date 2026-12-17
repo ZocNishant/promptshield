@@ -36,10 +36,14 @@ autocast on or off), the cuDNN/TF32 settings read after training set them, and t
 ``distill.matched`` refuses a cross-arm comparison when any of them differ.
 
 **Resume** (``--resume-dir``, ``--save-every``; ``train.resume``): the full training state is saved every
-N updates and after the last; a rerun with the same run identity resumes from it and ends with the same
-weights. A saved state of another run, or of a finished one, is refused (exit 2) before anything is
-built. ``run.json`` records the resume under ``resume`` (not part of the recipe or the config hash), and
-the matched recipe in force at the end must equal the one saved with the state, or nothing is published.
+N updates and after the last; a rerun with the same run identity is the **same recipe resumed** from the
+newest complete snapshot (bit-identical to an uninterrupted run on CPU; not claimed on CUDA). A
+resumable run refuses a dirty checkout and any output, checkpoint or resume folder inside the checkout.
+The identity and the matched recipe (precision, backend) are checked against the snapshots before any
+is loaded or written; another run's snapshot, or a finished run, is refused (exit 2) and the folder is
+left untouched. ``run.json`` records ``resumed`` and ``resumed_from_update`` (and ``resume``), outside
+the recipe and the config hash. ``DONE.json`` is not written here: the notebook writes it with
+``python -m promptshield.train.resume finish`` after the final outputs are copied off the VM and verified.
 
 This step scores **val only** and publishes the ``val_clean_fpr<=0.05`` record. Test scoring waits
 for the seed plan and the Stage B freeze (spec "Combined GPU budget", Leakage rule 5); ``run.json``
@@ -218,9 +222,33 @@ def run_identity(args, dataset: EvalDataset, dev: dict, targets: TeacherTargets,
             "git_commit": git.commit, "git_dirty": git.dirty, "environment": env_identity(environment)}
 
 
-def matched_record(amp: bool, micro: int) -> dict:
-    """The matched recipe (``distill.matched``) as it stands: precision, cuDNN/TF32 settings, micro-batch."""
-    return {"precision": precision_record(amp), "backend": backend_record(), "micro_pairs": micro}
+def matched_record(amp: bool) -> dict:
+    """The matched recipe (``distill.matched``) in force: precision and cuDNN/TF32 settings (the micro-batch
+    is chosen on the first update and kept by a resume)."""
+    return {"precision": precision_record(amp), "backend": backend_record()}
+
+
+def checkout_changes(repo: Path = REPO) -> list[str]:
+    """Every change in the code checkout, untracked files included (``results/`` is not exempt here)."""
+    import subprocess
+
+    proc = subprocess.run(["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=all"],
+                          capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        return [f"git status failed: {proc.stderr.strip()}"]
+    return [line for line in proc.stdout.splitlines() if line.strip()]
+
+
+def check_resumable(args, repo: Path = REPO) -> None:
+    """Plain words: a resumable run needs a clean checkout (its identity holds only the commit) and keeps
+    every output outside the checkout (so the checkout stays clean across reruns)."""
+    changes = checkout_changes(repo)
+    if changes:
+        raise cli.InputError(f"--resume-dir needs a clean checkout; {repo} has changes: {changes[:5]}")
+    root = Path(repo).resolve()
+    for name, path in (("--out", args.out), ("--checkpoint-dir", args.checkpoint_dir), ("--resume-dir", args.resume_dir)):
+        if Path(path).resolve().is_relative_to(root):
+            raise cli.InputError(f"{name} {path} is inside the code checkout {root}; resumable runs write outside it")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -256,6 +284,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--repo", type=Path, default=REPO)
         args = p.parse_args(argv)
         check_spec()  # first: nothing is read or built for a spec that isn't the pre-registered one
+        if args.resume_dir is not None:
+            check_resumable(args)  # before any snapshot is read
         teacher_sha = approved.check_approved(args.teacher_sha256, REPO / approved.APPROVED_TEACHER_FILE)
         args.train_fraction = 1.0  # train.run's scaling ablation is not part of this step
         if args.updates < 1 or not 1 <= args.warmup <= args.updates:
@@ -317,18 +347,15 @@ def _run(args, dataset: EvalDataset, dev: dict, targets: TeacherTargets, resume=
 
     model, amp = train(args, dataset.root, dev, run, args.checkpoint_dir / LOG_FILE, select_pairs=select,
                        image_targets=image_targets, loss_sum=no_hinge_loss_sums, pairs=view_train_pairs(dataset),
-                       resume=resume, recipe_record=lambda amp: matched_record(amp, run["micro_pairs"]))
+                       resume=resume, recipe_record=matched_record)
     # the matched recipe (distill.matched): what was in force, read after train set it
-    final = matched_record(amp, run["micro_pairs"])
-    run["recipe"].update(precision=final["precision"], backend=final["backend"], micro_pairs=final["micro_pairs"])
-    if resume is not None and run["resume"]["resumed"]:
-        saved = run["resume"].pop("recipe_at_save")
-        if saved != final:
-            raise RuntimeError(f"resumed run: the matched recipe at the end {final} differs from the one saved with "
-                               f"the state {saved}; nothing is published")
+    final = matched_record(amp)
+    run["recipe"].update(precision=final["precision"], backend=final["backend"], micro_pairs=run["micro_pairs"])
+    if resume is not None:
+        resume.check_recipe(final)  # the bound recipe (checked before loading and before every save) still holds
         run["resume"]["recipe_verified"] = True
-    elif resume is not None:
-        run["resume"].pop("recipe_at_save")
+        run["resumed"] = run["resume"]["resumed"]
+        run["resumed_from_update"] = run["resume"]["resumed_from_update"]
     ckpt = args.checkpoint_dir / CHECKPOINT
     torch.save(model.state_dict(), ckpt)
     run["checkpoint_sha256"] = sha256_file(ckpt)
@@ -350,8 +377,6 @@ def _run(args, dataset: EvalDataset, dev: dict, targets: TeacherTargets, resume=
     run["patch_grids_sha256"] = {s: sha256_file(args.checkpoint_dir / f"patch_grids-{s}.npz") for s in SCORED_SPLITS}
     run["finished_at"] = _now()
     (args.out / RUN_FILE).write_text(json.dumps(run, indent=1, sort_keys=True, default=str) + "\n", encoding="utf-8")
-    if resume is not None:
-        resume.mark_done({"run_json_sha256": sha256_file(args.out / RUN_FILE), "weights_sha256": run["checkpoint_sha256"]})
     print(f"[{_now()}] {args.arm} seed {args.seed}: wrote {args.out} (val only) and {ckpt}", flush=True)
 
 

@@ -544,10 +544,16 @@ def test_matched_refuses_a_run_without_the_record():
         check_matched([_matched_run(), old])
 
 
-# --- resume: a cut-off run restarts from its last saved state -------------------------------------------------------
+# --- resume: a cut-off run restarts from its newest complete snapshot ------------------------------------------------
 
 class _Disconnect(RuntimeError):
     pass
+
+
+@pytest.fixture
+def clean_checkout(monkeypatch):
+    """Resumable runs refuse a dirty checkout; the developer's tree may be dirty, so tests start clean."""
+    monkeypatch.setattr(d, "checkout_changes", lambda repo=None: [])
 
 
 def _resume_args(fx, teacher, root: Path, resume: Path | None, *extra, arm="hard", seed=0):
@@ -596,13 +602,28 @@ def _weights(root: Path) -> dict:
     return torch.load(root / "ckpt" / "model.pt", map_location="cpu", weights_only=True)
 
 
+def _same_weights(a: Path, b: Path) -> bool:
+    import torch
+
+    wa, wb = _weights(a), _weights(b)
+    return wa.keys() == wb.keys() and all(torch.equal(wa[k], wb[k]) for k in wa)
+
+
+def _folder_bytes(folder: Path) -> dict:
+    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(folder.iterdir()) if p.is_file()}
+
+
+def _snaps(folder: Path) -> list[int]:
+    return sorted(int(p.name.split("-")[1]) for p in folder.glob("snap-*.pt"))
+
+
 @pytest.mark.ml
 @pytest.mark.parametrize("stochastic", [False, True])
-def test_interrupt_and_resume_gives_identical_weights(fx, tmp_path, monkeypatch, stochastic):
-    """A CPU run cut off after update 3 (state saved at 2) and rerun resumes at update 2 and ends with
-    exactly the weights, losses, val scores and config hash of an uninterrupted run (with and without
-    saving states). ``stochastic``: every update draws from the torch RNG, so the RNG restore is tested."""
-    import torch
+def test_interrupt_and_resume_gives_identical_weights(fx, tmp_path, monkeypatch, clean_checkout, stochastic):
+    """A CPU run cut off after update 3 (snapshot at 2) and rerun resumes at update 2 and ends with exactly
+    the weights, losses, val scores and config hash of an uninterrupted run (with and without snapshots).
+    ``stochastic``: every update draws from the torch RNG, so the RNG restore is tested."""
+    from promptshield.train import resume as rs
 
     _native_pages(fx)
     teacher, _ = _teacher_file(fx, tmp_path / "teacher.jsonl", monkeypatch)
@@ -615,15 +636,11 @@ def test_interrupt_and_resume_gives_identical_weights(fx, tmp_path, monkeypatch,
         restore = _cut_after(monkeypatch, 3)
         assert d.main(_resume_args(fx, teacher, cut, cut / "resume", arm=arm)) == 1
         restore()
-        pointer = json.loads((cut / "resume" / "state.json").read_text())
-        assert pointer["update"] == 2 and pointer["state"] == "state-000002.pt"
+        assert _snaps(cut / "resume") == [2]
         assert not (cut / "out" / "run.json").exists() and not (cut / "ckpt" / "model.pt").exists()
         assert d.main(_resume_args(fx, teacher, cut, cut / "resume", arm=arm)) == 0
 
-        ref = _weights(plain)
-        for root in (whole, cut):
-            got = _weights(root)
-            assert got.keys() == ref.keys() and all(torch.equal(got[k], ref[k]) for k in ref), root
+        assert _same_weights(plain, whole) and _same_weights(plain, cut)
         runs = {r: json.loads((r / "out" / "run.json").read_text()) for r in (plain, whole, cut)}
         assert len({r["frozen"]["config_sha256"] for r in runs.values()}) == 1
         assert len({r["frozen"]["weights_sha256"] for r in runs.values()}) == 1
@@ -635,27 +652,29 @@ def test_interrupt_and_resume_gives_identical_weights(fx, tmp_path, monkeypatch,
                                                   .splitlines()[1:])] for r in (plain, cut)}
         assert scores[plain] == scores[cut]
 
-        assert "resume" not in runs[plain]
-        assert runs[whole]["resume"]["resumed"] is False and runs[whole]["resume"]["resumed_from_update"] is None
+        assert "resume" not in runs[plain] and "resumed" not in runs[plain]
+        assert runs[whole]["resumed"] is False and runs[whole]["resumed_from_update"] is None
+        assert runs[cut]["resumed"] is True and runs[cut]["resumed_from_update"] == 2
         rec = runs[cut]["resume"]
-        assert rec["resumed"] is True and rec["resumed_from_update"] == 2 and rec["recipe_verified"] is True
-        assert [h["from_update"] for h in rec["resumes"]] == [2]
+        assert rec["resumed"] is True and rec["recipe_verified"] is True and "same recipe resumed" in rec["equivalence"]
+        assert [h["from_update"] for h in rec["resumes"]] == [2] and rec["resumes"][0]["found_by"] == "pointer"
         assert rec["identity_sha256"] == runs[whole]["resume"]["identity_sha256"]
         assert runs[cut]["recipe"] == runs[plain]["recipe"]
-        assert (cut / "resume" / "DONE.json").is_file()
-        assert sorted(p.name for p in (cut / "resume").iterdir()) == ["DONE.json", "state-000005.pt", "state.json"]
+        assert _snaps(cut / "resume") == [4, 5]  # the two newest complete generations are kept
+        assert not (cut / "resume" / rs.DONE).exists()  # DONE.json is written by finish, after the copy
 
 
 @pytest.mark.ml
 @pytest.mark.parametrize("change", [("--seed", "1"), ("--arm", "soft"), ("--updates", "6"), ("--max-train-pairs", "16")])
-def test_resume_refuses_another_runs_partial_state(fx, tmp_path, monkeypatch, change):
+def test_resume_refuses_another_runs_snapshot_and_leaves_it_untouched(fx, tmp_path, monkeypatch, clean_checkout,
+                                                                      change):
     _native_pages(fx)
     teacher, _ = _teacher_file(fx, tmp_path / "teacher.jsonl", monkeypatch)
     resume = tmp_path / "resume"
     restore = _cut_after(monkeypatch, 3)
     assert d.main(_resume_args(fx, teacher, tmp_path / "first", resume)) == 1
     restore()
-    before = sorted(p.name for p in resume.iterdir())
+    before = _folder_bytes(resume)
     other = _resume_args(fx, teacher, tmp_path / "second", resume)
     flag, value = change
     if flag == "--arm":
@@ -664,25 +683,247 @@ def test_resume_refuses_another_runs_partial_state(fx, tmp_path, monkeypatch, ch
         other += [flag, value]
     assert d.main(other) == 2
     assert not (tmp_path / "second").exists()  # refused before anything is built or written
-    assert sorted(p.name for p in resume.iterdir()) == before  # the partial run is left alone, not reused
+    assert _folder_bytes(resume) == before  # the partial run is left alone, byte for byte
 
 
 @pytest.mark.ml
-def test_resume_refuses_a_finished_run_and_a_damaged_state(fx, tmp_path, monkeypatch):
+def test_changed_backend_recipe_is_refused_before_loading_or_writing(fx, tmp_path, monkeypatch, clean_checkout):
+    """Codex #66 reproduction: a resume under a changed backend record used to take updates, replace the
+    snapshot and fail only at the end, after which the next resume published it. Now it is refused before
+    any snapshot is loaded or written, and a later resume under the original recipe still works."""
+    from promptshield.train import resume as rs
+
     _native_pages(fx)
     teacher, _ = _teacher_file(fx, tmp_path / "teacher.jsonl", monkeypatch)
-    done = tmp_path / "done"
-    assert d.main(_resume_args(fx, teacher, done, done / "resume")) == 0
-    assert d.main(_resume_args(fx, teacher, tmp_path / "again", done / "resume")) == 2
-
-    cut = tmp_path / "cut"
+    cut, plain = tmp_path / "cut", tmp_path / "plain"
     restore = _cut_after(monkeypatch, 3)
     assert d.main(_resume_args(fx, teacher, cut, cut / "resume")) == 1
     restore()
-    state = cut / "resume" / "state-000002.pt"
-    state.write_bytes(state.read_bytes() + b"x")  # not the file the pointer names
+    before = _folder_bytes(cut / "resume")
+    real_backend = d.backend_record
+    monkeypatch.setattr(d, "backend_record", lambda: {**real_backend(), "cudnn_benchmark": "changed"})
+    loads = []
+    monkeypatch.setattr(rs, "load_state_bytes", lambda data: loads.append(1))
     assert d.main(_resume_args(fx, teacher, cut, cut / "resume")) == 2
+    assert loads == [] and _folder_bytes(cut / "resume") == before
     assert not (cut / "out" / "run.json").exists()
+    monkeypatch.undo()  # the original recipe again (and the real loader)
+    _teacher_file(fx, tmp_path / "teacher.jsonl", monkeypatch)
+    monkeypatch.setattr(d, "checkout_changes", lambda repo=None: [])
+    assert d.main(_resume_args(fx, teacher, cut, cut / "resume")) == 0
+    assert d.main(_resume_args(fx, teacher, plain, None)) == 0
+    assert _same_weights(plain, cut)
+
+
+@pytest.mark.ml
+@pytest.mark.parametrize("damage", ["no_pointer", "torn_pointer", "stale_pointer", "torn_newest_state",
+                                    "newest_meta_only"])
+def test_resume_falls_back_to_the_newest_complete_snapshot(fx, tmp_path, monkeypatch, clean_checkout, damage):
+    """Cut after update 4 (snapshots at 2 and 4), damage the folder as a disconnect between writes could,
+    and resume: the newest complete generation is used, and the result equals an uninterrupted run."""
+    from promptshield.train import resume as rs
+
+    _native_pages(fx)
+    teacher, _ = _teacher_file(fx, tmp_path / "teacher.jsonl", monkeypatch)
+    cut, plain = tmp_path / "cut", tmp_path / "plain"
+    folder = cut / "resume"
+    restore = _cut_after(monkeypatch, 4)
+    assert d.main(_resume_args(fx, teacher, cut, folder)) == 1
+    restore()
+    assert _snaps(folder) == [2, 4]
+    newest = max(folder.glob("snap-000004-*.pt"))
+    expect = 4
+    if damage == "no_pointer":
+        (folder / rs.POINTER).unlink()
+    elif damage == "torn_pointer":
+        (folder / rs.POINTER).write_bytes(b'{"format": "promptshield-train-res')
+    elif damage == "stale_pointer":  # cut after the snapshot was written, before the pointer was replaced
+        older = max(folder.glob("snap-000002-*.json"))
+        meta = json.loads(older.read_text())
+        (folder / rs.POINTER).write_text(json.dumps({"format": rs.FORMAT, "meta": older.name,
+                                                     "state_sha256": meta["state_sha256"], "update": 2}))
+    elif damage == "torn_newest_state":
+        newest.write_bytes(newest.read_bytes()[:100])
+        expect = 2
+    elif damage == "newest_meta_only":  # cut after the meta was written, before the state file
+        newest.unlink()
+        expect = 2
+    assert d.main(_resume_args(fx, teacher, cut, folder)) == 0
+    assert d.main(_resume_args(fx, teacher, plain, None)) == 0
+    assert _same_weights(plain, cut)
+    run = json.loads((cut / "out" / "run.json").read_text())
+    assert run["resumed_from_update"] == expect
+
+
+@pytest.mark.ml
+def test_done_is_written_last_by_finish_and_a_finished_run_is_refused(fx, tmp_path, monkeypatch, clean_checkout):
+    import shutil
+
+    from promptshield.train import resume as rs
+
+    _native_pages(fx)
+    teacher, _ = _teacher_file(fx, tmp_path / "teacher.jsonl", monkeypatch)
+    run_root, folder = tmp_path / "run", tmp_path / "resume"
+    assert d.main(_resume_args(fx, teacher, run_root, folder)) == 0
+    assert not (folder / rs.DONE).exists()
+    drive = tmp_path / "drive"
+    shutil.copytree(run_root / "out", drive / "results", ignore=shutil.ignore_patterns(".lock"))
+    shutil.copytree(run_root / "ckpt", drive / "checkpoints")
+    good = (drive / "checkpoints" / "model.pt").read_bytes()
+    (drive / "checkpoints" / "model.pt").write_bytes(good[:-1])  # a torn copy
+    with pytest.raises(rs.ResumeRefused, match="checkpoint_sha256"):
+        rs.finish(folder, drive / "results", drive / "checkpoints")
+    assert not (folder / rs.DONE).exists()
+    (drive / "checkpoints" / "model.pt").write_bytes(good)
+    assert rs.main(["finish", "--resume-dir", str(folder), "--results", str(drive / "results"),
+                    "--checkpoints", str(drive / "checkpoints")]) == 0
+    done = json.loads((folder / rs.DONE).read_text())
+    assert done["weights_sha256"] == hashlib.sha256(good).hexdigest()
+    before = _folder_bytes(folder)
+    assert d.main(_resume_args(fx, teacher, tmp_path / "again", folder)) == 2
+    assert _folder_bytes(folder) == before
+
+
+@pytest.mark.ml
+def test_finish_refuses_before_the_last_update(fx, tmp_path, monkeypatch, clean_checkout):
+    from promptshield.train import resume as rs
+
+    _native_pages(fx)
+    teacher, _ = _teacher_file(fx, tmp_path / "teacher.jsonl", monkeypatch)
+    done_root, cut = tmp_path / "done", tmp_path / "cut"
+    assert d.main(_resume_args(fx, teacher, done_root, None)) == 0
+    restore = _cut_after(monkeypatch, 3)
+    assert d.main(_resume_args(fx, teacher, cut, cut / "resume")) == 1
+    restore()
+    with pytest.raises(rs.ResumeRefused):
+        rs.finish(cut / "resume", done_root / "out", done_root / "ckpt")
+    assert not (cut / "resume" / rs.DONE).exists()
+
+
+@pytest.mark.ml
+@pytest.mark.parametrize("case", ["dirty", "resume_in_checkout", "out_in_checkout"])
+def test_resumable_run_refuses_a_dirty_checkout_or_outputs_inside_it(fx, tmp_path, monkeypatch, case):
+    _native_pages(fx)
+    teacher, _ = _teacher_file(fx, tmp_path / "teacher.jsonl", monkeypatch)
+    inside = REPO / "results" / f"never-created-{os.getpid()}"
+    if case == "dirty":
+        monkeypatch.setattr(d, "checkout_changes", lambda repo=None: ["?? results/v2-distill/hard/"])
+        args = _resume_args(fx, teacher, tmp_path / "run", tmp_path / "resume")
+    else:
+        monkeypatch.setattr(d, "checkout_changes", lambda repo=None: [])
+        args = _resume_args(fx, teacher, tmp_path / "run", inside if case == "resume_in_checkout" else tmp_path / "r")
+        if case == "out_in_checkout":
+            args[args.index("--out") + 1] = str(inside)
+    assert d.main(args) == 2
+    assert not inside.exists() and not (tmp_path / "resume").exists() and not (tmp_path / "run").exists()
+
+
+def test_checkout_changes_counts_untracked_results(tmp_path):
+    import subprocess
+
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    assert d.checkout_changes(tmp_path) == []
+    (tmp_path / "results" / "v2-distill" / "hard").mkdir(parents=True)
+    (tmp_path / "results" / "v2-distill" / "hard" / "run.json").write_text("{}")
+    assert d.checkout_changes(tmp_path) == ["?? results/v2-distill/hard/run.json"]
+
+
+def test_identity_includes_numpy_and_pillow():
+    from promptshield.train.resume import env_identity
+
+    ident = env_identity({"gpu": "NVIDIA A100-SXM4-40GB", "gpu_uuid": "GPU-1", "cpu_count": 12})
+    assert ident["numpy"] and ident["pillow"] and ident["gpu"] == "NVIDIA A100-SXM4-40GB"
+    assert "gpu_uuid" not in ident and "cpu_count" not in ident
+
+
+# --- RNG states: deserialized on the CPU, restored as CPU byte tensors (Codex #66 P1) --------------------------------
+
+def _draws(device: str) -> tuple:
+    import random
+
+    import torch
+
+    return (torch.rand(4).tolist(), torch.rand(4, device=device).tolist() if device != "cpu" else None,
+            np.random.random(3).tolist(), [random.random() for _ in range(3)])
+
+
+@pytest.mark.ml
+def test_rng_load_path_on_cpu(monkeypatch):
+    """Every stream (torch CPU, NumPy, Python) continues exactly after save -> load -> restore, the load
+    deserializes on the CPU, and the restored torch states are CPU byte tensors."""
+    import io
+
+    import torch
+
+    from promptshield.train import resume as rs
+
+    torch.manual_seed(1), np.random.seed(2), __import__("random").seed(3)
+    state = {"rng": rs.capture_rng("cpu")}
+    expected = _draws("cpu")
+    buf = io.BytesIO()
+    torch.save(state, buf)
+    seen = []
+    real_load = torch.load
+    monkeypatch.setattr(torch, "load", lambda *a, **kw: seen.append(kw.get("map_location")) or real_load(*a, **kw))
+    loaded = rs.load_state_bytes(buf.getvalue())
+    assert seen == ["cpu"]
+    assert loaded["rng"]["torch_cpu"].device.type == "cpu" and loaded["rng"]["torch_cpu"].dtype == torch.uint8
+    _draws("cpu")  # move every stream on
+    rs.restore_rng(loaded["rng"], "cpu")
+    assert _draws("cpu") == expected
+
+
+@pytest.mark.ml
+def test_rng_states_are_restored_as_cpu_byte_tensors():
+    """The bug Codex found: ``map_location=device`` put the RNG states on the GPU, which the setters refuse.
+    Even states that come back on another device are restored as CPU byte tensors."""
+    import torch
+
+    from promptshield.train import resume as rs
+
+    torch.manual_seed(5)
+    rng = rs.capture_rng("cpu")
+    expected = _draws("cpu")
+    moved = {**rng, "torch_cpu": rng["torch_cpu"].to(torch.int64)}  # wrong dtype, as a remap could leave it
+    rs.restore_rng(moved, "cpu")
+    assert _draws("cpu") == expected
+
+
+@pytest.mark.ml
+def test_cuda_snapshot_round_trip():
+    """CUDA path (skipped without CUDA): a snapshot of a CUDA model, AdamW state and CUDA RNG goes through
+    the real save/load and resumes the same next step and the same next CUDA draws."""
+    torch = pytest.importorskip("torch")
+    if not torch.cuda.is_available():
+        pytest.skip("needs CUDA")
+    import io
+
+    from promptshield.train import resume as rs
+
+    dev = "cuda"
+    torch.manual_seed(0)
+    model = torch.nn.Linear(4, 1).to(dev)
+    opt = torch.optim.AdamW(model.parameters(), lr=1e-2)
+    model(torch.randn(8, 4, device=dev)).sum().backward()
+    opt.step()
+    opt.zero_grad()
+    buf = io.BytesIO()
+    torch.save({"model": model.state_dict(), "optimizer": opt.state_dict(), "rng": rs.capture_rng(dev)}, buf)
+
+    def step(m, o):
+        m(torch.randn(8, 4, device=dev)).sum().backward()
+        o.step()
+        return [p.detach().clone() for p in m.parameters()], torch.rand(3, device=dev).tolist()
+
+    expected = step(model, opt)
+    state = rs.load_state_bytes(buf.getvalue())
+    model2 = torch.nn.Linear(4, 1).to(dev)
+    model2.load_state_dict(state["model"])
+    opt2 = torch.optim.AdamW(model2.parameters(), lr=1e-2)
+    opt2.load_state_dict(state["optimizer"])
+    rs.restore_rng(state["rng"], dev)
+    got = step(model2, opt2)
+    assert all(torch.equal(a, b) for a, b in zip(expected[0], got[0], strict=True)) and expected[1] == got[1]
 
 
 def test_update_batches_start_where_the_schedule_says(fx):
@@ -757,6 +998,15 @@ def test_notebook_writes_outputs_outside_the_checkout_and_resumes_from_drive():
     assert "'--resume-dir', RESUME, '--save-every', str(SAVE_EVERY)" in code
     train_at = code.index("'promptshield.train.distill'")
     assert code.index("the run left files in the checkout", train_at) > train_at
+
+
+def test_notebook_marks_the_run_finished_only_after_the_verified_drive_copy():
+    """Codex #66 P2: DONE.json is written last, by ``train.resume finish``, after every copied file is verified."""
+    code = "\n".join(_code())
+    order = [code.index(s) for s in ("shutil.copytree(CKPT", "if sha256_of(src_path) != sha256_of(dst_path):",
+                                     "'promptshield.train.resume', 'finish'")]
+    assert order == sorted(order)
+    assert "--resume-dir', RESUME," in code and "mark_done" not in code
 
 
 DRIVE_RUN_LINE = "DRIVE_RUN = os.path.join(DRIVE, 'v2-distill', 'students', RUN_NAME)"

@@ -167,10 +167,10 @@ def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path, *, sel
     train+val view).
 
     ``resume`` (a ``train.resume.Resume``, default off) saves the full training state every
-    ``resume.every`` updates and after the last, and resumes from a saved state of the same identity
-    (the data identity is bound here: schedule, pairs, targets). ``recipe_record(amp) -> dict`` (the
-    matched recipe) is saved with each state; ``run["resume"]["recipe_at_save"]`` gives the one saved in
-    the state resumed from, for the caller to compare with the final one."""
+    ``resume.every`` updates and after the last, and resumes from a snapshot of the same identity. The
+    data identity (schedule, pairs, targets) and the matched recipe in force (``recipe_record(amp) ->
+    dict``: precision and backend settings) are bound here and checked against every snapshot's meta
+    **before** any snapshot is loaded or written; the recipe is checked again before every save."""
     import torch
 
     from promptshield.models.heads import param_groups
@@ -217,17 +217,20 @@ def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path, *, sel
     base_lrs = [g["lr"] for g in opt.param_groups]
     saved = None
     if resume is not None:
-        state_path = resume.bind({"schedule_sha256": run["data"]["schedule_sha256"], "train_pairs": len(pairs),
-                                  "updates": args.updates, "kept_phrases_sha256": subset["kept_phrases_sha256"],
-                                  "image_targets_sha256": None if targets is None else hashlib.sha256(
-                                      np.ascontiguousarray(targets, dtype=np.float32).tobytes()).hexdigest()})
-        if state_path is not None:
-            saved = resume.load(state_path, device)
+        recipe = recipe_record(amp_dtype is not None) if recipe_record is not None else None
+        gen = resume.bind({"schedule_sha256": run["data"]["schedule_sha256"], "train_pairs": len(pairs),
+                           "updates": args.updates, "kept_phrases_sha256": subset["kept_phrases_sha256"],
+                           "image_targets_sha256": None if targets is None else hashlib.sha256(
+                               np.ascontiguousarray(targets, dtype=np.float32).tobytes()).hexdigest(),
+                           "matched_recipe": recipe})
+        if gen is not None:
+            saved = resume.load(gen)  # on the CPU; the model and optimizer loaders place their own tensors
             model.load_state_dict(saved["model"])
             opt.load_state_dict(saved["optimizer"])
             if [float(x) for x in saved["base_lrs"]] != [float(x) for x in base_lrs]:
                 raise FloatingPointError(f"saved base learning rates {saved['base_lrs']} differ from {base_lrs}")
-            print(f"[{_now()}] resuming from update {saved['update']}/{args.updates} ({state_path})", flush=True)
+            print(f"[{_now()}] resuming from update {saved['update']}/{args.updates} ({gen.state_path.name}, "
+                  f"found by {resume.found_by})", flush=True)
     start = saved["update"] if saved else 0
     batches = update_batches(pairs, seq, args.seed, device, args.workers, image_targets=targets, start=start)
     first = next(batches) if start < args.updates else None  # creating the loader draws from the CPU RNG
@@ -249,7 +252,9 @@ def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path, *, sel
     losses: list[float] = [float(x) for x in saved["losses"]] if saved else []
     log_rows: list[dict] = list(saved["log"]) if saved else []
     if saved:  # after the loader exists, as in the uninterrupted run at this update
-        update._set_rng_state((saved["rng_cpu"], saved.get("rng_cuda")), device)
+        from promptshield.train.resume import restore_rng
+
+        restore_rng(saved["rng"], device)
     offset = float(saved["elapsed_s"]) if saved else 0.0
     t0 = time.perf_counter()
     with open(log_path, "w", encoding="utf-8") as log:
@@ -268,13 +273,14 @@ def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path, *, sel
             log.write(json.dumps(row) + "\n")
             if resume is not None and resume.due(u + 1, args.updates):
                 log.flush()
-                cpu_rng, cuda_rng = update._rng_state(device)
+                from promptshield.train.resume import capture_rng
+
+                resume.check_recipe(recipe_record(amp_dtype is not None) if recipe_record is not None else None)
                 resume.save({"update": u + 1, "updates": args.updates, "model": model.state_dict(),
                              "optimizer": opt.state_dict(), "base_lrs": [float(x) for x in base_lrs],
-                             "rng_cpu": cpu_rng, "rng_cuda": cuda_rng, "micro": micro,
+                             "rng": capture_rng(device), "micro": micro,
                              "data_position": (u + 1) * PAIRS_PER_UPDATE, "losses": losses, "log": log_rows,
-                             "elapsed_s": elapsed,
-                             "recipe": None if recipe_record is None else recipe_record(amp_dtype is not None)})
+                             "elapsed_s": elapsed})
             if (u + 1) % args.print_every == 0 or u + 1 == args.updates:
                 recent = losses[(u // per_epoch) * per_epoch:][-args.print_every:]
                 rate = (u + 1 - start) / (time.perf_counter() - t0)
@@ -287,7 +293,7 @@ def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path, *, sel
         torch.cuda.synchronize(device)
     run["train_seconds"] = offset + time.perf_counter() - t0
     if resume is not None:
-        run["resume"] = {**resume.record(), "recipe_at_save": saved.get("recipe") if saved else None}
+        run["resume"] = resume.record()
     run["epoch_mean_loss"] = {str(e + 1): sum(v) / len(v) for e, v in sorted(epoch_losses.items())}
     if cuda:
         run["peak_alloc_bytes"] = torch.cuda.max_memory_allocated(device)
