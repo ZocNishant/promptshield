@@ -35,16 +35,6 @@ dropped from every arm (Score contracts rule 4), so all arms train on the same p
 autocast on or off), the cuDNN/TF32 settings read after training set them, and the micro-batch;
 ``distill.matched`` refuses a cross-arm comparison when any of them differ.
 
-**Resume** (``--resume-dir``, ``--save-every``; ``train.resume``): the full training state is saved every
-N updates and after the last; a rerun with the same run identity is the **same recipe resumed** from the
-newest complete snapshot (bit-identical to an uninterrupted run on CPU; not claimed on CUDA). A
-resumable run refuses a dirty checkout and any output, checkpoint or resume folder inside the checkout.
-The identity and the matched recipe (precision, backend) are checked against the snapshots before any
-is loaded or written; another run's snapshot, or a finished run, is refused (exit 2) and the folder is
-left untouched. ``run.json`` records ``resumed`` and ``resumed_from_update`` (and ``resume``), outside
-the recipe and the config hash. ``DONE.json`` is not written here: the notebook writes it with
-``python -m promptshield.train.resume finish`` after the final outputs are copied off the VM and verified.
-
 This step scores **val only** and publishes the ``val_clean_fpr<=0.05`` record. Test scoring waits
 for the seed plan and the Stage B freeze (spec "Combined GPU budget", Leakage rule 5); ``run.json``
 says so in ``scored_splits``.
@@ -198,59 +188,6 @@ def backend_record() -> dict:
             "float32_matmul_precision": torch.get_float32_matmul_precision()}
 
 
-def base_recipe(args) -> dict:
-    return {"updates": args.updates, "warmup": args.warmup, "pairs_per_update": PAIRS_PER_UPDATE,
-            "lr_backbone": 1e-4, "lr_head": 1e-3, "weight_decay": 0.05, "clip_norm": 1.0,
-            "lambda_patch": 1.0, "mu_rank": 0.0, "hinge": False, "temperature": TEMPERATURE,
-            "mix": MIX, "image_target": {"hard": "y", "soft": "sigmoid(z/T)",
-                                         "both": "0.5*y + 0.5*sigmoid(z/T)"}[args.arm],
-            "schedule": "linear warmup + cosine to 0", "checkpoint": "final",
-            "max_train_pairs": args.max_train_pairs, "pretrained": not args.no_pretrained}
-
-
-def run_identity(args, dataset: EvalDataset, dev: dict, targets: TeacherTargets, environment: dict) -> dict:
-    """Plain words: everything that decides a Stage A run's weights, for ``train.resume`` (the data
-    identity, schedule and targets, is added in ``train.run.train``). Not the output paths, the worker
-    count or the print interval, which do not change the result."""
-    from promptshield.train.resume import env_identity
-
-    git = harness_git_state()
-    return {"stage": "A", "arm": args.arm, "config": args.config, "seed": args.seed, "recipe": base_recipe(args),
-            "micro_arg": args.micro, "no_amp": bool(args.no_amp), "teacher_sha256": targets.file_sha256,
-            "excluded_pairs": list(targets.excluded_pairs), "dataset_fingerprint": dataset.fingerprint,
-            "split_file_sha256": dataset.split_file_sha256, "spec_sha256": spec_sha256(),
-            "git_commit": git.commit, "git_dirty": git.dirty, "environment": env_identity(environment)}
-
-
-def matched_record(amp: bool) -> dict:
-    """The matched recipe (``distill.matched``) in force: precision and cuDNN/TF32 settings (the micro-batch
-    is chosen on the first update and kept by a resume)."""
-    return {"precision": precision_record(amp), "backend": backend_record()}
-
-
-def checkout_changes(repo: Path = REPO) -> list[str]:
-    """Every change in the code checkout, untracked files included (``results/`` is not exempt here)."""
-    import subprocess
-
-    proc = subprocess.run(["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=all"],
-                          capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        return [f"git status failed: {proc.stderr.strip()}"]
-    return [line for line in proc.stdout.splitlines() if line.strip()]
-
-
-def check_resumable(args, repo: Path = REPO) -> None:
-    """Plain words: a resumable run needs a clean checkout (its identity holds only the commit) and keeps
-    every output outside the checkout (so the checkout stays clean across reruns)."""
-    changes = checkout_changes(repo)
-    if changes:
-        raise cli.InputError(f"--resume-dir needs a clean checkout; {repo} has changes: {changes[:5]}")
-    root = Path(repo).resolve()
-    for name, path in (("--out", args.out), ("--checkpoint-dir", args.checkpoint_dir), ("--resume-dir", args.resume_dir)):
-        if Path(path).resolve().is_relative_to(root):
-            raise cli.InputError(f"{name} {path} is inside the code checkout {root}; resumable runs write outside it")
-
-
 def main(argv: list[str] | None = None) -> int:
     def body() -> None:
         from promptshield.train.run import DEFAULT_UPDATES, DEFAULT_WARMUP, MICRO_CANDIDATES, check_outputs_free
@@ -277,15 +214,10 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--no-pretrained", action="store_true", help="smoke tests only")
         p.add_argument("--no-amp", action="store_true", help="fp32 throughout (bf16 autocast is CUDA-only anyway)")
         p.add_argument("--print-every", type=int, default=100)
-        p.add_argument("--resume-dir", type=Path, default=None,
-                       help="save the training state here and resume from it (outside the git checkout)")
-        p.add_argument("--save-every", type=int, default=250, help="updates between saved states (with --resume-dir)")
         p.add_argument("--split-file", type=Path, default=Path(SPLIT_FILE))
         p.add_argument("--repo", type=Path, default=REPO)
         args = p.parse_args(argv)
         check_spec()  # first: nothing is read or built for a spec that isn't the pre-registered one
-        if args.resume_dir is not None:
-            check_resumable(args)  # before any snapshot is read
         teacher_sha = approved.check_approved(args.teacher_sha256, REPO / approved.APPROVED_TEACHER_FILE)
         args.train_fraction = 1.0  # train.run's scaling ablation is not part of this step
         if args.updates < 1 or not 1 <= args.warmup <= args.updates:
@@ -299,24 +231,16 @@ def main(argv: list[str] | None = None) -> int:
         check_outputs_free(args.out, args.checkpoint_dir)
         view = projection.load_trainval(args.dataset, split_file=args.split_file, repo=args.repo)
         targets = read_teacher_targets(args.teacher, view.inventory, expected_sha256=teacher_sha)
-        resume = None
-        if args.resume_dir is not None:
-            from promptshield.spike.run import environment
-            from promptshield.train.resume import Resume
-
-            resume = Resume(args.resume_dir, args.save_every, run_identity(args, view.dataset, dev, targets,
-                                                                            environment(dev)))
-            resume.precheck()  # a finished run or another run's state: refused before anything is built
         args.out.mkdir(parents=True, exist_ok=True)
         args.checkpoint_dir.mkdir(parents=True, exist_ok=True)
         with exclusive_lock(args.out):
             check_outputs_free(args.out, args.checkpoint_dir)
-            _run(args, view.dataset, dev, targets, resume)
+            _run(args, view.dataset, dev, targets)
 
     return cli.run(body)
 
 
-def _run(args, dataset: EvalDataset, dev: dict, targets: TeacherTargets, resume=None) -> None:
+def _run(args, dataset: EvalDataset, dev: dict, targets: TeacherTargets) -> None:
     import torch
 
     from promptshield.spike.run import environment
@@ -331,7 +255,14 @@ def _run(args, dataset: EvalDataset, dev: dict, targets: TeacherTargets, resume=
                  "split_file_sha256": dataset.split_file_sha256, "spec_sha256": spec_sha256(),
                  "git": {"commit": git.commit, "dirty": git.dirty},
                  "preregistered_spec_sha256": PREREGISTERED_SPEC_SHA256, "teacher": teacher,
-                 "scored_splits": list(SCORED_SPLITS), "recipe": base_recipe(args)}
+                 "scored_splits": list(SCORED_SPLITS),
+                 "recipe": {"updates": args.updates, "warmup": args.warmup, "pairs_per_update": PAIRS_PER_UPDATE,
+                            "lr_backbone": 1e-4, "lr_head": 1e-3, "weight_decay": 0.05, "clip_norm": 1.0,
+                            "lambda_patch": 1.0, "mu_rank": 0.0, "hinge": False, "temperature": TEMPERATURE,
+                            "mix": MIX, "image_target": {"hard": "y", "soft": "sigmoid(z/T)",
+                                                         "both": "0.5*y + 0.5*sigmoid(z/T)"}[args.arm],
+                            "schedule": "linear warmup + cosine to 0", "checkpoint": "final",
+                            "max_train_pairs": args.max_train_pairs, "pretrained": not args.no_pretrained}}
 
     def select(pairs):
         kept = kept_pairs(pairs, targets)
@@ -346,16 +277,9 @@ def _run(args, dataset: EvalDataset, dev: dict, targets: TeacherTargets, resume=
         return t
 
     model, amp = train(args, dataset.root, dev, run, args.checkpoint_dir / LOG_FILE, select_pairs=select,
-                       image_targets=image_targets, loss_sum=no_hinge_loss_sums, pairs=view_train_pairs(dataset),
-                       resume=resume, recipe_record=matched_record)
+                       image_targets=image_targets, loss_sum=no_hinge_loss_sums, pairs=view_train_pairs(dataset))
     # the matched recipe (distill.matched): what was in force, read after train set it
-    final = matched_record(amp)
-    run["recipe"].update(precision=final["precision"], backend=final["backend"], micro_pairs=run["micro_pairs"])
-    if resume is not None:
-        resume.check_recipe(final)  # the bound recipe (checked before loading and before every save) still holds
-        run["resume"]["recipe_verified"] = True
-        run["resumed"] = run["resume"]["resumed"]
-        run["resumed_from_update"] = run["resume"]["resumed_from_update"]
+    run["recipe"].update(precision=precision_record(amp), backend=backend_record(), micro_pairs=run["micro_pairs"])
     ckpt = args.checkpoint_dir / CHECKPOINT
     torch.save(model.state_dict(), ckpt)
     run["checkpoint_sha256"] = sha256_file(ckpt)

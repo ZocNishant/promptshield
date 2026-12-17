@@ -156,7 +156,7 @@ def check_outputs_free(out: Path, ckpt_dir: Path) -> None:
 
 
 def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path, *, select_pairs=None, image_targets=None,
-          loss_sum=None, pairs=None, resume=None, recipe_record=None):
+          loss_sum=None, pairs=None):
     """Build and train; returns the trained model. Fills ``run`` as it goes.
 
     Hooks for the v2 distillation arms (``train.distill``); all default to the v1 recipe:
@@ -164,13 +164,7 @@ def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path, *, sel
     schedule; ``image_targets(pairs) -> (n, 2) array`` replaces the hard image labels
     (``data.update_batches``); ``loss_sum`` replaces ``train.loss.loss_sums``; ``pairs`` (a list of
     ``TrainPair``) replaces reading them from ``dataset_root`` (Stage A builds them from its verified
-    train+val view).
-
-    ``resume`` (a ``train.resume.Resume``, default off) saves the full training state every
-    ``resume.every`` updates and after the last, and resumes from a snapshot of the same identity. The
-    data identity (schedule, pairs, targets) and the matched recipe in force (``recipe_record(amp) ->
-    dict``: precision and backend settings) are bound here and checked against every snapshot's meta
-    **before** any snapshot is loaded or written; the recipe is checked again before every save."""
+    train+val view)."""
     import torch
 
     from promptshield.models.heads import param_groups
@@ -215,28 +209,9 @@ def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path, *, sel
 
     opt = make_opt(model)
     base_lrs = [g["lr"] for g in opt.param_groups]
-    saved = None
-    if resume is not None:
-        recipe = recipe_record(amp_dtype is not None) if recipe_record is not None else None
-        gen = resume.bind({"schedule_sha256": run["data"]["schedule_sha256"], "train_pairs": len(pairs),
-                           "updates": args.updates, "kept_phrases_sha256": subset["kept_phrases_sha256"],
-                           "image_targets_sha256": None if targets is None else hashlib.sha256(
-                               np.ascontiguousarray(targets, dtype=np.float32).tobytes()).hexdigest(),
-                           "matched_recipe": recipe})
-        if gen is not None:
-            saved = resume.load(gen)  # on the CPU; the model and optimizer loaders place their own tensors
-            model.load_state_dict(saved["model"])
-            opt.load_state_dict(saved["optimizer"])
-            if [float(x) for x in saved["base_lrs"]] != [float(x) for x in base_lrs]:
-                raise FloatingPointError(f"saved base learning rates {saved['base_lrs']} differ from {base_lrs}")
-            print(f"[{_now()}] resuming from update {saved['update']}/{args.updates} ({gen.state_path.name}, "
-                  f"found by {resume.found_by})", flush=True)
-    start = saved["update"] if saved else 0
-    batches = update_batches(pairs, seq, args.seed, device, args.workers, image_targets=targets, start=start)
-    first = next(batches) if start < args.updates else None  # creating the loader draws from the CPU RNG
-    if saved:
-        micro = int(saved["micro"])  # never probed again: the resumed run keeps the first segment's micro-batch
-    elif args.micro is not None:
+    batches = update_batches(pairs, seq, args.seed, device, args.workers, image_targets=targets)
+    first = next(batches)
+    if args.micro is not None:
         micro = args.micro
     elif cuda:
         micro = update.choose_micro_pairs(model, make_opt, first, MICRO_CANDIDATES, device, amp_dtype=amp_dtype,
@@ -249,51 +224,27 @@ def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path, *, sel
           f"device {device}", flush=True)
 
     per_epoch = len(pairs) // PAIRS_PER_UPDATE
-    losses: list[float] = [float(x) for x in saved["losses"]] if saved else []
-    log_rows: list[dict] = list(saved["log"]) if saved else []
-    if saved:  # after the loader exists, as in the uninterrupted run at this update
-        from promptshield.train.resume import restore_rng
-
-        restore_rng(saved["rng"], device)
-    offset = float(saved["elapsed_s"]) if saved else 0.0
+    epoch_losses: dict[int, list[float]] = {}
     t0 = time.perf_counter()
     with open(log_path, "w", encoding="utf-8") as log:
-        log.writelines(json.dumps(row) + "\n" for row in log_rows)
-        for u in range(start, args.updates):
-            batch = first if u == start else next(batches)
+        for u in range(args.updates):
+            batch = first if u == 0 else next(batches)
             factor = lr_factor(u, args.updates, args.warmup)
             for group, base in zip(opt.param_groups, base_lrs, strict=True):
                 group["lr"] = base * factor
             loss = update.accumulated_update(model, opt, batch, micro, device, amp_dtype=amp_dtype,
                                              loss_sum=loss_sum)
-            losses.append(loss)
-            elapsed = offset + time.perf_counter() - t0
-            row = {"update": u + 1, "loss": loss, "lr_factor": factor, "elapsed_s": round(elapsed, 3)}
-            log_rows.append(row)
-            log.write(json.dumps(row) + "\n")
-            if resume is not None and resume.due(u + 1, args.updates):
-                log.flush()
-                from promptshield.train.resume import capture_rng
-
-                resume.check_recipe(recipe_record(amp_dtype is not None) if recipe_record is not None else None)
-                resume.save({"update": u + 1, "updates": args.updates, "model": model.state_dict(),
-                             "optimizer": opt.state_dict(), "base_lrs": [float(x) for x in base_lrs],
-                             "rng": capture_rng(device), "micro": micro,
-                             "data_position": (u + 1) * PAIRS_PER_UPDATE, "losses": losses, "log": log_rows,
-                             "elapsed_s": elapsed})
+            epoch_losses.setdefault(u // per_epoch, []).append(loss)
+            log.write(json.dumps({"update": u + 1, "loss": loss, "lr_factor": factor,
+                                  "elapsed_s": round(time.perf_counter() - t0, 3)}) + "\n")
             if (u + 1) % args.print_every == 0 or u + 1 == args.updates:
-                recent = losses[(u // per_epoch) * per_epoch:][-args.print_every:]
-                rate = (u + 1 - start) / (time.perf_counter() - t0)
+                recent = epoch_losses[u // per_epoch][-args.print_every:]
+                rate = (u + 1) / (time.perf_counter() - t0)
                 print(f"[{_now()}] update {u + 1}/{args.updates}  loss {sum(recent) / len(recent):.4f}  "
                       f"{rate:.2f} upd/s  eta {(args.updates - u - 1) / rate / 60:.1f} min", flush=True)
-    epoch_losses: dict[int, list[float]] = {}
-    for u, loss in enumerate(losses):
-        epoch_losses.setdefault(u // per_epoch, []).append(loss)
     if cuda:
         torch.cuda.synchronize(device)
-    run["train_seconds"] = offset + time.perf_counter() - t0
-    if resume is not None:
-        run["resume"] = resume.record()
+    run["train_seconds"] = time.perf_counter() - t0
     run["epoch_mean_loss"] = {str(e + 1): sum(v) / len(v) for e, v in sorted(epoch_losses.items())}
     if cuda:
         run["peak_alloc_bytes"] = torch.cuda.max_memory_allocated(device)
