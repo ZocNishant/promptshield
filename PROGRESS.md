@@ -679,9 +679,10 @@ Format:
 - **Blockers:** `configs/distill/approved_teacher.json` is also added (unset) by PR #63, so whichever PR merges second has an add/add conflict in that file: keep this PR's approved version.
 
 ## PR #66 — distill-resume — 2026-12-17
-- **Done:** Student runs write outside the git checkout and are never resumed mid-run (human decision, DECISIONS 2026-12-17). The resume mechanism built and Codex-reviewed earlier in this PR was removed entirely: `train/resume.py`, the snapshot, pointer and writer logic, its CLI flags, tests and docs. `train/run.py`, `train/data.py` and `train/distill.py` are back to main.
-  - New `train/drive_run.py` (no torch): `prepare` moves a Drive run folder without a verified `DONE.json` to `<run>.aborted-<stamp>` and refuses a finished one; `finish` copies every output, verifies each copy's SHA-256 and the weights against `run.json`, then writes `DONE.json` last.
-  - Notebook: outputs in `/content/runs/<run>/`, prepare before training, a clean-checkout check after, finish at the end; `COMMIT = ''`, `BRANCH = 'main'`, outputs cleared.
-  - Tests: `tests/train/test_drive_run.py` and notebook checks in `tests/train/test_distill.py`. ruff clean.
+- **Done:** Student runs write outside the git checkout and are never resumed mid-run (human decision, DECISIONS 2026-12-17). The resume mechanism built and Codex-reviewed earlier in this PR was removed entirely; `train/run.py`, `train/data.py` and `train/distill.py` are identical to main.
+- **Codex re-check (2026-12-17), all three P2s fixed under the human's rule "every attempt writes to a fresh, unique folder":**
+  - `train/drive_run.py` (no torch) has three commands. `check` refuses a second finished attempt. `finish` publishes only into a new `<arm>-s<seed>/attempt-<UTC>/` and verifies the whole bundle there before writing `DONE.json` last: the exact manifest, the required files including `patch_grids-val.npz`, and the weights and grid against `run.json` and the predictions header. `select` returns the single finished attempt, refusing none or more than one.
+  - Notebook: a new local attempt folder per launch under `/content/runs`, check, train, a clean-checkout check, finish, then `select` for downstream. `COMMIT = ''`, `BRANCH = 'main'`, outputs cleared.
+  - Tests: `tests/train/test_drive_run.py` covers Codex's three reproductions and more, plus notebook checks and a Stage A to `finish` integration test in `tests/train/test_distill.py`. ruff clean.
 - **Next:** Codex re-check; the human runs `uv run pytest` and merges. Then run `hard` seed 0 in a fresh runtime with `COMMIT` set to the merge commit.
 - **Blockers:** main's CI is red until this merges (the notebook's committed `COMMIT`).

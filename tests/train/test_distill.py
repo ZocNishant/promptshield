@@ -544,6 +544,22 @@ def test_matched_refuses_a_run_without_the_record():
         check_matched([_matched_run(), old])
 
 
+@pytest.mark.ml
+def test_real_stage_a_outputs_publish_as_a_verified_attempt(fx, tmp_path, monkeypatch):
+    """The bundle contract (``train.drive_run``) holds for what Stage A actually writes: the required
+    files, run.json's weights and val patch grid hashes, and the predictions header's grid hash."""
+    from promptshield.train import drive_run as dr
+
+    _native_pages(fx)
+    teacher, _ = _teacher_file(fx, tmp_path / "teacher.jsonl", monkeypatch)
+    local = tmp_path / "runs" / "hard-s0" / dr.attempt_name()
+    assert d.main(_args(fx, "hard", teacher, local / "results", local / "checkpoints")) == 0
+    dest = tmp_path / "drive" / "hard-s0" / local.name
+    done = dr.finish(dest, local / "results", local / "checkpoints")
+    assert "checkpoints/patch_grids-val.npz" in done["files"]
+    assert dr.select(dest.parent) == dest
+
+
 # --- notebook ------------------------------------------------------------------------------------------------------
 
 NB = REPO / "notebooks" / "v2_distill_student_colab.ipynb"
@@ -593,25 +609,28 @@ def test_notebook_requires_the_approved_teacher_digest():
     assert code.index("if s != APPROVED") < code.index("'promptshield.train.distill'")
 
 
-def test_notebook_writes_outputs_outside_the_checkout():
-    """A disconnect left results/v2-distill/<run>/ in the checkout and the rerun refused it as dirty: outputs
-    now go to /content/runs, and the checkout is checked clean after training."""
-    code = "\n".join(_code())
-    assert "RUNS = '/content/runs'" in code
-    assert "OUT = os.path.join(RUNS, RUN_NAME, 'results')" in code
-    assert "CKPT = os.path.join(RUNS, RUN_NAME, 'checkpoints')" in code
+def test_notebook_writes_each_attempt_to_a_fresh_folder_outside_the_checkout():
+    """Codex re-check: a same-runtime retry reused the VM-local output folders. Every launch of the training
+    cell now makes a new attempt folder (never an existing one), and the checkout is checked clean after."""
+    cells = _code()
+    train_cell = next(c for c in cells if "'promptshield.train.distill'" in c)
+    for line in ("ATTEMPT = 'attempt-' + datetime.now(UTC).strftime('%Y%m%dT%H%M%S%fZ')",
+                 "LOCAL = os.path.join(RUNS, RUN_KEY, ATTEMPT)", "os.makedirs(LOCAL)",
+                 "OUT = os.path.join(LOCAL, 'results')", "CKPT = os.path.join(LOCAL, 'checkpoints')"):
+        assert line in train_cell, line
+    assert "exist_ok" not in train_cell
+    code = "\n".join(cells)
+    assert "RUNS = '/content/runs'" in code and "RUN_KEY = f'{ARM}-s{SEED}'" in code
     assert "f'results/v2-distill/{RUN_NAME}'" not in code and "f'checkpoints/v2-distill/{RUN_NAME}'" not in code
-    train_at = code.index("'promptshield.train.distill'")
-    assert code.index("the run left files in the checkout", train_at) > train_at
+    assert code.index("the run left files in the checkout") > code.index("'promptshield.train.distill'")
 
 
-def test_notebook_discards_unfinished_runs_and_writes_done_last():
-    """No mid-run resume: an unfinished Drive run folder is moved aside before training, and DONE.json is
-    written by ``drive_run finish`` (copy, verify, then DONE) after training."""
+def test_notebook_publishes_to_a_new_drive_attempt_and_writes_done_last():
+    """No mid-run resume: check before training, finish into DRIVE_RUN/ATTEMPT (a new folder) after it."""
     code = "\n".join(_code())
-    assert "--resume" not in code and "resume" not in code.lower().replace("no mid-run resume", "")
-    order = [code.index(s) for s in ("'promptshield.train.drive_run', 'prepare', '--run-dir', DRIVE_RUN",
-                                     "'promptshield.train.distill'",
-                                     "'promptshield.train.drive_run', 'finish', '--run-dir', DRIVE_RUN")]
+    assert "--resume" not in code and "'prepare'" not in code and "shutil.copytree" not in code
+    assert "DEST = os.path.join(DRIVE_RUN, ATTEMPT)" in code
+    order = [code.index(s) for s in ("'promptshield.train.drive_run', 'check', '--run-dir', DRIVE_RUN",
+                                     "os.makedirs(LOCAL)", "'promptshield.train.distill'",
+                                     "'promptshield.train.drive_run', 'finish', '--dest', DEST")]
     assert order == sorted(order)
-    assert "shutil.copytree" not in code
