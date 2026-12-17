@@ -1,7 +1,7 @@
 """v2 distillation, Stage A: train one student arm on v1 train and score val only.
 
     uv run --no-sync python -m promptshield.train.distill --arm soft --dataset data/generated/v1 \\
-        --teacher results/v2-distill/teacher/predictions-train.jsonl \\
+        --teacher results/v2-distill/teacher/predictions-train.jsonl --teacher-sha256 <approved digest> \\
         --out results/v2-distill/soft --checkpoint-dir checkpoints/v2-distill/soft --device cuda
 
 Spec ``docs/specs/v2-distillation.md`` ("Student", "Arms", "Score contracts", "Leakage rules"). The
@@ -16,11 +16,24 @@ arms differ **only in the image-head target**:
 Every arm keeps v1's balanced patch BCE (L_patch, weight 1), so the ground-truth boxes still shape the
 backbone in ``soft`` (the spec's stated confound).
 
-Teacher targets are read **only** through ``distill.targets`` (the score contract): the file is
-checked against the canonical v1 train inventory (header, protocol, per-row PNG SHA-256, split,
-coverage) before the model is built, and the reader gives back only key -> (``logit_yes``,
-``logit_no``). Every arm, ``hard`` included, needs the teacher file, because a pair with a non-``ok``
-teacher row is dropped from every arm (Score contracts rule 4), so all arms train on the same pairs.
+Before the model is built, in this order (each failure exits 2 with nothing written):
+
+1. the spec's SHA-256 equals the pre-registered one (DECISIONS);
+2. ``--teacher-sha256`` equals the committed approved teacher digest (``distill.approved``);
+3. the dataset is checked against the pinned **train+val projection** (``distill.projection``): only the
+   train and val labels and PNGs are opened, each against its pinned SHA-256; no test_id or test_ood
+   label or PNG is ever opened (their PNG hashes are constants, used only to reject teacher rows);
+4. teacher targets are read **only** through ``distill.targets`` (the score contract), which hashes the
+   exact bytes it parses against the approved digest, then checks header, protocol, per-row PNG
+   SHA-256, split and coverage, and gives back only key -> (``logit_yes``, ``logit_no``).
+
+The training pairs are built from that verified view, not re-read from the dataset folder. Every arm,
+``hard`` included, needs the approved teacher file, because a pair with a non-``ok`` teacher row is
+dropped from every arm (Score contracts rule 4), so all arms train on the same pairs.
+
+``run.json`` and the frozen config hash carry the matched recipe: the effective precision (bf16
+autocast on or off), the cuDNN/TF32 settings read after training set them, and the micro-batch;
+``distill.matched`` refuses a cross-arm comparison when any of them differ.
 
 This step scores **val only** and publishes the ``val_clean_fpr<=0.05`` record. Test scoring waits
 for the seed plan and the Stage B freeze (spec "Combined GPU budget", Leakage rule 5); ``run.json``
@@ -40,14 +53,14 @@ from pathlib import Path
 import numpy as np
 
 from promptshield import gpu as gpus
-from promptshield.baselines.cache import image_hashes_by_index
-from promptshield.distill.targets import ImageKey, TeacherTargets, read_teacher_targets, v1_train_inventory
+from promptshield.distill import approved, projection
+from promptshield.distill.targets import ImageKey, TeacherTargets, read_teacher_targets
 from promptshield.eval import cli
-from promptshield.eval.dataset import INVENTORY_ROOT, SPLIT_FILE, EvalDataset, load_eval_dataset, verify_inventory
+from promptshield.eval.dataset import SPLIT_FILE, EvalDataset
 from promptshield.eval.predictions import REPO, harness_git_state, sigmoid
 from promptshield.eval.publish import exclusive_lock
 from promptshield.eval.threshold_rule import publish_folder
-from promptshield.train.data import PAIRS_PER_UPDATE
+from promptshield.train.data import PAIRS_PER_UPDATE, TrainPair
 
 # train.run imports train.model (torch), so it is imported inside main and _run: this module's target
 # and pair helpers stay importable without the ml group (CI's fast tests).
@@ -96,6 +109,21 @@ def train_twins(dataset: EvalDataset) -> dict[int, tuple[int, int]]:
     return {pid: (t[False], t[True]) for pid, t in twins.items()}
 
 
+def view_train_pairs(dataset: EvalDataset) -> list[TrainPair]:
+    """The train pairs in pair-id order from the verified view, exactly as ``train.data.load_train_pairs``
+    would read them: (clean PNG, injected PNG, pair id, the injected label's box, phrase ids)."""
+    twins: dict[int, dict[bool, object]] = {}
+    for image in dataset.split("train"):
+        twins.setdefault(image.pair_id, {})[image.has_injection] = image
+    out = []
+    for pid in sorted(twins):
+        clean, injected = twins[pid][False], twins[pid][True]
+        out.append(TrainPair(clean.image_path, injected.image_path, pid,
+                             tuple(int(v) for v in injected.target_text_bbox),
+                             str(injected.attack_phrase_id), str(injected.benign_phrase_id)))
+    return out
+
+
 def kept_pairs(pairs: list, targets: TeacherTargets) -> list:
     """The train pairs without the pairs excluded for a non-``ok`` teacher row (every arm)."""
     excluded = set(targets.excluded_pairs)
@@ -133,6 +161,33 @@ def spec_sha256(repo: Path = REPO) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
 
+def check_spec(repo: Path = REPO) -> str:
+    """Plain words: refuse to train unless the spec is the pre-registered one (DECISIONS)."""
+    got = spec_sha256(repo)
+    if got is None:
+        raise cli.InputError(f"{Path(repo) / SPEC}: missing; the pre-registered spec must be present to train")
+    if got != PREREGISTERED_SPEC_SHA256:
+        raise cli.InputError(f"{Path(repo) / SPEC}: sha256 {got} is not the pre-registered "
+                             f"{PREREGISTERED_SPEC_SHA256}; a changed spec is a logged deviation, not a run")
+    return got
+
+
+def precision_record(amp: bool) -> dict:
+    """The precision actually used: bf16 autocast on CUDA unless --no-amp, else fp32."""
+    return {"amp": bool(amp), "autocast_dtype": "bfloat16" if amp else None}
+
+
+def backend_record() -> dict:
+    """The cuDNN and TF32 settings in force now (call after ``train`` has set them)."""
+    import torch
+
+    return {"cudnn_enabled": bool(torch.backends.cudnn.enabled), "cudnn_benchmark": bool(torch.backends.cudnn.benchmark),
+            "cudnn_deterministic": bool(torch.backends.cudnn.deterministic),
+            "cudnn_allow_tf32": bool(torch.backends.cudnn.allow_tf32),
+            "matmul_allow_tf32": bool(torch.backends.cuda.matmul.allow_tf32),
+            "float32_matmul_precision": torch.get_float32_matmul_precision()}
+
+
 def main(argv: list[str] | None = None) -> int:
     def body() -> None:
         from promptshield.train.run import DEFAULT_UPDATES, DEFAULT_WARMUP, MICRO_CANDIDATES, check_outputs_free
@@ -144,6 +199,8 @@ def main(argv: list[str] | None = None) -> int:
                        help="the student (resnet50; smoke is for CPU tests only)")
         p.add_argument("--dataset", type=Path, required=True, help="the v1 dataset folder")
         p.add_argument("--teacher", type=Path, default=DEFAULT_TEACHER, help="the v1 train teacher file")
+        p.add_argument("--teacher-sha256", type=approved.sha256_arg, required=True,
+                       help="the approved teacher digest (configs/distill/approved_teacher.json)")
         p.add_argument("--out", type=Path, required=True, help="results folder: val predictions, record, run.json")
         p.add_argument("--checkpoint-dir", type=Path, required=True, help="checkpoint, patch grids, train log")
         p.add_argument("--device", default="cuda", help="cuda, cuda:N (or cpu/mps for tests)")
@@ -160,6 +217,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--split-file", type=Path, default=Path(SPLIT_FILE))
         p.add_argument("--repo", type=Path, default=REPO)
         args = p.parse_args(argv)
+        check_spec()  # first: nothing is read or built for a spec that isn't the pre-registered one
+        teacher_sha = approved.check_approved(args.teacher_sha256, REPO / approved.APPROVED_TEACHER_FILE)
         args.train_fraction = 1.0  # train.run's scaling ablation is not part of this step
         if args.updates < 1 or not 1 <= args.warmup <= args.updates:
             raise cli.InputError("--updates must be >= 1 and --warmup between 1 and --updates")
@@ -170,14 +229,13 @@ def main(argv: list[str] | None = None) -> int:
         except gpus.UnsupportedGPU as exc:
             raise cli.InputError(f"unsupported device: {exc}") from None
         check_outputs_free(args.out, args.checkpoint_dir)
-        dataset = load_eval_dataset(args.dataset, split_file=args.split_file, repo=args.repo)
-        hashes = image_hashes_by_index(verify_inventory(dataset.root, Path(args.repo) / INVENTORY_ROOT))
-        targets = read_teacher_targets(args.teacher, v1_train_inventory(dataset, hashes))
+        view = projection.load_trainval(args.dataset, split_file=args.split_file, repo=args.repo)
+        targets = read_teacher_targets(args.teacher, view.inventory, expected_sha256=teacher_sha)
         args.out.mkdir(parents=True, exist_ok=True)
         args.checkpoint_dir.mkdir(parents=True, exist_ok=True)
         with exclusive_lock(args.out):
             check_outputs_free(args.out, args.checkpoint_dir)
-            _run(args, dataset, dev, targets)
+            _run(args, view.dataset, dev, targets)
 
     return cli.run(body)
 
@@ -219,7 +277,9 @@ def _run(args, dataset: EvalDataset, dev: dict, targets: TeacherTargets) -> None
         return t
 
     model, amp = train(args, dataset.root, dev, run, args.checkpoint_dir / LOG_FILE, select_pairs=select,
-                       image_targets=image_targets, loss_sum=no_hinge_loss_sums)
+                       image_targets=image_targets, loss_sum=no_hinge_loss_sums, pairs=view_train_pairs(dataset))
+    # the matched recipe (distill.matched): what was in force, read after train set it
+    run["recipe"].update(precision=precision_record(amp), backend=backend_record(), micro_pairs=run["micro_pairs"])
     ckpt = args.checkpoint_dir / CHECKPOINT
     torch.save(model.state_dict(), ckpt)
     run["checkpoint_sha256"] = sha256_file(ckpt)

@@ -1382,6 +1382,24 @@ Format:
 - **Known bias:** choosing the teacher on val makes later val numbers slightly optimistic for whichever teacher wins. Test is untouched, so the spec's test-based verdicts are not affected.
 - **Cost:** about 0.3–0.5 A100 h (weights download, load, 1,350 images on the two-pass path), counted against the combined budget.
 
+## 2026-12-17 — v2 distillation, code PR 2: Codex round 1 fixes (human request)
+- **Held-out bytes stay out of Stage A (P2).** The old preflight loaded the whole dataset, which parsed every label and hashed every PNG, test_id and test_ood included. Stage A now uses a **train+val projection**.
+  - **The projection:** `configs/distill/v1_trainval_projection.json`, SHA-256 **`a5f1ea9a6157cc4db27e1c55fae08c7957803aa71b35dc885d33502943322fd4`**, pinned in `distill/projection.py`. It holds the canonical v1 fingerprint (`061933e9…13e6`), the split file (`fbe81aa9…38eb`), the SHA-256 of `manifest.jsonl`, the PNG and label SHA-256 of all 12,150 train and val images, and the PNG SHA-256 of the 2,850 held-out images. It was built once from the full local v1 by `python -m promptshield.distill.projection`, a separate step never run during training.
+  - **What a run opens:** the manifest (pinned by hash; it maps indices to splits) and only the train and val labels and PNGs, each checked against the projection before use. The held-out hashes are constants, used only to reject a teacher row that carries an evaluation PNG. Together with val, that is the same 4,200 rejected hashes as before.
+  - **Pairs from the view:** training pairs are built from the verified view (`view_train_pairs`). On real v1 they equal `train.data.load_train_pairs` exactly (5,400 pairs). The view's dataset carries the pinned fingerprint, because its held-out bytes aren't read.
+  - **Test:** an audit hook raises on any held-out open during a full CPU Stage A run, and the run must still succeed with train and val opened. A control test shows the old full load trips it.
+- **Approved teacher digest (P2):** `configs/distill/approved_teacher.json` is written **only after the teacher decision**. It holds the SHA-256, source, model id and the DECISIONS entry. It is committed **unset** now, because the 8B check (PR #64) may change the teacher, so Stage A refuses to train for the moment.
+  - The CLI requires `--teacher-sha256` equal to the record.
+  - `read_teacher_targets(expected_sha256=...)` hashes the exact bytes it parses and refuses a mismatch before parsing any line. This fixes the targets and the non-ok exclusions across arms and seeds.
+  - The notebook refuses unless every teacher copy it finds (checkout and Drive) matches the approved digest.
+- **Spec and checkout (P3):** the CLI checks the spec SHA-256 first and exits 2 on a missing or changed spec, before any data read or model build. The notebook needs `COMMIT` (the reviewed commit, 40 hex), checks it out detached and verifies `HEAD`, including for a reused checkout.
+- **Matched recipe (P3):** `run.json`'s recipe, and so the frozen config hash, now records:
+  - the precision (`amp`, `autocast_dtype`);
+  - the backend settings read **after** `train` set them (`cudnn_enabled`, `cudnn_benchmark`, `cudnn_deterministic`, `cudnn_allow_tf32`, `matmul_allow_tf32`, `float32_matmul_precision`);
+  - the micro-batch in pairs.
+
+  `python -m promptshield.distill.matched <run.json>...` refuses a cross-arm comparison if any of these differ, or if the recipe (except the image target), the teacher digest, excluded pairs, kept pairs, dataset, split file or spec differ. Runs at the same seed must also share the schedule. The environment snapshot in `run.json` is still taken before training; the backend record is the one taken after training.
+
 ## 2026-12-17 — v2 teacher check result: keep Qwen3-VL-4B (pre-registered rule, both gates false)
 - **Result (val only, 1,350 images, 675 pairs, 24 attack clusters, 2,000 paired resamples):** 8B val AUROC **0.6271**, 4B **0.6565** (committed Step 3 reference); 8B − 4B **−0.0294**, 95% CI **[−0.0581, −0.0017]**.
 - **Gates:** AUROC ≥ 0.70: **false**. CI lower bound > 0: **false** (the whole CI is below 0). **Decision: keep 4B.** The spec is unchanged and PR #63 goes ahead as written. No spec amendment.

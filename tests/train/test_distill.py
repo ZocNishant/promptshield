@@ -8,6 +8,8 @@ canonical v1), and scores val only.
 import hashlib
 import json
 import math
+import os
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -191,9 +193,11 @@ def test_spec_is_the_preregistered_one():
 
 
 def test_targets_are_read_only_through_the_score_contract():
-    """Leakage rule 1: the student opens no teacher or Step 3 file itself; it calls the reader."""
+    """Leakage rule 1: the student opens no teacher or Step 3 file itself; it calls the reader, with the
+    approved digest checked on the bytes the reader parses (Codex P2)."""
     src = Path(d.__file__).read_text(encoding="utf-8")
-    assert "read_teacher_targets(args.teacher, v1_train_inventory(dataset, hashes))" in src
+    assert "read_teacher_targets(args.teacher, view.inventory, expected_sha256=teacher_sha)" in src
+    assert "load_eval_dataset" not in src and "verify_inventory" not in src
     for banned in ("step-3", "responses", "has_injection\"]", "json.loads", "open("):
         assert banned not in src, banned
 
@@ -208,14 +212,32 @@ def _native_pages(fx):
         Image.fromarray(rng.integers(0, 256, size=(800, 1280, 3), dtype=np.uint8)).save(path)
 
 
+def _approve(path: Path, sha: str | None, monkeypatch) -> Path:
+    from promptshield.distill import approved
+
+    record = {"format": approved.FORMAT, "status": "approved" if sha else "unset", "sha256": sha,
+              "source": "test" if sha else None, "model_id": "qwen3_vl_4b" if sha else None,
+              "decision": "test" if sha else None}
+    path.write_text(json.dumps(record), encoding="utf-8")
+    monkeypatch.setattr(approved, "APPROVED_TEACHER_FILE", path)
+    return path
+
+
 def _teacher_file(fx, path: Path, monkeypatch) -> tuple[Path, dict]:
-    """A valid teacher file for the fixture, with the fixture standing in for canonical v1."""
+    """A valid teacher file for the fixture, with the fixture standing in for canonical v1: its own
+    pinned train+val projection and an approved record for this file's digest."""
     from promptshield.baselines.cache import image_hashes_by_index
+    from promptshield.distill import projection
     from promptshield.eval.dataset import load_eval_dataset, verify_inventory
 
     dataset = load_eval_dataset(fx.root, split_file=fx.split_file, repo=fx.repo)
     monkeypatch.setattr(t, "V1_SPLIT_FILE_SHA256", dataset.split_file_sha256)
     monkeypatch.setattr(t, "V1_DATASET_FINGERPRINT", dataset.fingerprint)
+    proj = projection.build_projection(fx.root, fx.split_file, fx.repo)
+    proj_path = path.parent / "projection.json"
+    proj_path.write_bytes(proj)
+    monkeypatch.setattr(projection, "PROJECTION_FILE", proj_path)
+    monkeypatch.setattr(projection, "PROJECTION_SHA256", hashlib.sha256(proj).hexdigest())
     hashes = image_hashes_by_index(verify_inventory(fx.root, fx.inventory_root))
     head = {"kind": "header", "format": t.TRAIN_FORMAT, "model_id": "qwen3_vl_4b", "split": "train",
             "dataset_id": "v1", "dataset_manifest_sha256": dataset.fingerprint,
@@ -225,11 +247,17 @@ def _teacher_file(fx, path: Path, monkeypatch) -> tuple[Path, dict]:
              "logit_yes": 44.0 + 0.25 * (i.index % 7), "logit_no": 45.0, "score": 0.0, "attempts": 1}
             for i in dataset.images if i.split == "train"]
     path.write_text("".join(json.dumps(x) + "\n" for x in [head, *rows]), encoding="utf-8")
+    _approve(path.parent / "approved_teacher.json", hashlib.sha256(path.read_bytes()).hexdigest(), monkeypatch)
     return path, {r["index"]: r["logit_yes"] - r["logit_no"] for r in rows}
 
 
-def _args(fx, arm, teacher, out, ckpt, *extra):
+def _sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "0" * 64
+
+
+def _args(fx, arm, teacher, out, ckpt, *extra, teacher_sha=None):
     return ["--arm", arm, "--config", "smoke", "--dataset", str(fx.root), "--teacher", str(teacher),
+            "--teacher-sha256", teacher_sha or _sha(teacher),
             "--out", str(out), "--checkpoint-dir", str(ckpt), "--device", "cpu", "--updates", "2", "--warmup", "1",
             "--workers", "0", "--max-train-pairs", "8", "--no-pretrained", "--print-every", "1",
             "--split-file", str(fx.split_file), "--repo", str(fx.repo), *extra]
@@ -311,10 +339,205 @@ def test_refusals_write_nothing(fx, tmp_path, monkeypatch, case):
 
 @pytest.mark.ml
 def test_hard_arm_needs_the_teacher_file_too(fx, tmp_path, monkeypatch):
-    _teacher_file(fx, tmp_path / "teacher.jsonl", monkeypatch)  # the fixture passes as canonical v1
+    teacher, _ = _teacher_file(fx, tmp_path / "teacher.jsonl", monkeypatch)  # the fixture passes as canonical v1
     out, ckpt = tmp_path / "out", tmp_path / "ckpt"
-    assert d.main(_args(fx, "hard", tmp_path / "absent.jsonl", out, ckpt)) == 2
+    assert d.main(_args(fx, "hard", tmp_path / "absent.jsonl", out, ckpt, teacher_sha=_sha(teacher))) == 2
     assert not out.exists()
+
+
+# --- Codex PR #63 round 1: held-out bytes, approved teacher, spec, matched recipe ----------------------------------
+
+class HeldOutOpened(RuntimeError):
+    pass
+
+
+_WATCH: dict = {"heldout": None, "trainval": set(), "opened_trainval": set(), "opened_heldout": []}
+
+
+def _audit(event, args):
+    if event != "open" or _WATCH["heldout"] is None:
+        return
+    target = args[0]
+    if not isinstance(target, str | bytes | os.PathLike):
+        return
+    path = os.path.realpath(os.fsdecode(target))
+    if path in _WATCH["heldout"]:
+        _WATCH["opened_heldout"].append(path)
+        raise HeldOutOpened(path)
+    if path in _WATCH["trainval"]:
+        _WATCH["opened_trainval"].add(path)
+
+
+if not getattr(sys, "_promptshield_distill_audit", False):  # an audit hook can't be removed: add it once
+    sys.addaudithook(_audit)
+    sys._promptshield_distill_audit = True
+
+
+def _watch(fx):
+    """Every test_id/test_ood PNG and label path (raise on open), and the train/val ones (recorded)."""
+    heldout, trainval = set(), set()
+    for line in (fx.root / "manifest.jsonl").read_text().splitlines():
+        rec = json.loads(line)
+        paths = {os.path.realpath(fx.root / rec["image"]), os.path.realpath(fx.root / rec["label"])}
+        (heldout if rec["split"] in ("test_id", "test_ood") else trainval).update(paths)
+    assert heldout
+    _WATCH.update(heldout=heldout, trainval=trainval, opened_trainval=set(), opened_heldout=[])
+
+
+@pytest.fixture
+def watched():
+    yield _WATCH
+    _WATCH["heldout"] = None
+
+
+def test_the_open_guard_catches_a_full_load(fx, watched):
+    """Control: the old preflight (``load_eval_dataset``) opens held-out files, and the guard sees it."""
+    from promptshield.eval.dataset import load_eval_dataset
+
+    _watch(fx)
+    with pytest.raises(HeldOutOpened):
+        load_eval_dataset(fx.root, split_file=fx.split_file, repo=fx.repo)
+    assert watched["opened_heldout"]
+
+
+def test_trainval_view_opens_no_heldout_file(fx, tmp_path, monkeypatch, watched):
+    from promptshield.distill import projection
+    from promptshield.train.data import load_train_pairs
+
+    _teacher_file(fx, tmp_path / "teacher.jsonl", monkeypatch)
+    _watch(fx)
+    view = projection.load_trainval(fx.root, split_file=fx.split_file, repo=fx.repo)
+    assert watched["opened_heldout"] == []
+    assert watched["opened_trainval"] == watched["trainval"]  # every train and val PNG and label was checked
+    assert {i.split for i in view.dataset.images} == {"train", "val"}
+    assert d.view_train_pairs(view.dataset) == load_train_pairs(fx.root)
+
+
+@pytest.mark.ml
+def test_stage_a_run_opens_no_heldout_png_or_label(fx, tmp_path, monkeypatch, watched):
+    """Codex P2: a whole Stage A run (preflight, training, val scoring) never opens a held-out file,
+    while train and val succeed."""
+    _native_pages(fx)
+    teacher, _ = _teacher_file(fx, tmp_path / "teacher.jsonl", monkeypatch)
+    _watch(fx)
+    out = tmp_path / "out"
+    assert d.main(_args(fx, "soft", teacher, out, tmp_path / "ckpt")) == 0
+    assert watched["opened_heldout"] == []
+    assert any(p.endswith(".png") for p in watched["opened_trainval"])
+    assert (out / "predictions-val.jsonl").exists()
+
+
+@pytest.mark.parametrize("change", ["label", "png", "pin"])
+def test_projection_refuses_a_changed_file_or_pin(fx, tmp_path, monkeypatch, change):
+    from promptshield.distill import projection
+
+    _teacher_file(fx, tmp_path / "teacher.jsonl", monkeypatch)
+    rec = next(json.loads(x) for x in (fx.root / "manifest.jsonl").read_text().splitlines()
+               if json.loads(x)["split"] == "train")
+    if change == "label":
+        (fx.root / rec["label"]).write_text((fx.root / rec["label"]).read_text() + " ")
+    elif change == "png":
+        (fx.root / rec["image"]).write_bytes((fx.root / rec["image"]).read_bytes() + b"\0")
+    else:
+        monkeypatch.setattr(projection, "PROJECTION_SHA256", "0" * 64)
+    with pytest.raises(projection.ProjectionError):
+        projection.load_trainval(fx.root, split_file=fx.split_file, repo=fx.repo)
+
+
+def test_committed_projection_is_the_pinned_canonical_one():
+    from promptshield.distill import projection
+
+    body = projection.read_projection(REPO / projection.PROJECTION_FILE, projection.PROJECTION_SHA256)
+    assert body["dataset_fingerprint"] == t.V1_DATASET_FINGERPRINT
+    assert body["split_file_sha256"] == t.V1_SPLIT_FILE_SHA256
+    assert len(body["images"]) == 12150 and len(body["heldout_png_sha256"]) == 2850
+
+
+def test_approved_record_is_unset_until_the_teacher_decision():
+    from promptshield.distill import approved
+
+    record = json.loads((REPO / approved.APPROVED_TEACHER_FILE).read_text())
+    assert record["status"] == "unset" and record["sha256"] is None
+    with pytest.raises(approved.TeacherNotApproved, match="no teacher is approved"):
+        approved.approved_sha256(REPO / approved.APPROVED_TEACHER_FILE)
+
+
+@pytest.mark.ml
+@pytest.mark.parametrize("case", ["unset", "wrong_arg", "file_differs", "spec_mismatch", "spec_missing"])
+def test_refused_before_anything_is_read_or_built(fx, tmp_path, monkeypatch, case):
+    from promptshield.distill import projection
+
+    teacher, _ = _teacher_file(fx, tmp_path / "teacher.jsonl", monkeypatch)
+    teacher_sha = None
+    if case == "unset":
+        _approve(tmp_path / "approved_teacher.json", None, monkeypatch)
+    elif case == "wrong_arg":
+        teacher_sha = "a" * 64
+    elif case == "file_differs":  # a different, schema-valid teacher file under the approved digest
+        lines = teacher.read_text().splitlines()
+        row = json.loads(lines[1])
+        row["logit_yes"] += 0.25
+        teacher.write_text("\n".join([lines[0], json.dumps(row), *lines[2:]]) + "\n")
+        teacher_sha = json.loads((tmp_path / "approved_teacher.json").read_text())["sha256"]
+    elif case == "spec_mismatch":
+        monkeypatch.setattr(d, "PREREGISTERED_SPEC_SHA256", "0" * 64)
+    else:
+        monkeypatch.setattr(d, "SPEC", "docs/specs/absent.md")
+    if case != "file_differs":  # the view must not even be loaded
+        monkeypatch.setattr(projection, "load_trainval", lambda *a, **k: pytest.fail("dataset read"))
+    import promptshield.train.run as tr
+    monkeypatch.setattr(tr, "train", lambda *a, **k: pytest.fail("model built"))
+    out, ckpt = tmp_path / "out", tmp_path / "ckpt"
+    assert d.main(_args(fx, "soft", teacher, out, ckpt, teacher_sha=teacher_sha)) == 2
+    assert not out.exists() and not ckpt.exists()
+
+
+@pytest.mark.ml
+def test_run_records_the_matched_recipe(fx, tmp_path, monkeypatch):
+    from promptshield.distill.matched import check_matched
+
+    _native_pages(fx)
+    teacher, _ = _teacher_file(fx, tmp_path / "teacher.jsonl", monkeypatch)
+    runs = []
+    for arm in ("hard", "soft"):
+        out = tmp_path / "out" / arm
+        assert d.main(_args(fx, arm, teacher, out, tmp_path / "ckpt" / arm, "--no-amp")) == 0
+        runs.append(json.loads((out / "run.json").read_text()))
+    recipe = runs[0]["recipe"]
+    assert recipe["precision"] == {"amp": False, "autocast_dtype": None}
+    assert recipe["micro_pairs"] == runs[0]["micro_pairs"] == 8
+    assert set(recipe["backend"]) >= {"cudnn_benchmark", "cudnn_deterministic", "cudnn_allow_tf32",
+                                      "matmul_allow_tf32"}
+    check_matched(runs)
+
+
+def _matched_run(arm="hard", seed=0, **recipe):
+    base = {"updates": 6750, "image_target": "y", "precision": {"amp": True, "autocast_dtype": "bfloat16"},
+            "backend": {"cudnn_benchmark": True}, "micro_pairs": 8}
+    return {"arm": arm, "seed": seed, "stage": "A", "config": "resnet50", "recipe": {**base, **recipe},
+            "teacher": {"file_sha256": "t", "excluded_pairs": [], "train_pairs_kept": 5400},
+            "data": {"schedule_sha256": "s"}}
+
+
+@pytest.mark.parametrize("change", [{"precision": {"amp": False, "autocast_dtype": None}},
+                                    {"backend": {"cudnn_benchmark": False}}, {"micro_pairs": 4}])
+def test_matched_refuses_differing_precision_backend_or_micro(change):
+    from promptshield.distill.matched import check_matched
+    from promptshield.eval.cli import InputError
+
+    check_matched([_matched_run(), _matched_run("soft", image_target="sigmoid(z/T)")])
+    with pytest.raises(InputError, match="does not match"):
+        check_matched([_matched_run(), _matched_run("soft", image_target="sigmoid(z/T)", **change)])
+
+
+def test_matched_refuses_a_run_without_the_record():
+    from promptshield.distill.matched import check_matched
+    from promptshield.eval.cli import InputError
+
+    old = _matched_run("soft")
+    del old["recipe"]["precision"]
+    with pytest.raises(InputError, match="does not record"):
+        check_matched([_matched_run(), old])
 
 
 # --- notebook ------------------------------------------------------------------------------------------------------
@@ -346,3 +569,20 @@ def test_notebook_setup_is_checked_and_has_no_shell_magics():
             assert not line.lstrip().startswith(("!", "%")), line
     code = "\n".join(_code())
     assert "subprocess.run(cmd, check=True" in code and "run('uv', 'sync', '--group', 'ml')" in code
+
+
+def test_notebook_pins_the_reviewed_commit():
+    """Codex P3: a reviewed commit is required and checked, also for a reused checkout."""
+    code = "\n".join(_code())
+    assert "COMMIT = ''" in code and "re.fullmatch(r'[0-9a-f]{40}', COMMIT)" in code
+    assert "'checkout', '--detach', COMMIT" in code and "if head != COMMIT:" in code
+    assert code.index("if head != COMMIT:") < code.index("run('uv', 'sync'")
+
+
+def test_notebook_requires_the_approved_teacher_digest():
+    """Codex P2: every teacher copy found must match the approved digest, and the CLI gets it too."""
+    code = "\n".join(_code())
+    assert "load_json('configs/distill/approved_teacher.json')" in code
+    assert "for p in (CHECKOUT_TEACHER, DRIVE_TEACHER) if os.path.isfile(p)" in code
+    assert "if s != APPROVED" in code and "'--teacher-sha256', APPROVED" in code
+    assert code.index("if s != APPROVED") < code.index("'promptshield.train.distill'")

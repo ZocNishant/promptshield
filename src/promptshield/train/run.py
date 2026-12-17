@@ -156,13 +156,15 @@ def check_outputs_free(out: Path, ckpt_dir: Path) -> None:
 
 
 def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path, *, select_pairs=None, image_targets=None,
-          loss_sum=None):
+          loss_sum=None, pairs=None):
     """Build and train; returns the trained model. Fills ``run`` as it goes.
 
     Hooks for the v2 distillation arms (``train.distill``); all default to the v1 recipe:
     ``select_pairs(pairs) -> pairs`` runs after the train fraction and ``--max-train-pairs``, before the
     schedule; ``image_targets(pairs) -> (n, 2) array`` replaces the hard image labels
-    (``data.update_batches``); ``loss_sum`` replaces ``train.loss.loss_sums``."""
+    (``data.update_batches``); ``loss_sum`` replaces ``train.loss.loss_sums``; ``pairs`` (a list of
+    ``TrainPair``) replaces reading them from ``dataset_root`` (Stage A builds them from its verified
+    train+val view)."""
     import torch
 
     from promptshield.models.heads import param_groups
@@ -181,7 +183,8 @@ def train(args, dataset_root: Path, dev: dict, run: dict, log_path: Path, *, sel
     run["model"] = info
     model = model.to(device)
 
-    pairs, subset = phrase_subset(load_train_pairs(dataset_root), args.train_fraction, args.seed)
+    loaded = load_train_pairs(dataset_root) if pairs is None else list(pairs)
+    pairs, subset = phrase_subset(loaded, args.train_fraction, args.seed)
     if args.max_train_pairs:
         pairs = pairs[: args.max_train_pairs]
     if select_pairs is not None:
