@@ -1,0 +1,35 @@
+{
+ "entries": {
+  "cache_hit": 0,
+  "computed": 1350,
+  "legacy": 0,
+  "total": 1350
+ },
+ "environments": [
+  {
+   "cache_hit": 0,
+   "computed": 1350,
+   "environment": {
+    "cuda": "13.2",
+    "gpu": "NVIDIA A100-SXM4-40GB",
+    "max_pixels": 16777216,
+    "pillow": "13.0.0",
+    "tokenizers": "0.23.3",
+    "torch": "2.15.0",
+    "transformers": "5.25.1"
+   },
+   "legacy": false
+  }
+ ],
+ "mixed": false,
+ "note": "environment of each entry used; legacy = a cache entry written before entries recorded their environment (unknown)",
+ "this_run": {
+  "cuda": "13.2",
+  "gpu": "NVIDIA A100-SXM4-40GB",
+  "max_pixels": 16777216,
+  "pillow": "13.0.0",
+  "tokenizers": "0.23.3",
+  "torch": "2.15.0",
+  "transformers": "5.25.1"
+ }
+}

@@ -1,0 +1,10 @@
+{
+ "exit_code": 0,
+ "gpu": "NVIDIA A100-SXM4-40GB",
+ "note": "nvidia-smi memory.used for the whole GPU, sampled every second",
+ "peak_used_mib": 18094,
+ "sample_interval_s": 1.0,
+ "samples": 656,
+ "total_mib": 40960,
+ "wall_s_including_download_and_load": 656.6
+}
