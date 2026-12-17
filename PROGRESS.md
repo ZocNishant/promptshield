@@ -618,3 +618,8 @@ Format:
   - `tests/test_readme.py`: one phrase renamed; 15 pass; ruff clean.
 - **Next:** Codex re-check; the human runs `uv run pytest` and merges. Merge PR #57 too (the Space code shown in the screenshot).
 - **Blockers:** None.
+
+## PR (spec) — spec-distill — 2026-12-16
+- **Done:** Draft spec `docs/specs/v2-distillation.md` (v2 W2–3 distillation), docs only, no code. Inventory: committed Qwen3-VL-4B scores exist for val/test_id/test_ood only (4,200 images, all `ok`, revision `ebb281ec…`, prompt `32c7e55b…`, G4 GPU); **train (10,800 images) has none**, and `judge_run` cannot score train yet. No Qwen timing was ever recorded; the A100 estimate is 1.5–2.5 h (unmeasured, replaced by a 100-image pilot). Found while inventorying: only 115 distinct teacher scores across 4,200 images (bf16 logit steps), 810 below 0.001. Design: ResNet-50 v1 recipe, arms hard / soft / both (only the image-head target changes; soft drops the hinge), seed 0 then 1–2 if time allows (decided before any seed-0 test score). Pre-registered verdicts on test_ood (transfer = AUROC ≥ 0.60 and Δ vs hard CI > 0), test_id guardrail, latency target (≤ 50 ms/page and ≤ 1/10 of Qwen on the same A100), leakage rules, bridge check for the GPU change.
+- **Next:** Codex review; the human reads and agrees the spec. On agreement, a DECISIONS entry records the spec's SHA-256 (pre-registration) before any student run. Then code PR 1 (teacher train mode, pilot, bridge).
+- **Blockers:** None.
