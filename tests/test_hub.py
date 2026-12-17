@@ -259,7 +259,8 @@ def test_load_local_refuses_missing_or_extra_tensors(tmp_path):
 
 
 @pytest.mark.ml
-@pytest.mark.skipif(not hfm.CHECKPOINT.is_file(), reason="release checkpoint not in checkpoints/ (see README)")
+@pytest.mark.skipif(not hfm.CHECKPOINT.is_file(),
+                    reason="release checkpoint not in checkpoints/ (see docs/GUIDE.md, 'Try the demo')")
 def test_release_checkpoint_matches_safetensors_on_examples(tmp_path, monkeypatch):
     """Reference: the SHA-verified .pt through the demo loader (training defaults), independent of
     config.json; the safetensors side goes through hub.load_local."""

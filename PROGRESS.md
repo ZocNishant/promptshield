@@ -588,3 +588,8 @@ Format:
   - **Rebuild:** outputs are again identical to the `.pt` (max diff 0.0). `config.json` and `model.safetensors` are byte-identical to fresh downloads of Hub commit `3f80dbd`. Only `README.md` changed and was re-uploaded.
 - **Next:** Codex review; the human runs `uv run pytest`. Making the HF repo public is the human's call.
 - **Blockers:** None.
+
+## PR #58 — readme-v2 — 2026-12-16
+- **Done:** `README.md` rewritten as a short portfolio front page (pitch, badges for the Space, model, dataset, paper PDF and Colab, a Space screenshot, what it is, 4 key findings, the v2 plan and open items, quickstart, citation, license). The old README moved verbatim to `docs/GUIDE.md`, with links fixed, and the README links to it. `docs/img/space-demo.png` is a screenshot of the live Space on example 01. The new `tests/test_readme.py` ties every README number to a committed results file and checks the counts, the qualitative claims and every relative link and anchor (15 tests; mutation-checked). `app/demo.py` and a `tests/test_hub.py` skip reason point to the guide. ruff clean; fast suite 1298 passed, 3 skipped.
+- **Next:** Codex review; the human runs `uv run pytest`. The Space link depends on PR #57 (the app code) and, like the dataset link, works for visitors only after "Make public". The model repo is already public.
+- **Blockers:** None.
