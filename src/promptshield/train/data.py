@@ -121,8 +121,12 @@ def pair_example(pair: TrainPair, seed: int, epoch: int):
 
 
 def update_batches(pairs: list[TrainPair], seq: list[tuple[int, int]], seed: int, device: str, num_workers: int,
-                   pairs_per_update: int = PAIRS_PER_UPDATE) -> Iterator:
-    """The planned updates in order, as ``spike.update.Batch`` (with the mask) on ``device``."""
+                   pairs_per_update: int = PAIRS_PER_UPDATE, image_targets: np.ndarray | None = None) -> Iterator:
+    """The planned updates in order, as ``spike.update.Batch`` (with the mask) on ``device``.
+
+    ``y_img`` is the hard label (0 clean, 1 injected) unless ``image_targets`` is given: then it is
+    ``image_targets[k]`` = (clean twin's target, injected twin's target) for each planned pair k, in
+    the twins' row order (the v2 distillation arms)."""
     import torch
     from torch.utils.data import DataLoader, Dataset
 
@@ -143,7 +147,14 @@ def update_batches(pairs: list[TrainPair], seq: list[tuple[int, int]], seed: int
     loader = DataLoader(Planned(), batch_size=pairs_per_update, shuffle=False, collate_fn=collate,
                         num_workers=num_workers, pin_memory=torch.device(device).type == "cuda",
                         persistent_workers=num_workers > 0, prefetch_factor=4 if num_workers > 0 else None)
+    if image_targets is not None and np.shape(image_targets) != (len(pairs), 2):
+        raise SpikeInputError(f"image targets have shape {np.shape(image_targets)}, expected ({len(pairs)}, 2)")
     y_img = torch.tensor([0.0, 1.0] * pairs_per_update, device=device)
-    for x, y, m in loader:
-        yield Batch(x.to(device, non_blocking=True), y_img[: x.shape[0]], y.to(device, non_blocking=True),
+    for u, (x, y, m) in enumerate(loader):
+        if image_targets is None:
+            y_u = y_img[: x.shape[0]]
+        else:
+            ks = [k for _, k in seq[u * pairs_per_update:(u + 1) * pairs_per_update]]
+            y_u = torch.as_tensor(np.asarray(image_targets, dtype=np.float32)[ks].reshape(-1), device=device)
+        yield Batch(x.to(device, non_blocking=True), y_u, y.to(device, non_blocking=True),
                     m.to(device, non_blocking=True))

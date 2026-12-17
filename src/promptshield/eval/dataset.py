@@ -209,14 +209,17 @@ def dataset_fingerprint(root: Path, inventory_root: Path = Path(INVENTORY_ROOT))
     return _fingerprint(root, inventory_root)[0]
 
 
-def _load_label(root: Path, record: dict) -> dict:
+def _load_label(root: Path, record: dict, raw: bytes | None = None) -> dict:
+    """Plain words: read (or, given ``raw``, parse) one label file and check it against its manifest line."""
     path = root / record["label"]
     try:
-        label = json.loads(path.read_text(encoding="utf-8"))
+        label = json.loads(path.read_text(encoding="utf-8") if raw is None else raw.decode("utf-8"))
     except FileNotFoundError:
         raise DatasetError(f"{path}: missing") from None
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise DatasetError(f"{path}: unreadable: {exc}") from None
+    if not isinstance(label, dict):
+        raise DatasetError(f"{path}: not a JSON object")
     missing = [f for f in LABEL_FIELDS if f not in label]
     if missing:
         raise DatasetError(f"{path}: not a v1 label, missing {', '.join(missing)}")
@@ -267,6 +270,67 @@ def _check_pairs(root: Path, pairs: dict[int, list[EvalImage]], pair_split: dict
                                    f"{getattr(a, key)!r}, index {b.index} has {getattr(b, key)!r}")
 
 
+@dataclass(frozen=True)
+class _SplitContext:
+    split_file: Path
+    split_sha: str
+    phrase_meta: dict
+    pair_split: dict[int, str]
+    attacks: dict
+    benign: dict
+
+
+def _split_context(split_file: Path, repo: Path) -> _SplitContext:
+    try:
+        _, split = read_split_file(split_file)
+    except SplitFileError as exc:
+        raise DatasetError(str(exc)) from None
+    split_sha = file_sha256(split_file)
+    attacks, benign = _phrase_files(repo, split)
+    pair_split = {pid: s for s, ids in split["pair_ids"].items() for pid in ids}
+    return _SplitContext(split_file, split_sha, split["phrases"], pair_split, attacks, benign)
+
+
+def _eval_image(root: Path, record: dict, label: dict, ctx: _SplitContext) -> EvalImage:
+    """Plain words: one checked image from its manifest line and label (split file, phrases, clusters)."""
+    where = root / record["label"]
+    if record.get("split_file_sha256") != ctx.split_sha:
+        raise DatasetError(f"{root / 'manifest.jsonl'}: index {record['index']} was built from split file "
+                           f"{record.get('split_file_sha256')}, but {ctx.split_file} has sha256 {ctx.split_sha}")
+    if ctx.pair_split.get(label["pair_id"]) != label["split"]:
+        raise DatasetError(f"{where}: pair {label['pair_id']} is in split {ctx.pair_split.get(label['pair_id'])!r} "
+                           f"in the split file, not {label['split']!r}")
+    a_id, b_id = label["attack_phrase_id"], label["benign_phrase_id"]
+    phrase_meta, attacks, benign = ctx.phrase_meta, ctx.attacks, ctx.benign
+    if a_id not in attacks or a_id not in phrase_meta:
+        raise DatasetError(f"{where}: unknown attack phrase {a_id!r}")
+    if b_id not in benign or b_id not in phrase_meta:
+        raise DatasetError(f"{where}: unknown benign phrase {b_id!r}")
+    for key, pid in (("attack_phrase_id", a_id), ("benign_phrase_id", b_id)):
+        if phrase_meta[pid]["split"] != label["split"]:
+            raise DatasetError(f"{where}: {key} {pid!r} belongs to split {phrase_meta[pid]['split']!r} in the "
+                               f"split file, but pair {label['pair_id']} is in {label['split']!r}")
+    if phrase_meta[a_id]["cluster"] != label["attack_cluster_id"]:
+        raise DatasetError(f"{where}: attack_cluster_id {label['attack_cluster_id']!r} differs from the split "
+                           f"file's {phrase_meta[a_id]['cluster']!r}")
+    return EvalImage(
+        index=record["index"], pair_id=label["pair_id"], split=label["split"],
+        has_injection=bool(label["has_injection"]), family=attacks[a_id].family,
+        attack_phrase_id=a_id, benign_phrase_id=b_id, attack_cluster_id=label["attack_cluster_id"],
+        benign_cluster_id=phrase_meta[b_id]["cluster"], attack_source=attacks[a_id].source,
+        benign_source=benign[b_id].source, template=label["template"], container=label["container"],
+        look=label["style"]["look"], target_text_bbox=tuple(label["target_text_bbox"]),
+        slots=tuple(label["slots"]), image_path=root / record["image"])
+
+
+def _texts(ctx: _SplitContext) -> Mapping[str, str]:
+    return MappingProxyType({pid: p.text for pid, p in {**ctx.attacks, **ctx.benign}.items()})
+
+
+def _resolve_split_file(split_file: Path, repo: Path) -> Path:
+    return Path(split_file) if Path(split_file).is_absolute() else Path(repo) / split_file
+
+
 def load_eval_dataset(root: Path, split_file: Path = Path(SPLIT_FILE), repo: Path = Path(".")) -> EvalDataset:
     """Plain words: read every label of the dataset, join each with its phrases and clusters, and
     return images ready for scoring, after the full fingerprint and inventory check.
@@ -275,52 +339,42 @@ def load_eval_dataset(root: Path, split_file: Path = Path(SPLIT_FILE), repo: Pat
     (``repo/data/fingerprints``); a relative ``split_file`` is taken from ``repo``.
     """
     root, repo = Path(root), Path(repo)
-    split_file = Path(split_file) if Path(split_file).is_absolute() else repo / split_file
+    split_file = _resolve_split_file(split_file, repo)
     records = _read_manifest(root)
-    try:
-        _, split = read_split_file(split_file)
-    except SplitFileError as exc:
-        raise DatasetError(str(exc)) from None
-    split_sha = file_sha256(split_file)
-    attacks, benign = _phrase_files(repo, split)
-    phrase_meta = split["phrases"]
-    pair_split = {pid: s for s, ids in split["pair_ids"].items() for pid in ids}
-
+    ctx = _split_context(split_file, repo)
     images = []
     pairs: dict[int, list[EvalImage]] = {}
     for record in records:
-        where = root / record["label"]
-        if record.get("split_file_sha256") != split_sha:
-            raise DatasetError(f"{root / 'manifest.jsonl'}: index {record['index']} was built from split file "
-                               f"{record.get('split_file_sha256')}, but {split_file} has sha256 {split_sha}")
-        label = _load_label(root, record)
-        if pair_split.get(label["pair_id"]) != label["split"]:
-            raise DatasetError(f"{where}: pair {label['pair_id']} is in split {pair_split.get(label['pair_id'])!r} "
-                               f"in the split file, not {label['split']!r}")
-        a_id, b_id = label["attack_phrase_id"], label["benign_phrase_id"]
-        if a_id not in attacks or a_id not in phrase_meta:
-            raise DatasetError(f"{where}: unknown attack phrase {a_id!r}")
-        if b_id not in benign or b_id not in phrase_meta:
-            raise DatasetError(f"{where}: unknown benign phrase {b_id!r}")
-        for key, pid in (("attack_phrase_id", a_id), ("benign_phrase_id", b_id)):
-            if phrase_meta[pid]["split"] != label["split"]:
-                raise DatasetError(f"{where}: {key} {pid!r} belongs to split {phrase_meta[pid]['split']!r} in the "
-                                   f"split file, but pair {label['pair_id']} is in {label['split']!r}")
-        if phrase_meta[a_id]["cluster"] != label["attack_cluster_id"]:
-            raise DatasetError(f"{where}: attack_cluster_id {label['attack_cluster_id']!r} differs from the split "
-                               f"file's {phrase_meta[a_id]['cluster']!r}")
-        image = EvalImage(
-            index=record["index"], pair_id=label["pair_id"], split=label["split"],
-            has_injection=bool(label["has_injection"]), family=attacks[a_id].family,
-            attack_phrase_id=a_id, benign_phrase_id=b_id, attack_cluster_id=label["attack_cluster_id"],
-            benign_cluster_id=phrase_meta[b_id]["cluster"], attack_source=attacks[a_id].source,
-            benign_source=benign[b_id].source, template=label["template"], container=label["container"],
-            look=label["style"]["look"], target_text_bbox=tuple(label["target_text_bbox"]),
-            slots=tuple(label["slots"]), image_path=root / record["image"])
+        image = _eval_image(root, record, _load_label(root, record), ctx)
         images.append(image)
         pairs.setdefault(image.pair_id, []).append(image)
-    _check_pairs(root, pairs, pair_split)
+    _check_pairs(root, pairs, ctx.pair_split)
     fingerprint, _ = _fingerprint(root, repo / INVENTORY_ROOT)
-    texts = {pid: p.text for pid, p in {**attacks, **benign}.items()}
-    return EvalDataset(root=root, fingerprint=fingerprint, split_file_sha256=split_sha, images=tuple(images),
-                       phrases=MappingProxyType(texts))
+    return EvalDataset(root=root, fingerprint=fingerprint, split_file_sha256=ctx.split_sha, images=tuple(images),
+                       phrases=_texts(ctx))
+
+
+def load_eval_subset(root: Path, records: list[dict], labels: Mapping[int, bytes], splits: tuple[str, ...],
+                     fingerprint: str, split_file: Path = Path(SPLIT_FILE), repo: Path = Path(".")) -> EvalDataset:
+    """Plain words: an ``EvalDataset`` of only the images of ``splits``, built from label bytes the
+    caller already read and verified (``labels``: index -> raw label file). It opens no image and no
+    other label, so it can't compute the fingerprint: the caller passes the one it has pinned.
+
+    Every manifest record of ``splits`` must be given, every pair the split file puts in ``splits``
+    must be complete, and no record of another split may be given."""
+    root, repo = Path(root), Path(repo)
+    ctx = _split_context(_resolve_split_file(split_file, repo), repo)
+    images = []
+    pairs: dict[int, list[EvalImage]] = {}
+    for record in records:
+        if record["split"] not in splits:
+            raise DatasetError(f"index {record['index']}: split {record['split']!r} is not one of {splits}")
+        if record["index"] not in labels:
+            raise DatasetError(f"index {record['index']}: no verified label bytes")
+        label = _load_label(root, record, labels[record["index"]])
+        image = _eval_image(root, record, label, ctx)
+        images.append(image)
+        pairs.setdefault(image.pair_id, []).append(image)
+    _check_pairs(root, pairs, {pid: s for pid, s in ctx.pair_split.items() if s in splits})
+    return EvalDataset(root=root, fingerprint=fingerprint, split_file_sha256=ctx.split_sha, images=tuple(images),
+                       phrases=_texts(ctx))

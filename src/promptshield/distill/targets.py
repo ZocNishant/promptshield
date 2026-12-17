@@ -215,10 +215,16 @@ def _check_row(row: dict, inventory: TrainInventory, where: str) -> ImageKey:
 
 
 def read_teacher_targets(path: Path, inventory: TrainInventory, frozen: Mapping = STEP3_FROZEN,
-                         environment: Mapping | None = None) -> TeacherTargets:
+                         environment: Mapping | None = None, expected_sha256: str | None = None) -> TeacherTargets:
     """Plain words: check one teacher file against its dataset's train inventory (Score contracts),
-    drop the pairs with a non-``ok`` row, and return only key → (logit_yes, logit_no)."""
+    drop the pairs with a non-``ok`` row, and return only key → (logit_yes, logit_no).
+
+    ``expected_sha256`` (the approved teacher digest): the bytes read here, and only those, are hashed
+    and must match before a single line is parsed."""
     lines, raw = _lines(path)
+    if expected_sha256 is not None and hashlib.sha256(raw).hexdigest() != expected_sha256:
+        raise TeacherTargetError(f"{path}: sha256 {hashlib.sha256(raw).hexdigest()} is not the approved teacher "
+                                 f"digest {expected_sha256}")
     _check_header(_json(lines[0], f"{path}:1"), inventory, frozen, f"{path}:1", environment)
     rows: dict[ImageKey, dict] = {}
     for n, line in enumerate(lines[1:], start=2):
