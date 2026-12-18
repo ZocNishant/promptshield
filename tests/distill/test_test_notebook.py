@@ -39,11 +39,26 @@ def test_order_lock_check_then_score_then_latency():
     assert "elif state != 'absent':" in loop
 
 
-def test_scoring_and_latency_pass_commit_and_dest():
+def test_scoring_and_latency_pass_commit_and_no_dest():
     loop = _code()[_at("'promptshield.distill.score_test', 'score'")]
-    assert "'--dest', dest, '--commit', COMMIT" in loop
+    assert "'--commit', COMMIT" in loop and "--dest" not in loop  # the Drive root is fixed in code
     cell = _code()[_at("'promptshield.distill.latency'")]
     assert "'--commit', COMMIT" in cell
+
+
+def test_claimed_or_partial_runs_are_recovered_before_any_rescore():
+    loop = _code()[_at("'promptshield.distill.score_test', 'score'")]
+    recover = loop.index("'recover'")
+    assert loop.index("if state in ('claimed', 'partial'):") < recover < loop.index("if state == 'claimed':")
+    assert recover < loop.index("'score', '--run'")
+    assert "if got == 'published':" in loop and "if got != 'none':" in loop
+
+
+def test_markdown_states_one_session_and_the_mac_cpu_commit():
+    cells = json.loads(NB.read_text(encoding="utf-8"))["cells"]
+    md = "\n".join("".join(c["source"]) for c in cells if c["cell_type"] == "markdown")
+    assert "one scoring session at a time" in md.lower()
+    assert "--device cpu --threads 2 --commit <COMMIT>" in md
 
 
 def test_a_claimed_run_stops_unless_listed_for_retry():

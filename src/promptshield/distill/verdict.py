@@ -111,24 +111,27 @@ def verdict(available: bool, d_hat, p_holm, auroc_x, ci_x_low, analysis: dict) -
 
 
 def family_status(matched: list[list[int]], confirmatory: list[int]) -> dict:
-    """Plain words: confirmatory if every comparison matched all of seeds 0–2; exploratory if some seeds
-    are matched; unavailable if a comparison has none."""
-    if any(not m for m in matched):
+    """Plain words (spec "Status per family"): confirmatory if every comparison matched all of seeds 0–2;
+    unavailable only if no comparison has a matched seed; exploratory otherwise (some seeds are matched,
+    even if one comparison has none). ``seeds`` are the seeds matched in every comparison that has any."""
+    live = [set(m) for m in matched if m]
+    if not live:
         status = "unavailable"
-    elif all(set(confirmatory) <= set(m) for m in matched):
+    elif len(live) == len(matched) and all(set(confirmatory) <= m for m in live):
         status = "confirmatory"
     else:
         status = "exploratory"
-    seeds = sorted(set.intersection(*(set(m) for m in matched))) if matched and all(matched) else []
-    return {"status": status, "seeds": seeds}
+    return {"status": status, "seeds": sorted(set.intersection(*live)) if live else []}
 
 
-def status_suffix(status: dict) -> str:
+def status_suffix(status: dict, seeds: list[int]) -> str:
+    """Plain words: the status printed beside one comparison's verdict, with that comparison's own matched
+    seeds; a comparison with none is unavailable."""
+    if not seeds:
+        return "(unavailable)"
     if status["status"] == "confirmatory":
         return "(confirmatory)"
-    if status["status"] == "exploratory":
-        return f"(exploratory, seeds {', '.join(map(str, status['seeds']))})"
-    return "(unavailable)"
+    return f"(exploratory, seeds {', '.join(map(str, seeds))})"
 
 
 # ---- loading, every check first ------------------------------------------------------------------
@@ -158,7 +161,7 @@ def check_failure(lock: dict, run: str, path: Path, repo: Path) -> dict:
             decisions = (Path(repo) / "DECISIONS.md").read_text(encoding="utf-8")
         except OSError as exc:
             raise test_lock.LockError(f"DECISIONS.md unreadable: {exc}") from None
-        if f"## {rec['decisions'].strip()}" not in decisions:
+        if f"## {rec['decisions']}" not in decisions.splitlines():  # a complete heading line, exactly
             problems.append(f"no DECISIONS.md entry headed {rec['decisions']!r}")
     if problems:
         raise test_lock.LockError(f"{path}: {problems}")
@@ -227,6 +230,19 @@ def teacher_identity(teacher: dict) -> dict:
     return frozen[0]
 
 
+TIMING_STATS = ("p50_ms", "p90_ms", "mean_ms", "min_ms", "max_ms")
+
+
+def _positive(x) -> bool:
+    return isinstance(x, int | float) and not isinstance(x, bool) and math.isfinite(x) and x > 0
+
+
+def bad_timings(who: str, block: dict) -> list[str]:
+    """Plain words: every timing statistic must be a finite number above zero."""
+    return [f"{who} {k} {block.get(k)!r} is not a finite positive number" for k in TIMING_STATS
+            if not _positive(block.get(k))]
+
+
 def check_latency(lock: dict, latency: dict | None, dataset: EvalDataset, *, kind: str,
                   teacher_frozen: dict | None = None, allow_other_gpu: bool = False) -> None:
     """Plain words: refuse a latency file that is not the locked protocol, student, page sample, batch
@@ -252,6 +268,7 @@ def check_latency(lock: dict, latency: dict | None, dataset: EvalDataset, *, kin
         problems.append("the warm-up pages are not the locked sample")
     if student.get("n") != protocol["pages"]:
         problems.append(f"student n {student.get('n')} is not {protocol['pages']}")
+    problems += bad_timings("student", student)
     if kind == "gpu":
         if not str(dev.get("device", "")).startswith("cuda"):
             problems.append(f"device {dev.get('device')!r} is not CUDA")
@@ -269,6 +286,7 @@ def check_latency(lock: dict, latency: dict | None, dataset: EvalDataset, *, kin
                 problems.append(f"the teacher metric is not {TEACHER_METRIC!r}")
             if t.get("n") != protocol["pages"]:
                 problems.append(f"teacher n {t.get('n')} is not {protocol['pages']}")
+            problems += bad_timings("teacher", t)
     else:
         if dev.get("device") != "cpu":
             problems.append(f"device {dev.get('device')!r} is not the CPU")
@@ -376,7 +394,7 @@ def analyse(lock: dict, dataset: EvalDataset, runs: dict, teacher: dict, lean: d
                                    xa["value"] if xa else None, xa["ci"][0] if xa and xa["ci"] else None, a)
         suffix = [GUARDRAIL_SUFFIX] if c["verdict_row"] in (TRANSFERS, PARTIAL) and c["guardrail"] and \
             c["guardrail"]["cost"] else []
-        c["verdict"] = " ".join([c["verdict_row"], *suffix, status_suffix(status)])
+        c["verdict"] = " ".join([c["verdict_row"], *suffix, status_suffix(status, c["matched_seeds"])])
 
     def arm_auroc(arm, split):
         b = per_arm[arm]
@@ -411,9 +429,11 @@ def latency_block(gpu: dict | None, cpu: dict | None, protocol: dict) -> dict | 
     if not gpu:
         return None
     sp, tp = gpu["student"]["p50_ms"], gpu["teacher"]["p50_ms"]
+    if not (_positive(sp) and _positive(tp)):  # check_latency refuses these first; never decide on them
+        raise test_lock.LockError(f"latency p50s {sp!r} / {tp!r} are not finite positive numbers")
     return {"gpu": gpu["device"].get("gpu"), "student": gpu["student"], "teacher": gpu["teacher"],
             "teacher_metric": TEACHER_METRIC,
-            "ratio_teacher_over_student_p50": tp / sp if sp else None,
+            "ratio_teacher_over_student_p50": tp / sp,
             "target_met": bool(sp <= protocol["target_student_p50_ms"] and sp <= tp / protocol["target_ratio"]),
             "cpu": cpu["student"] if cpu else None}
 
@@ -551,9 +571,11 @@ def main(argv: list[str] | None = None) -> int:
                       allow_other_gpu=args.allow_other_gpu)
         check_latency(lock, lat_cpu, dataset, kind="cpu")
         summary = _finite(analyse(lock, dataset, runs, teacher, lean, lat_gpu, lat_cpu, failed, args.allow_other_gpu))
+        outputs = {"summary.json": (json.dumps(summary, indent=1, sort_keys=True) + "\n").encode(),
+                   "summary.md": render(summary).encode()}  # both rendered before either is published
         args.out.mkdir(parents=True, exist_ok=True)
-        publish_no_clobber(args.out / "summary.json", (json.dumps(summary, indent=1, sort_keys=True) + "\n").encode())
-        publish_no_clobber(args.out / "summary.md", render(summary).encode())
+        for name, data in outputs.items():
+            publish_no_clobber(args.out / name, data)
         for c in summary["comparisons"].values():
             print(f"{c['x']} vs {c['h']}: {c['verdict']}")
 

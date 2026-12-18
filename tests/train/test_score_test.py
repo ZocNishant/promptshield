@@ -1,6 +1,6 @@
 """Stage A test scoring (``distill.score_test``): every lock, attempt, dataset and output check before any
 test image is scored, the val re-check, the Drive claim before the first test forward, the once-only Drive
-publish and its status. The model, its inference and the origin/main gate are stubbed: what is tested is the
+publish and its status. The model, its inference and the canonical-main gate are stubbed: what is tested is the
 orchestration (the gate itself is tested on real git repos in ``tests/distill/test_test_lock.py``)."""
 
 import json
@@ -35,7 +35,7 @@ def dest_in(tmp_path):
 @pytest.fixture
 def setup(data, fx, tmp_path, monkeypatch):
     """(lock, attempts, call, seen, tmp): ``call(drift=0.0)`` scores RUN with stubbed weights and inference,
-    into the Drive destination ``tmp/drive/test-scores/<run>``."""
+    with the Drive root ``tmp/drive/test-scores`` and the VM root ``tmp/vmroot`` (recovery looks only there)."""
     import promptshield.spike.run as spike_run
     import promptshield.train.run as train_run
 
@@ -56,8 +56,9 @@ def setup(data, fx, tmp_path, monkeypatch):
     def call(drift=0.0, run=RUN, attempt=None, out=None, retry=False):
         monkeypatch.setattr(train_run, "infer", lambda *a, **k: fake_infer(*a, **k, drift=drift))
         out = out or tmp_path / "vm" / run
-        return st.score(run, attempt or attempts[run], fx.root, out / "results", out / "checkpoints", dest(run), "cpu",
-                        0, lock, COMMIT, retry_after_crash=retry, split_file=fx.split_file, repo=fx.repo)
+        return st.score(run, attempt or attempts[run], fx.root, out / "results", out / "checkpoints", "cpu", 0, lock,
+                        COMMIT, retry_after_crash=retry, split_file=fx.split_file, repo=fx.repo,
+                        root=dest(run).parent, vm_root=tmp_path / "vmroot")
 
     return lock, attempts, call, seen, tmp_path
 
@@ -151,20 +152,36 @@ def _publish(setup):
 
 def test_publish_then_status_done_and_never_twice(setup):
     lock, vm, dest = _publish(setup)
-    assert st.status(lock, RUN, dest) == "claimed"
-    done = st.publish(lock, RUN, vm / "results", vm / "checkpoints", dest)
+    assert st.status(lock, RUN, dest.parent) == "claimed"
+    done = st.publish(lock, RUN, vm / "results", vm / "checkpoints", dest.parent)
     assert set(done["files"]) == {f"{part}/{n}" for part, names in st.REQUIRED.items() for n in names}
-    assert st.status(lock, RUN, dest) == "done"
+    assert st.status(lock, RUN, dest.parent) == "done"
     with pytest.raises(st.ScoreRefused, match="scored once"):
-        st.publish(lock, RUN, vm / "results", vm / "checkpoints", dest)
+        st.publish(lock, RUN, vm / "results", vm / "checkpoints", dest.parent)
 
 
-def test_status_refuses_a_partial_folder(setup):
+def test_a_partial_drive_folder_of_the_current_claim_is_completed_not_rescored(setup):
     lock, vm, dest = _publish(setup)
-    st.publish(lock, RUN, vm / "results", vm / "checkpoints", dest)
+    _, _, call, seen, tmp = setup
+    st.publish(lock, RUN, vm / "results", vm / "checkpoints", dest.parent)
+    (dest / st.DONE).unlink()  # the copy finished; the session died before DONE
+    assert st.status(lock, RUN, dest.parent) == "partial"
+    seen.clear()
+    with pytest.raises(st.ScoreRefused, match="partial scoring"):
+        call(out=tmp / "vm2" / RUN, retry=True)
+    assert seen == []
+    assert st.recover(lock, RUN, tmp / "vmroot", dest.parent) == "published"
+    assert st.status(lock, RUN, dest.parent) == "done"
+
+
+def test_recover_refuses_a_partial_folder_that_does_not_verify(setup):
+    lock, vm, dest = _publish(setup)
+    st.publish(lock, RUN, vm / "results", vm / "checkpoints", dest.parent)
     (dest / st.DONE).unlink()
-    with pytest.raises(st.ScoreRefused, match="partial"):
-        st.status(lock, RUN, dest)
+    (dest / "results" / predictions_name("test_id")).unlink()
+    with pytest.raises(st.ScoreRefused, match="not a complete bundle"):
+        st.recover(lock, RUN, setup[4] / "vmroot", dest.parent)
+    assert st.status(lock, RUN, dest.parent) == "partial"
 
 
 def test_publish_refuses_a_changed_test_file(setup):
@@ -172,7 +189,7 @@ def test_publish_refuses_a_changed_test_file(setup):
     p = vm / "results" / predictions_name("test_ood")
     p.write_text(p.read_text() + "\n")
     with pytest.raises(st.ScoreRefused, match="not a complete scored bundle"):
-        st.publish(lock, RUN, vm / "results", vm / "checkpoints", dest)
+        st.publish(lock, RUN, vm / "results", vm / "checkpoints", dest.parent)
     assert not dest.exists()
 
 
@@ -183,7 +200,7 @@ def test_publish_refuses_a_record_for_other_weights(setup):
     rec["weights_sha256"] = "f" * 64
     path.write_text(json.dumps(rec))
     with pytest.raises(st.ScoreRefused, match="other weights"):
-        st.publish(lock, RUN, vm / "results", vm / "checkpoints", dest)
+        st.publish(lock, RUN, vm / "results", vm / "checkpoints", dest.parent)
 
 
 # ---- the claim: taken before the first test forward (Codex P2) ------------------------------------------
@@ -192,9 +209,9 @@ def test_status_is_claimed_not_absent_after_scoring(setup):
     """Codex's first reproduction: after scoring (a disconnect before publish), status was ``absent``."""
     lock, _, call, seen, tmp = setup
     dest = dest_in(tmp)()
-    assert st.status(lock, RUN, dest) == "absent"
+    assert st.status(lock, RUN, dest.parent) == "absent"
     rec = call()
-    assert st.status(lock, RUN, dest) == "claimed"
+    assert st.status(lock, RUN, dest.parent) == "claimed"
     claim = json.loads(st.claim_path(dest, RUN).read_text())
     assert st.claim_path(dest, RUN).name == f"{test_lock.LOCK_SHA256}-{RUN}.json"
     assert claim["run"] == RUN and claim["lock_sha256"] == test_lock.LOCK_SHA256 and claim["retries"] == []
@@ -211,7 +228,7 @@ def test_no_second_scoring_after_done_even_with_fresh_vm_paths(setup):
     lock, _, call, seen, tmp = setup
     call()
     vm = tmp / "vm" / RUN
-    st.publish(lock, RUN, vm / "results", vm / "checkpoints", dest_in(tmp)())
+    st.publish(lock, RUN, vm / "results", vm / "checkpoints", dest_in(tmp)().parent)
     seen.clear()
     for k, retry in enumerate((False, True)):
         with pytest.raises(st.ScoreRefused, match="already has a verified DONE"):
@@ -231,10 +248,10 @@ def test_retry_after_crash_is_logged_and_supersedes_the_old_session(setup):
     assert second["claim"]["retry_after_crash"] is True
     old = tmp / "vm" / RUN
     with pytest.raises(st.ScoreRefused, match="superseded"):  # the crashed session never publishes
-        st.publish(lock, RUN, old / "results", old / "checkpoints", dest)
+        st.publish(lock, RUN, old / "results", old / "checkpoints", dest.parent)
     new = tmp / "vm2" / RUN
-    st.publish(lock, RUN, new / "results", new / "checkpoints", dest)
-    assert st.status(lock, RUN, dest) == "done"
+    st.publish(lock, RUN, new / "results", new / "checkpoints", dest.parent)
+    assert st.status(lock, RUN, dest.parent) == "done"
 
 
 def test_retry_flag_without_a_claim_is_refused(setup):
@@ -258,21 +275,57 @@ def test_a_malformed_claim_stops_status(setup):
     path.parent.mkdir(parents=True)
     path.write_text("{}")
     with pytest.raises(st.ScoreRefused, match="not a claim"):
-        st.status(lock, RUN, dest_in(tmp)())
+        st.status(lock, RUN, dest_in(tmp)().parent)
 
 
-def test_dest_must_be_the_runs_folder(setup, data, fx):
-    lock, attempts, _, seen, tmp = setup
-    with pytest.raises(st.ScoreRefused, match="run's own folder"):
-        st.score(RUN, attempts[RUN], fx.root, tmp / "o" / "r", tmp / "o" / "c", tmp / "drive" / "hard-s0", "cpu", 0,
-                 lock, COMMIT, split_file=fx.split_file, repo=fx.repo)
-    assert seen == []
+def test_the_drive_destination_is_fixed_not_an_argument(tmp_path, capsys):
+    """Codex re-check: another ``test-scores/<run>`` root let a published run be scored again."""
+    import inspect
 
-
-def test_the_cli_requires_a_destination_and_a_commit(tmp_path, capsys):
+    assert st.DRIVE_ROOT == Path("/content/drive/MyDrive/promptshield/v2-distill/test-scores")
+    assert st.dest_for(RUN) == st.DRIVE_ROOT / RUN
+    assert st.claim_path(st.dest_for(RUN), RUN) == st.DRIVE_ROOT / "claims" / f"{test_lock.LOCK_SHA256}-{RUN}.json"
+    assert "dest" not in inspect.signature(st.score).parameters
     base = ["score", "--run", RUN, "--attempt", str(tmp_path), "--dataset", str(tmp_path), "--out", str(tmp_path / "o"),
             "--checkpoint-dir", str(tmp_path / "c")]
-    for argv, missing in ((base + ["--commit", COMMIT], "--dest"), (base + ["--dest", str(tmp_path / RUN)], "--commit")):
-        assert st.main(argv) == 2
-        assert f"required: {missing}" in capsys.readouterr().err
+    assert st.main(base) == 2 and "required: --commit" in capsys.readouterr().err
+    for cmd in (base + ["--commit", COMMIT], ["status", "--run", RUN], ["publish", "--run", RUN, "--results", "r",
+                                                                          "--checkpoints", "c"]):
+        assert st.main([*cmd, "--dest", str(tmp_path / "other" / RUN)]) == 2
+        assert "unrecognized arguments: --dest" in capsys.readouterr().err
     assert not (tmp_path / "o").exists()
+
+
+# ---- recovery before any re-score (Codex re-check P2) ----------------------------------------------------
+
+def test_a_complete_vm_bundle_of_the_current_claim_is_published_not_rescored(setup):
+    lock, _, call, seen, tmp = setup
+    root = dest_in(tmp)().parent
+    call(out=tmp / "vmroot" / "stamp1" / RUN)  # scored; the cell failed before publish
+    assert st.status(lock, RUN, root) == "claimed"
+    seen.clear()
+    with pytest.raises(st.ScoreRefused, match="run `recover`"):
+        call(out=tmp / "vmroot" / "stamp2" / RUN, retry=True)
+    assert seen == [] and not (tmp / "vmroot" / "stamp2").exists()
+    assert st.recover(lock, RUN, tmp / "vmroot", root) == "published"
+    assert st.status(lock, RUN, root) == "done"
+    assert st.recover(lock, RUN, tmp / "vmroot", root) == "done"
+
+
+def test_recover_ignores_a_superseded_sessions_bundle_and_says_none(setup):
+    lock, _, call, _, tmp = setup
+    root = dest_in(tmp)().parent
+    call(out=tmp / "lost" / RUN)  # the first session's VM is gone
+    call(out=tmp / "vmroot" / "stamp2" / RUN, retry=True)  # retry succeeded, then crashed before publish
+    path = st.claim_path(dest_in(tmp)(), RUN)
+    claim = json.loads(path.read_text())
+    claim["session"] = "f" * 32  # a later retry took the claim and never scored
+    path.write_text(json.dumps(claim))
+    assert st.recoverable(lock, RUN, tmp / "vmroot", root) is None
+    assert st.recover(lock, RUN, tmp / "vmroot", root) == "none"
+
+
+def test_recover_refuses_without_a_claim(setup):
+    lock, _, _, _, tmp = setup
+    with pytest.raises(st.ScoreRefused, match="nothing to recover"):
+        st.recover(lock, RUN, tmp / "vmroot", dest_in(tmp)().parent)

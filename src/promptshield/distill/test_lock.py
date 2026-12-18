@@ -2,7 +2,7 @@
 
     uv run python -m promptshield.distill.test_lock build   # writes configs/distill/test_lock.json (no clobber)
     uv run python -m promptshield.distill.test_lock check   # the lock is the pinned one and matches the bundles
-    uv run python -m promptshield.distill.test_lock check --commit <40 hex>   # also: that commit is on origin/main
+    uv run python -m promptshield.distill.test_lock check --commit <40 hex>   # also: on the canonical main
 
 Spec ``docs/specs/v2-distillation.md`` (Leakage rule 5; "Pre-registered success criteria"); DECISIONS
 2026-12-18 "Stage A pre-test lock". The lock is a JSON file, ``configs/distill/test_lock.json``, whose
@@ -19,8 +19,9 @@ through ``load_lock``, which refuses a file that is missing or whose bytes are n
 ``build`` reads only committed val-side files; it never opens a test file of any student.
 
 **Merged before use (``check_on_main``):** test scoring and latency also refuse unless the checkout is
-exactly ``COMMIT``, clean, ``COMMIT`` is an ancestor of ``origin/main`` after a fresh fetch, and the lock
-committed at ``COMMIT`` hashes to ``LOCK_SHA256``. A clean checkout of an open PR head is refused.
+exactly ``COMMIT``, clean, ``COMMIT`` is an ancestor of ``main`` freshly fetched from the canonical
+repository URL (``CANONICAL_URL``, never the local ``origin``, which may be a fork), and the lock committed
+at ``COMMIT`` hashes to ``LOCK_SHA256``. A clean checkout of an open PR head is refused.
 
 Exit codes: 0 done; 1 internal failure; 2 refused.
 """
@@ -43,6 +44,8 @@ from promptshield.eval.val_threshold import THRESHOLD_FILE
 from promptshield.train.distill import PREREGISTERED_SPEC_SHA256
 
 LOCK_FILE = Path("configs/distill/test_lock.json")
+CANONICAL_URL = "https://github.com/ZocNishant/promptshield"  # the upstream the lock must be merged into
+CANONICAL_REF = "refs/promptshield/canonical-main"  # private ref: never a remote-tracking branch of origin
 # DECISIONS 2026-12-18 "Stage A pre-test lock": the bytes of LOCK_FILE, recorded before any test score.
 LOCK_SHA256 = "e12c665ed0745fe641d74b5016a6ec8dbf52d8cd191aef29e9b052a43a10ea63"
 FORMAT = "promptshield-distill-test-lock/1"
@@ -224,17 +227,18 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
 
 
-def check_on_main(commit: str, repo: Path = REPO, *, remote: str = "origin", branch: str = "main",
+def check_on_main(commit: str, repo: Path = REPO, *, url: str = CANONICAL_URL, branch: str = "main",
                   pinned: str = LOCK_SHA256, lock_file: Path = LOCK_FILE) -> dict:
-    """Plain words: refuse unless the code checkout is exactly ``commit``, clean, ``commit`` is on the
-    freshly fetched upstream ``main``, and the lock committed at ``commit`` is the pinned one."""
+    """Plain words: refuse unless the code checkout is exactly ``commit``, clean, ``commit`` is on ``main``
+    freshly fetched from the canonical ``url`` (not the checkout's ``origin``), and the lock committed at
+    ``commit`` is the pinned one."""
     repo = Path(repo)
     if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise LockError(f"--commit must be 40 lowercase hex characters, got {commit!r}")
-    upstream = f"refs/remotes/{remote}/{branch}"
-    fetch = _git(repo, "fetch", "--quiet", remote, f"+refs/heads/{branch}:{upstream}")
+    upstream = CANONICAL_REF
+    fetch = _git(repo, "fetch", "--quiet", "--no-tags", url, f"+refs/heads/{branch}:{upstream}")
     if fetch.returncode:
-        raise LockError(f"could not fetch {remote}/{branch} to check the lock is merged: "
+        raise LockError(f"could not fetch {branch} from {url} to check the lock is merged: "
                         f"{fetch.stderr.decode(errors='replace').strip()}")
     head = _git(repo, "rev-parse", "HEAD").stdout.decode().strip()
     if head != commit:
@@ -243,17 +247,18 @@ def check_on_main(commit: str, repo: Path = REPO, *, remote: str = "origin", bra
         raise LockError(f"{repo}: the checkout is not clean; test scoring runs only from a clean COMMIT")
     on = _git(repo, "merge-base", "--is-ancestor", commit, upstream)
     if on.returncode == 1:
-        raise LockError(f"COMMIT {commit} is not on {remote}/{branch}: the pre-test lock must be merged before "
+        raise LockError(f"COMMIT {commit} is not on {branch} of {url}: the pre-test lock must be merged before "
                         f"any test image is scored")
     if on.returncode:
-        raise LockError(f"could not check {commit} against {remote}/{branch}: {on.stderr.decode(errors='replace').strip()}")
+        raise LockError(f"could not check {commit} against {branch} of {url}: "
+                        f"{on.stderr.decode(errors='replace').strip()}")
     blob = _git(repo, "show", f"{commit}:{Path(lock_file).as_posix()}")
     if blob.returncode:
         raise LockError(f"COMMIT {commit} has no {lock_file}")
     got = hashlib.sha256(blob.stdout).hexdigest()
     if got != pinned:
         raise LockError(f"the lock at COMMIT {commit} has sha256 {got}, not the pinned {pinned}")
-    return {"commit": commit, "upstream": f"{remote}/{branch}",
+    return {"commit": commit, "upstream": f"{url} {branch}",
             "upstream_head": _git(repo, "rev-parse", upstream).stdout.decode().strip(), "lock_sha256": got}
 
 
@@ -278,7 +283,7 @@ def main(argv: list[str] | None = None) -> int:
         pb = sub.add_parser("build", help="write the lock from the committed bundles (refuses an existing file)")
         pb.add_argument("--out", type=Path, default=LOCK_FILE)
         pc = sub.add_parser("check", help="the lock is the pinned one and every committed file matches it")
-        pc.add_argument("--commit", default=None, help="also require this clean checkout to be on origin/main")
+        pc.add_argument("--commit", default=None, help="also require this clean checkout to be on the canonical main")
         args = p.parse_args(argv)
         if args.command == "build":
             lock = build_lock()

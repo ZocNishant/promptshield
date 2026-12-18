@@ -1623,3 +1623,19 @@ Format:
   - **GPU file:** CUDA, an A100 unless `--allow-other-gpu` (recorded in the summary; only after a DECISIONS entry per spec Risk 12), bf16 autocast, and the teacher identity equal to the locked Step 3 headers.
   - **CPU file:** the CPU, 2 threads, and no teacher.
   - **The teacher number is labelled "time to first token"** in the latency file, the summary and the target line. It is one `generate` step from the PNG read. Step 3's scorer ran a separate forward pass and a generation, so this is not the Step 3 per-page cost.
+
+## 2026-12-18 — v2 distillation: Stage A scoring safeguards, Codex re-check (PR #72)
+- **Nothing in the lock changes** (same bytes, same SHA-256). These are minimal fixes to the previous entry.
+- **The merge gate uses the canonical repository (P1).** `check_on_main` fetches `main` from `https://github.com/ZocNishant/promptshield` (`test_lock.CANONICAL_URL`) into a private ref, `refs/promptshield/canonical-main`. Ancestry and the lock bytes are checked against that ref. The checkout's `origin` is not used, because it may be a fork whose `main` holds the unmerged PR head. A test configures exactly that and is refused.
+- **The Drive destination is fixed (P2).** `score_test` has no `--dest`. The run's folder is `MyDrive/promptshield/v2-distill/test-scores/<run>` (`DRIVE_ROOT`), and its claim is `DRIVE_ROOT/claims/<lock sha256>-<run>.json`. Why: another destination root let a published run be scored again.
+- **Recovery before any re-score (P2).** The new `score_test recover` runs for a run that is `claimed`, or `partial` (now a `status` value rather than an error).
+  - On Drive, it writes `DONE.json` for a folder that verifies as a complete bundle of the current claim's session.
+  - On the VM, it publishes a complete, verified bundle of that session found under `/content/test-scores/<stamp>/<run>`.
+  - Otherwise it prints `none`. A partial folder that does not verify is refused, as before.
+  - `score --retry-after-crash` refuses while such a bundle exists. The notebook runs `recover` before any retry.
+- **Concurrent retries are not serialized yet:** issue #73. Operating rule, stated in the notebook: **one scoring session at a time**, and no retry while another runtime may still be running.
+- **Family status (P2), per the spec's rule:** unavailable only when no comparison has a matched seed. A family where only one comparison survives is exploratory. Each verdict's suffix shows that comparison's own matched seeds, or "(unavailable)" if it has none. Holm is unchanged (m = 2).
+- **Latency (P2):** every timing statistic (p50, p90, mean, min, max) of the student and the teacher must be a finite number above zero, or the file is refused. The ratio and the target are computed only after that check. `summary.json` and `summary.md` are both rendered before either is published.
+- **P3:**
+  - A failure record's `decisions` must equal a complete `## ` heading line of DECISIONS.md exactly; a prefix, suffix or prose match is refused.
+  - The notebook's Mac CPU latency command now includes `--commit`.

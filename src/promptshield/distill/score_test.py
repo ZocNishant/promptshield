@@ -1,33 +1,39 @@
 """Stage A test scoring: score test_id and test_ood **once** per locked run, and publish a verified bundle.
 
-    python -m promptshield.distill.score_test status  --dest <Drive>/v2-distill/test-scores/<run>
+    python -m promptshield.distill.score_test status  --run hard-s0
+    python -m promptshield.distill.score_test recover --run hard-s0      # publish a complete bundle of the claim
     python -m promptshield.distill.score_test score   --run hard-s0 --attempt <Drive>/.../hard-s0/attempt-<UTC> \\
         --dataset data/generated/v1 --out <VM>/<run>/results --checkpoint-dir <VM>/<run>/checkpoints \\
-        --dest <Drive>/v2-distill/test-scores/hard-s0 --commit <40 hex> --device cuda [--retry-after-crash]
+        --commit <40 hex> --device cuda [--retry-after-crash]
     python -m promptshield.distill.score_test publish --run hard-s0 --results <VM>/<run>/results \\
-        --checkpoints <VM>/<run>/checkpoints --dest <Drive>/v2-distill/test-scores/<run>
+        --checkpoints <VM>/<run>/checkpoints
+
+The Drive destination is fixed, never an argument: ``DRIVE_ROOT/<run>`` (``DRIVE_ROOT`` is
+``MyDrive/promptshield/v2-distill/test-scores``), with the claim at ``DRIVE_ROOT/claims/<lock sha256>-<run>.json``.
 
 Spec ``docs/specs/v2-distillation.md`` (Leakage rule 5, "Thresholds and evaluation"); DECISIONS 2026-12-18
 "Stage A pre-test lock". Plain words, in order, for ``score`` (each refusal exits 2 before any test image
 is scored):
 
-0. the checkout is exactly ``--commit``, clean, on the freshly fetched ``origin/main``, and the lock committed
-   there is the pinned one (``distill.test_lock.check_on_main``): an unmerged lock scores nothing;
+0. the checkout is exactly ``--commit``, clean, on ``main`` freshly fetched from the canonical URL, and the lock
+   committed there is the pinned one (``distill.test_lock.check_on_main``): an unmerged lock scores nothing;
 1. the pre-test lock is the pinned one (``distill.test_lock.load_lock``);
 2. the attempt folder is the locked attempt of this run, its ``DONE.json`` verifies its bundle
    (``train.drive_run.verified_done``), and its ``DONE.json``, ``run.json``, threshold record, val
    predictions, val grid and ``model.pt`` hash to the lock;
 3. the dataset is the locked one (manifest fingerprint and split file);
-4. ``--out`` and ``--checkpoint-dir`` do not exist yet (a fresh folder for every scoring), and the Drive
-   destination ``--dest`` (required; its name is the run) has no verified ``DONE.json`` and no partial folder;
-   an existing claim refuses unless ``--retry-after-crash`` is passed, and that flag with no claim refuses;
+4. ``--out`` and ``--checkpoint-dir`` do not exist yet (a fresh folder for every scoring), and the fixed Drive
+   destination has no verified ``DONE.json`` and no partial folder; an existing claim refuses unless
+   ``--retry-after-crash`` is passed, and that flag with no claim refuses. A retry also refuses while a complete
+   bundle of the current claim's session exists on the VM (under ``--vm-root``) or on Drive: ``recover``
+   publishes it instead of re-scoring;
 5. the locked val predictions and threshold record are copied into ``--out`` and checked again;
 6. the weights are read once, hashed against the lock, and loaded from those bytes;
 7. **val re-check:** val is re-scored with the loaded weights and every image-head logit must be
    within ``val_recheck_max_abs_logit_diff`` (lock) of the committed one, so the test files come from
    the model that set t;
 
-8. **the claim:** right before the first test forward, ``<dest parent>/claims/<lock sha256>-<run>.json`` is
+8. **the claim:** right before the first test forward, ``DRIVE_ROOT/claims/<lock sha256>-<run>.json`` is
    created exclusively (``O_EXCL``) on Drive. It is never removed: after a crash, the run stays ``claimed``
    and is scored again only with ``--retry-after-crash``, which rewrites the claim with a new session and
    appends the retry to its ``retries``; the scoring record names the session and the retries;
@@ -41,8 +47,14 @@ val re-check and timings. **No metric is computed or printed.** The threshold st
 there, and writes ``DONE.json`` last; it refuses a record whose claim session is not the claim's current
 one (a superseded session never publishes). ``status`` says ``done`` (a verified ``DONE.json``: the run
 was scored, never score it again), ``claimed`` (a claim and no folder: a session started test inference
-and did not publish; stop, unless the human records the crash in DECISIONS and retries), ``absent`` (score
-it), or refuses a partial folder (exit 2: the human records it in DECISIONS and moves it aside).
+and did not publish), ``partial`` (a folder without a verified ``DONE.json``) or ``absent`` (score it).
+``recover`` (for ``claimed`` or ``partial``) prints ``published`` after writing ``DONE.json`` for a Drive
+folder that verifies as the current claim's bundle, or after publishing a verified VM bundle of the current
+claim's session; ``none`` if there is no such bundle (then a retry may re-score); it refuses a partial
+folder that does not verify (the human records it in DECISIONS and moves it aside).
+
+**One scoring session at a time.** Two sessions retrying the same run concurrently are not serialized
+(GitHub issue #73); the notebook states the operating rule.
 
 Exit codes: 0 done; 1 internal failure; 2 refused.
 """
@@ -75,6 +87,8 @@ SCORE_FORMAT = "promptshield-distill-test-score/1"
 DONE = "DONE.json"
 DONE_FORMAT = "promptshield-distill-test-done/1"
 CLAIM_FORMAT = "promptshield-distill-test-claim/1"
+DRIVE_ROOT = Path("/content/drive/MyDrive/promptshield/v2-distill/test-scores")  # the only Drive destination
+VM_ROOT = Path("/content/test-scores")  # where the notebook's VM folders live: <VM_ROOT>/<stamp>/<run>/
 REQUIRED = {"results": (predictions_name("val"), THRESHOLD_FILE, *(predictions_name(s) for s in TEST_SPLITS),
                         SCORE_FILE),
             "checkpoints": tuple(f"patch_grids-{s}.npz" for s in TEST_SPLITS)}
@@ -160,6 +174,11 @@ def carried_extra(val_header: dict) -> dict:
 
 # ---- the claim on Drive: taken before the first test forward, never removed -------------------------
 
+def dest_for(run: str, root: Path = DRIVE_ROOT) -> Path:
+    """Plain words: the run's fixed Drive folder."""
+    return Path(root) / run
+
+
 def claim_path(dest: Path, run: str) -> Path:
     return Path(dest).parent / "claims" / f"{test_lock.LOCK_SHA256}-{run}.json"
 
@@ -180,11 +199,12 @@ def check_dest(lock: dict, run: str, dest: Path, retry_after_crash: bool) -> Non
     """Plain words: refuse before any work if the run is scored (DONE), partial, or claimed without
     ``--retry-after-crash`` (or the flag is passed with nothing to retry)."""
     dest = Path(dest)
-    if dest.name != run:
-        raise ScoreRefused(f"--dest {dest} must be the run's own folder, <...>/test-scores/{run}")
-    state = status(lock, run, dest)  # raises on a partial folder
+    state = status(lock, run, dest.parent)
     if state == "done":
         raise ScoreRefused(f"{dest}: {run} already has a verified {DONE}; a run is scored once")
+    if state == "partial":
+        raise ScoreRefused(f"{dest}: exists without a verified {DONE} (a partial scoring). Run `recover`; if it "
+                           f"refuses, record it in DECISIONS and move the folder aside.")
     if state == "claimed" and not retry_after_crash:
         raise ScoreRefused(f"{claim_path(dest, run)}: {run} was claimed by an earlier session that did not publish. "
                            f"If it crashed, record it in DECISIONS and pass --retry-after-crash; otherwise stop.")
@@ -224,9 +244,9 @@ def take_claim(lock: dict, run: str, dest: Path, retry_after_crash: bool, commit
     return got
 
 
-def score(run: str, attempt: Path, dataset_root: Path, out: Path, ckpt_dir: Path, dest: Path, device: str,
+def score(run: str, attempt: Path, dataset_root: Path, out: Path, ckpt_dir: Path, device: str,
           workers: int, lock: dict, commit: str, retry_after_crash: bool = False, split_file: Path = Path(SPLIT_FILE),
-          repo: Path = REPO) -> dict:
+          repo: Path = REPO, root: Path = DRIVE_ROOT, vm_root: Path = VM_ROOT) -> dict:
     from promptshield.spike.run import environment
     from promptshield.train.run import infer, write_split
 
@@ -234,7 +254,13 @@ def score(run: str, attempt: Path, dataset_root: Path, out: Path, ckpt_dir: Path
     if run not in lock["runs"]:
         raise ScoreRefused(f"{run!r} is not a locked run ({sorted(lock['runs'])})")
     entry = lock["runs"][run]
+    dest = dest_for(run, root)
     check_dest(lock, run, dest, retry_after_crash)
+    if retry_after_crash:
+        found = recoverable(lock, run, vm_root, root)
+        if found is not None:
+            raise ScoreRefused(f"{found}: a complete bundle of the current claim exists; run `recover` to publish it "
+                               f"instead of re-scoring")
     check_attempt(lock, run, attempt)
     dataset = load_eval_dataset(dataset_root, split_file=split_file, repo=repo)
     check_dataset(lock, dataset)
@@ -325,16 +351,16 @@ def bundle_problems(lock: dict, run: str, path_of, present: set[str], manifest: 
     return problems
 
 
-def publish(lock: dict, run: str, results: Path, checkpoints: Path, dest: Path) -> dict:
+def publish(lock: dict, run: str, results: Path, checkpoints: Path, root: Path = DRIVE_ROOT) -> dict:
     """Plain words: copy into a new Drive folder, verify the whole bundle there, then write DONE last."""
-    dest = Path(dest)
+    dest = dest_for(run, root)
     sources = {"results": Path(results), "checkpoints": Path(checkpoints)}
     manifest = {}
-    for part, root in sources.items():
-        if not root.is_dir():
-            raise ScoreRefused(f"missing {root}: the scoring did not finish")
-        for p in sorted(q for q in root.rglob("*") if q.is_file() and not q.name.startswith(".")):
-            manifest[f"{part}/{p.relative_to(root).as_posix()}"] = test_lock.sha256_file(p)
+    for part, src in sources.items():
+        if not src.is_dir():
+            raise ScoreRefused(f"missing {src}: the scoring did not finish")
+        for p in sorted(q for q in src.rglob("*") if q.is_file() and not q.name.startswith(".")):
+            manifest[f"{part}/{p.relative_to(src).as_posix()}"] = test_lock.sha256_file(p)
 
     def vm(rel: str) -> Path:
         part, _, sub = rel.partition("/")
@@ -360,6 +386,10 @@ def publish(lock: dict, run: str, results: Path, checkpoints: Path, dest: Path) 
     problems = bundle_problems(lock, run, lambda rel: dest / rel, set(_files(dest)), manifest)
     if problems:
         raise ScoreRefused(f"{dest}: the copy does not verify, so no {DONE}: {problems}. Record it in DECISIONS.")
+    return _write_done(dest, run, manifest)
+
+
+def _write_done(dest: Path, run: str, manifest: dict) -> dict:
     done = {"format": DONE_FORMAT, "run": run, "files": manifest, "lock_sha256": test_lock.LOCK_SHA256,
             "finished_at": _now()}
     tmp = dest / f".tmp-{uuid.uuid4().hex}-{DONE}"
@@ -368,10 +398,71 @@ def publish(lock: dict, run: str, results: Path, checkpoints: Path, dest: Path) 
     return done
 
 
-def status(lock: dict, run: str, dest: Path) -> str:
+# ---- recovery: publish a complete bundle of the current claim instead of re-scoring ----------------------
+
+def _session_of(results: Path) -> str | None:
+    try:
+        record = json.loads((Path(results) / SCORE_FILE).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return (record.get("claim") or {}).get("session") if isinstance(record, dict) else None
+
+
+def _drive_manifest(dest: Path) -> dict[str, str]:
+    return {rel: test_lock.sha256_file(dest / rel) for rel in _files(dest)}
+
+
+def recoverable(lock: dict, run: str, vm_root: Path = VM_ROOT, root: Path = DRIVE_ROOT) -> Path | None:
+    """Plain words: where a complete, verifying bundle of the current claim's session is (the Drive folder
+    or a VM folder ``<vm_root>/<stamp>/<run>``), or None."""
+    dest = dest_for(run, root)
+    path = claim_path(dest, run)
+    if not path.exists():
+        return None
+    session = read_claim(path, run)["session"]
+    if dest.is_dir():
+        manifest = _drive_manifest(dest)
+        ok = (_session_of(dest / "results") == session
+              and not bundle_problems(lock, run, lambda rel: dest / rel, set(manifest), manifest))
+        return dest if ok else None
+    for folder in sorted(Path(vm_root).glob(f"*/{run}")) if Path(vm_root).is_dir() else []:
+        if _session_of(folder / "results") != session:
+            continue
+        manifest = {f"{part}/{p.relative_to(folder / part).as_posix()}": test_lock.sha256_file(p)
+                    for part in REQUIRED for p in sorted((folder / part).rglob("*"))
+                    if p.is_file() and not p.name.startswith(".")}
+        if not bundle_problems(lock, run, lambda rel, f=folder: f / rel, set(manifest), manifest):
+            return folder
+    return None
+
+
+def recover(lock: dict, run: str, vm_root: Path = VM_ROOT, root: Path = DRIVE_ROOT) -> str:
+    """Plain words: ``published`` after completing the Drive folder or publishing a VM bundle of the current
+    claim, ``done`` if already done, ``none`` if no such bundle exists; refuse a partial Drive folder that
+    is not a complete bundle of the current claim."""
+    state = status(lock, run, root)
+    if state == "done":
+        return "done"
+    if state == "absent":
+        raise ScoreRefused(f"{run} has no claim; there is nothing to recover")
+    found = recoverable(lock, run, vm_root, root)
+    dest = dest_for(run, root)
+    if state == "partial":
+        if found != dest:
+            raise ScoreRefused(f"{dest}: a partial folder that is not a complete bundle of the current claim. Stop: "
+                               f"record it in DECISIONS and move it aside.")
+        _write_done(dest, run, _drive_manifest(dest))
+        return "published"
+    if found is None:
+        return "none"
+    publish(lock, run, found / "results", found / "checkpoints", root)
+    return "published"
+
+
+def status(lock: dict, run: str, root: Path = DRIVE_ROOT) -> str:
     """Plain words: ``done`` (verified DONE: never score again), ``claimed`` (a session started test
-    inference and did not publish), ``absent``, or refuse a partial folder."""
-    dest = Path(dest)
+    inference and did not publish), ``partial`` (a folder without a verified DONE), or ``absent``."""
+    dest = dest_for(run, root)
     if not dest.exists() and not dest.is_symlink():
         path = claim_path(dest, run)
         if path.exists() or path.is_symlink():
@@ -386,8 +477,7 @@ def status(lock: dict, run: str, dest: Path) -> str:
             and isinstance(done.get("files"), dict)
             and not bundle_problems(lock, run, lambda rel: dest / rel, set(_files(dest)), done["files"])):
         return "done"
-    raise ScoreRefused(f"{dest}: exists without a verified {DONE} (a partial scoring). Stop: record it in DECISIONS "
-                       f"and move it aside before scoring {run} again.")
+    return "partial"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -400,34 +490,37 @@ def main(argv: list[str] | None = None) -> int:
         ps.add_argument("--dataset", type=Path, required=True)
         ps.add_argument("--out", type=Path, required=True)
         ps.add_argument("--checkpoint-dir", type=Path, required=True)
-        ps.add_argument("--dest", type=Path, required=True, help="the run's Drive folder <...>/test-scores/<run>")
-        ps.add_argument("--commit", required=True, help="the checked-out commit; must be on origin/main")
+        ps.add_argument("--commit", required=True, help="the checked-out commit; must be on the canonical main")
         ps.add_argument("--retry-after-crash", action="store_true",
                         help="score a claimed run again (only after a recorded crash; logged in the claim and record)")
         ps.add_argument("--device", default="cuda")
         ps.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
         ps.add_argument("--split-file", type=Path, default=Path(SPLIT_FILE))
+        ps.add_argument("--vm-root", type=Path, default=VM_ROOT, help="where earlier VM bundles may be recovered from")
         pp = sub.add_parser("publish", help="copy to a new Drive folder, verify, then DONE.json last")
         pp.add_argument("--run", required=True, choices=test_lock.RUNS)
         pp.add_argument("--results", type=Path, required=True)
         pp.add_argument("--checkpoints", type=Path, required=True)
-        pp.add_argument("--dest", type=Path, required=True)
-        pt = sub.add_parser("status", help="done, claimed, absent, or refuse a partial folder")
+        pr = sub.add_parser("recover", help="publish a complete bundle of the current claim: published, done or none")
+        pr.add_argument("--run", required=True, choices=test_lock.RUNS)
+        pr.add_argument("--vm-root", type=Path, default=VM_ROOT)
+        pt = sub.add_parser("status", help="done, claimed, partial or absent")
         pt.add_argument("--run", required=True, choices=test_lock.RUNS)
-        pt.add_argument("--dest", type=Path, required=True)
         args = p.parse_args(argv)
         lock = test_lock.load_lock()
         if args.command == "score":
-            rec = score(args.run, args.attempt, args.dataset, args.out, args.checkpoint_dir, args.dest, args.device,
+            rec = score(args.run, args.attempt, args.dataset, args.out, args.checkpoint_dir, args.device,
                         args.workers, lock, args.commit, retry_after_crash=args.retry_after_crash,
-                        split_file=args.split_file)
+                        split_file=args.split_file, vm_root=args.vm_root)
             print(f"{args.run}: scored test_id and test_ood once; val re-check max |logit diff| "
                   f"{rec['val_recheck']['max_abs_logit_diff']:.3g}; wrote {args.out / SCORE_FILE} last")
         elif args.command == "publish":
-            done = publish(lock, args.run, args.results, args.checkpoints, args.dest)
-            print(f"{args.run}: copied and verified {len(done['files'])} files; wrote {args.dest / DONE} last")
+            done = publish(lock, args.run, args.results, args.checkpoints)
+            print(f"{args.run}: copied and verified {len(done['files'])} files; wrote {dest_for(args.run) / DONE} last")
+        elif args.command == "recover":
+            print(recover(lock, args.run, args.vm_root))
         else:
-            print(status(lock, args.run, args.dest))
+            print(status(lock, args.run))
 
     return cli.run(body)
 

@@ -62,7 +62,9 @@ def test_exactly_one_row_matches_for_random_draws():
 @pytest.mark.parametrize("matched, want", [
     ([[0, 1, 2], [0, 1, 2]], ("confirmatory", [0, 1, 2])),
     ([[0, 1], [0, 1, 2]], ("exploratory", [0, 1])),
-    ([[], [0, 1, 2]], ("unavailable", [])),
+    ([[], [0, 1, 2]], ("exploratory", [0, 1, 2])),  # one comparison survives: exploratory, not unavailable
+    ([[], []], ("unavailable", [])),
+    ([[2], [1, 2]], ("exploratory", [2])),
 ])
 def test_family_status(matched, want):
     s = V.family_status(matched, [0, 1, 2])
@@ -70,8 +72,10 @@ def test_family_status(matched, want):
 
 
 def test_status_suffix():
-    assert V.status_suffix({"status": "confirmatory", "seeds": [0, 1, 2]}) == "(confirmatory)"
-    assert V.status_suffix({"status": "exploratory", "seeds": [0, 1]}) == "(exploratory, seeds 0, 1)"
+    assert V.status_suffix({"status": "confirmatory", "seeds": [0, 1, 2]}, [0, 1, 2]) == "(confirmatory)"
+    assert V.status_suffix({"status": "exploratory", "seeds": [0, 1]}, [0, 1]) == "(exploratory, seeds 0, 1)"
+    assert V.status_suffix({"status": "exploratory", "seeds": [1]}, [0, 1, 2]) == "(exploratory, seeds 0, 1, 2)"
+    assert V.status_suffix({"status": "exploratory", "seeds": [0]}, []) == "(unavailable)"
 
 
 # ---- loading: every check before any number --------------------------------------------------------
@@ -161,6 +165,9 @@ def _fail_then(extra):
     (_fail_override(reason="  "), "reason must be a non-empty string"),
     (_fail_override(decisions=None), "decisions must be a non-empty string"),
     (_fail_override(decisions="2026-12-19 — not in DECISIONS"), "no DECISIONS.md entry"),
+    (_fail_override(decisions="2026-12-19 — v2 distillation"), "no DECISIONS.md entry"),  # a prefix of the heading
+    (_fail_override(decisions="recorded."), "no DECISIONS.md entry"),  # prose, not a heading
+    (_fail_override(decisions="distillation: a Stage A run failed terminally"), "no DECISIONS.md entry"),  # a suffix
     (_fail_override(note="extra key"), "exactly the keys"),
     (_fail_drop("reason"), "exactly the keys"),
     (_fail_then(lambda r: (r / V.FAILURE_FILE).write_text("{not json")), "unreadable"),
@@ -269,12 +276,26 @@ def test_a_whole_baseline_arm_failing_gives_not_decided_unavailable(data, tmp_pa
     assert "no scored seed" in md and "`hard-s0`" in md
 
 
+def test_when_only_one_comparison_survives_it_is_exploratory_with_its_seeds(data, tmp_path):
+    """Codex re-check: all soft runs failed; both vs hard kept seeds 0-2 but was labelled (unavailable)."""
+    s = _analyse(data, tmp_path, shifts={"both": 0.4}, failed=("soft-s0", "soft-s1", "soft-s2"))
+    soft, both = s["comparisons"]["soft_vs_hard"], s["comparisons"]["both_vs_hard"]
+    assert s["family_status"] == {"status": "exploratory", "seeds": [0, 1, 2]}
+    assert soft["matched_seeds"] == [] and soft["verdict"] == f"{V.NOT_DECIDED} (unavailable)"
+    assert both["matched_seeds"] == [0, 1, 2]
+    assert both["verdict"].endswith("(exploratory, seeds 0, 1, 2)")
+    _holm_over_two(s)  # the soft comparison still counts in Holm (m = 2)
+    if both["p"] is not None:
+        assert both["p_holm"] == pytest.approx(min(1.0, 2 * both["p"]))
+
+
 def test_one_failed_seed_in_each_arm_keeps_the_surviving_matched_seeds(data, tmp_path):
     s = _analyse(data, tmp_path, shifts={"soft": 0.4, "both": 0.2}, failed=("hard-s0", "soft-s1"))
     soft, both = s["comparisons"]["soft_vs_hard"], s["comparisons"]["both_vs_hard"]
     assert soft["matched_seeds"] == [2] and both["matched_seeds"] == [1, 2]
     assert s["family_status"] == {"status": "exploratory", "seeds": [2]}
     assert set(soft["x_auroc"]["per_seed"]) == {"2"} and set(both["x_auroc"]["per_seed"]) == {"1", "2"}
+    assert soft["verdict"].endswith("(exploratory, seeds 2)") and both["verdict"].endswith("(exploratory, seeds 1, 2)")
     _holm_over_two(s)
 
 
@@ -305,7 +326,7 @@ def _latency_file(data, lock, kind="gpu"):
 
     protocol = lock["analysis"]["latency"]
     warm, timed = pick_pages(data.split("test_id"), protocol)
-    timing = {"n": protocol["pages"], "p50_ms": 20.0, "p90_ms": 25.0, "mean_ms": 21.0}
+    timing = {"n": protocol["pages"], "p50_ms": 20.0, "p90_ms": 25.0, "mean_ms": 21.0, "min_ms": 18.0, "max_ms": 30.0}
     out = {"lock_sha256": test_lock.LOCK_SHA256, "protocol": protocol, "batch_size": 1,
            "timed_indices": [i.index for i in timed], "warmup_indices": [i.index for i in warm],
            "student": {"run": "hard-s0", "weights_sha256": "a" * 64, "amp": kind == "gpu", **timing}}
@@ -343,12 +364,19 @@ def _set(path, value):
     (_set(("device", "gpu"), "NVIDIA L4"), "not an A100"),
     (_set(("device", "device"), "cpu"), "not CUDA"),
     (_set(("student", "amp"), False), "autocast"),
+    (_set(("student", "p50_ms"), 0.0), "student p50_ms 0.0 is not a finite positive"),  # Codex re-check
+    (_set(("student", "p90_ms"), float("nan")), "student p90_ms"),
+    (_set(("student", "mean_ms"), -1.0), "student mean_ms"),
+    (_set(("student", "min_ms"), None), "student min_ms"),
+    (_set(("teacher", "p50_ms"), float("inf")), "teacher p50_ms"),
+    (_set(("teacher", "max_ms"), True), "teacher max_ms"),
+    (lambda f: f["teacher"].pop("mean_ms"), "teacher mean_ms"),
 ])
 def test_check_latency_refuses_a_gpu_file(data, change, match):
     lock = _latency_lock(data)
     good = _latency_file(data, lock)
     V.check_latency(lock, good, data, kind="gpu", teacher_frozen=TEACHER)
-    bad = json.loads(json.dumps(good))
+    bad = json.loads(json.dumps(good, allow_nan=True))
     change(bad)
     with pytest.raises(test_lock.LockError, match=match):
         V.check_latency(lock, bad, data, kind="gpu", teacher_frozen=TEACHER)
@@ -366,6 +394,7 @@ def test_check_latency_other_gpu_only_when_allowed(data):
     (_set(("device", "device"), "cuda:0"), "not the CPU"),
     (_set(("teacher",), {}), "no teacher"),
     (_set(("student", "n"), 5), "student n"),
+    (_set(("student", "p50_ms"), 0), "student p50_ms"),
 ])
 def test_check_latency_refuses_a_cpu_file(data, change, match):
     lock = _latency_lock(data)
@@ -400,6 +429,34 @@ def test_latency_target(student, teacher, met):
     block = V.latency_block(gpu, None, test_lock.ANALYSIS["latency"])
     assert block["target_met"] is met and block["ratio_teacher_over_student_p50"] == teacher / student
     assert V.latency_block(None, None, test_lock.ANALYSIS["latency"]) is None
+
+
+def test_latency_block_never_decides_on_a_non_positive_p50():
+    for sp, tp in ((0.0, 300.0), (20.0, 0.0), (float("nan"), 300.0), (None, 300.0)):
+        gpu = {"device": {"gpu": "A100"}, "student": {"p50_ms": sp}, "teacher": {"p50_ms": tp}}
+        with pytest.raises(test_lock.LockError, match="finite positive"):
+            V.latency_block(gpu, None, test_lock.ANALYSIS["latency"])
+
+
+def test_main_renders_both_outputs_before_publishing_either(tmp_path, monkeypatch):
+    """Codex re-check: summary.json was published before summary.md failed to render."""
+    import promptshield.distill.verdict as mod
+
+    for name, value in {"load_eval_dataset": lambda *a, **k: object(), "check_dataset": lambda *a, **k: None,
+                        "load_runs": lambda *a, **k: ({}, {}), "load_single": lambda *a, **k: {},
+                        "teacher_identity": lambda t: {}, "check_latency": lambda *a, **k: None,
+                        "analyse": lambda *a, **k: {"comparisons": {}}}.items():
+        monkeypatch.setattr(mod, name, value)
+    monkeypatch.setattr(test_lock, "load_lock", lambda *a, **k: {})
+    monkeypatch.setattr(test_lock, "check_shared", lambda *a, **k: None)
+
+    def boom(summary):
+        raise TypeError("unsupported format string passed to NoneType.__format__")
+
+    monkeypatch.setattr(mod, "render", boom)
+    out = tmp_path / "summary"
+    assert V.main(["--out", str(out)]) == 1
+    assert not (out / "summary.json").exists() and not (out / "summary.md").exists()
 
 
 def test_main_refuses_an_existing_summary(tmp_path):

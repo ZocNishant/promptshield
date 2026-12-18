@@ -5,7 +5,7 @@
     uv run python -m promptshield.distill.latency --student model.pt --dataset data/generated/v1 \\
         --out latency-cpu.json --device cpu --threads 2 --commit <40 hex>   # the student on CPU, for the Space
 
-Like test scoring, it refuses unless ``--commit`` is the clean checkout, on the fetched ``origin/main``,
+Like test scoring, it refuses unless ``--commit`` is the clean checkout, on ``main`` fetched from the canonical URL,
 with the pinned lock committed there (``distill.test_lock.check_on_main``).
 
 Spec ``docs/specs/v2-distillation.md`` ("Latency"), with the protocol fixed in the pre-test lock
@@ -204,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--device", default="cuda")
         p.add_argument("--threads", type=int, default=None, help="torch CPU threads (the spec's CPU number: 2)")
         p.add_argument("--split-file", type=Path, default=Path(SPLIT_FILE))
-        p.add_argument("--commit", required=True, help="the checked-out commit; must be on origin/main")
+        p.add_argument("--commit", required=True, help="the checked-out commit; must be on the canonical main")
         args = p.parse_args(argv)
         lock = test_lock.load_lock()
         if args.out.exists() or args.out.is_symlink():

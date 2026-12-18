@@ -129,7 +129,7 @@ def test_run_entry_refuses_an_inconsistent_bundle(data, tmp_path, change, match)
         test_lock.run_entry(folder, "hard-s0")
 
 
-# ---- the lock must be merged: COMMIT on origin/main (Codex P1) --------------------------------------
+# ---- the lock must be merged: COMMIT on the canonical main (Codex P1, re-check P1) ------------------
 
 LOCK_BYTES = b'{"lock": "pinned"}\n'
 PINNED = hashlib.sha256(LOCK_BYTES).hexdigest()
@@ -143,8 +143,8 @@ def _git(cwd: Path, *args: str) -> str:
 
 @pytest.fixture
 def upstream(tmp_path, monkeypatch):
-    """(clone, main_commit, side_commit): a bare ``origin`` whose ``main`` has no lock, and a clone whose
-    ``side`` branch (a PR head, pushed) commits the pinned lock bytes."""
+    """(clone, main_commit, side_commit): a bare canonical repo (``origin.git``, also the clone's ``origin``)
+    whose ``main`` has no lock, and a clone whose ``side`` branch (a PR head, pushed) commits the pinned lock."""
     for k, v in {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t",
                  "GIT_COMMITTER_EMAIL": "t@example.invalid", "GIT_CONFIG_GLOBAL": "/dev/null",
                  "GIT_CONFIG_NOSYSTEM": "1"}.items():
@@ -167,14 +167,36 @@ def upstream(tmp_path, monkeypatch):
     return clone, main_commit, _git(clone, "rev-parse", "HEAD")
 
 
-def _on_main(clone, commit, pinned=PINNED):
-    return test_lock.check_on_main(commit, clone, pinned=pinned)
+def _on_main(clone, commit, pinned=PINNED, url=None):
+    return test_lock.check_on_main(commit, clone, pinned=pinned, url=url or str(clone.parent / "origin.git"))
+
+
+def test_a_fork_as_origin_does_not_satisfy_the_gate(upstream, tmp_path):
+    """Codex re-check: the PR head on a fork's main (the fork configured as origin) was accepted."""
+    clone, _, side = upstream
+    fork = tmp_path / "fork.git"
+    _git(tmp_path, "clone", "--quiet", "--bare", str(tmp_path / "origin.git"), str(fork))
+    _git(clone, "remote", "set-url", "origin", str(fork))
+    _git(clone, "push", "--quiet", "origin", "side:main")  # merged on the fork only
+    _git(clone, "fetch", "--quiet", "origin")
+    assert _git(clone, "rev-parse", "origin/main") == side
+    with pytest.raises(test_lock.LockError, match="is not on main of"):
+        _on_main(clone, side)  # checked against the canonical URL, which lacks the lock
+    _git(clone, "push", "--quiet", str(tmp_path / "origin.git"), "side:main")  # merged upstream
+    assert _on_main(clone, side)["upstream_head"] == side
+
+
+def test_the_default_url_is_the_canonical_repository():
+    import inspect
+
+    assert test_lock.CANONICAL_URL == "https://github.com/ZocNishant/promptshield"
+    assert inspect.signature(test_lock.check_on_main).parameters["url"].default == test_lock.CANONICAL_URL
 
 
 def test_a_clean_pr_head_with_the_exact_lock_is_refused_until_merged(upstream):
     clone, _, side = upstream
     assert _git(clone, "status", "--porcelain") == ""  # clean, the exact lock bytes, HEAD == COMMIT
-    with pytest.raises(test_lock.LockError, match="not on origin/main"):
+    with pytest.raises(test_lock.LockError, match="is not on main of"):
         _on_main(clone, side)
     _git(clone, "push", "--quiet", "origin", "side:main")  # the PR merges (fast-forward)
     on = _on_main(clone, side)
@@ -186,7 +208,7 @@ def test_the_check_fetches_before_deciding(upstream, tmp_path):
     other = tmp_path / "other"
     _git(tmp_path, "clone", "--quiet", "--branch", "side", str(tmp_path / "origin.git"), str(other))
     _git(other, "push", "--quiet", "origin", "side:main")  # merged elsewhere; the clone has not fetched
-    assert _git(clone, "rev-parse", "origin/main") != side
+    assert _git(clone, "rev-parse", "origin/main") != side  # the checkout's own tracking ref is stale
     assert _on_main(clone, side)["upstream_head"] == side
 
 
@@ -222,8 +244,7 @@ def test_refuses_a_malformed_commit(upstream, commit):
         _on_main(upstream[0], commit)
 
 
-def test_refuses_when_origin_cannot_be_fetched(upstream):
+def test_refuses_when_the_canonical_url_cannot_be_fetched(upstream):
     clone, _, side = upstream
-    _git(clone, "remote", "set-url", "origin", str(clone.parent / "missing.git"))
     with pytest.raises(test_lock.LockError, match="could not fetch"):
-        _on_main(clone, side)
+        _on_main(clone, side, url=str(clone.parent / "missing.git"))
