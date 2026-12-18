@@ -616,7 +616,13 @@ Format:
   - `docs/img/space-demo.png` recaptured from the Space with the caption fix from PR #57.
   - The P2 test-strictness finding is issue #59. The P2 badge-privacy finding was declined (going public after merge).
   - `tests/test_readme.py`: one phrase renamed; 15 pass; ruff clean.
-- **Next:** Codex re-check; the human runs `uv run pytest` and merges. Merge PR #57 too (the Space code shown in the screenshot).
+  - **Codex re-check (one P1, three P2, two P3), minimal fixes** (DECISIONS "Stage A scoring safeguards, Codex re-check"):
+    - **P1:** the gate fetches `main` from the canonical URL, not `origin`. Tested with a fork configured as `origin`.
+    - **P2 once-only:** a fixed Drive root (no `--dest`). `recover` publishes a complete bundle of the current claim from the VM or Drive, and is run before any re-score; a retry refuses while one exists. Concurrent retries are issue #73. The notebook rule is one scoring session at a time.
+    - **P2 verdict:** a lone surviving comparison is exploratory with its own seeds; "unavailable" only when no seeds match.
+    - **P2 latency:** timing stats must be finite and positive before the ratio is computed. Both summaries are rendered before either is published.
+    - **P3:** exact DECISIONS heading match; `--commit` in the Mac CPU latency command.
+- **Next:** the human runs `uv run pytest` and merges (one review round plus one re-check are done; later findings go to issues). Merge PR #57 too (the Space code shown in the screenshot).
 - **Blockers:** None.
 
 ## PR #61 — spec-distill — 2026-12-17
@@ -664,13 +670,25 @@ Format:
   - P3 spec and checkout: the spec SHA-256 is checked first, before any read or build. The notebook needs `COMMIT` (the reviewed commit), checks it out detached and verifies HEAD, also for a reused checkout.
   - P3 matched recipe: `run.json` and the frozen config hash record the precision (amp, autocast dtype), the cuDNN/TF32 settings read after training set them, and the micro-batch. `python -m promptshield.distill.matched` refuses a cross-arm comparison when they, the recipe or the teacher differ.
 - **Rebased onto main (2026-12-17) after #64 and #65 merged:** kept main's `configs/distill/approved_teacher.json` (`status: approved`, SHA-256 `873922ad…d96a`, the committed 4B train teacher file). DECISIONS entries from both sides kept in the order they were written. Spec SHA-256 unchanged (`af32befc…602e`, the pinned `PREREGISTERED_SPEC_SHA256`). `test_approved_record_is_unset_until_the_teacher_decision` replaced by `test_approved_record_names_the_committed_4b_teacher_file` (approved, 4B, digest equals the committed file's SHA-256).
-- **Next:** Codex re-check; the human runs `uv run pytest` and merges. Stage A can then train with `--teacher-sha256 873922adb8add0b43027e12b1304628f52d882f3d81f4d840a1b400d7d11d96a`.
+  - **Codex re-check (one P1, three P2, two P3), minimal fixes** (DECISIONS "Stage A scoring safeguards, Codex re-check"):
+    - **P1:** the gate fetches `main` from the canonical URL, not `origin`. Tested with a fork configured as `origin`.
+    - **P2 once-only:** a fixed Drive root (no `--dest`). `recover` publishes a complete bundle of the current claim from the VM or Drive, and is run before any re-score; a retry refuses while one exists. Concurrent retries are issue #73. The notebook rule is one scoring session at a time.
+    - **P2 verdict:** a lone surviving comparison is exploratory with its own seeds; "unavailable" only when no seeds match.
+    - **P2 latency:** timing stats must be finite and positive before the ratio is computed. Both summaries are rendered before either is published.
+    - **P3:** exact DECISIONS heading match; `--commit` in the Mac CPU latency command.
+- **Next:** the human runs `uv run pytest` and merges (one review round plus one re-check are done; later findings go to issues). Stage A can then train with `--teacher-sha256 873922adb8add0b43027e12b1304628f52d882f3d81f4d840a1b400d7d11d96a`.
 - **Blockers:** None.
 
 ## PR #64 — teacher-8b-check — 2026-12-17
 - **Done:** Val-only teacher check for `Qwen/Qwen3-VL-8B-Instruct`, separate from PR #63. Confirmed the repo exists and pinned revision `0c351dd0…3ff3b` in `configs/baselines/models.json`. Fit check: about 17.5 GB of bf16 weights for a 40 GB A100; the notebook measures the peak. Tokenizer, processor and generation config are identical to the pinned 4B. `qwen_judge --model qwen3_vl_8b` uses the same frozen prompt and protocol, scores val only and refuses every teacher-train flag. `run_judge(splits=("val",))` never sends a test image; the default Step 3 path is unchanged. `distill/teacher_check.py` applies the pre-registered rule to the committed 4B val predictions (pinned SHA) with a paired attack-cluster bootstrap and writes `decision.json`. Notebook `notebooks/v2_teacher_8b_check_colab.ipynb` (A100 ≥ 40 GB, dataset SHA check, memory sampling, rule, copy to Drive). DECISIONS has the rule, recorded before any 8B score. Tests: `tests/distill/test_teacher_check.py`, `tests/distill/test_teacher_check_notebook.py`, and additions to `test_qwen_judge.py` and `test_judge_run.py`. ruff clean.
 - **Result:** the notebook ran on a Colab A100 40 GB: 8B val AUROC 0.6271 vs 4B 0.6565, 8B − 4B −0.0294, 95% CI [−0.0581, −0.0017]; both gates false → **keep 4B**, spec unchanged. Peak GPU memory 18,094 MiB; about 0.18 A100 h. Committed `results/v2-distill/teacher-8b-check/` (`decision.json`, `gpu_memory.json`, 8B val predictions and raw files) from Drive, with a DECISIONS entry; the decision was re-run locally and matches.
-- **Next:** Codex re-check; the human runs `uv run pytest` and merges. PR #63 goes ahead unchanged; the 4B train teacher file goes in its own results PR.
+  - **Codex re-check (one P1, three P2, two P3), minimal fixes** (DECISIONS "Stage A scoring safeguards, Codex re-check"):
+    - **P1:** the gate fetches `main` from the canonical URL, not `origin`. Tested with a fork configured as `origin`.
+    - **P2 once-only:** a fixed Drive root (no `--dest`). `recover` publishes a complete bundle of the current claim from the VM or Drive, and is run before any re-score; a retry refuses while one exists. Concurrent retries are issue #73. The notebook rule is one scoring session at a time.
+    - **P2 verdict:** a lone surviving comparison is exploratory with its own seeds; "unavailable" only when no seeds match.
+    - **P2 latency:** timing stats must be finite and positive before the ratio is computed. Both summaries are rendered before either is published.
+    - **P3:** exact DECISIONS heading match; `--commit` in the Mac CPU latency command.
+- **Next:** the human runs `uv run pytest` and merges (one review round plus one re-check are done; later findings go to issues). PR #63 goes ahead unchanged; the 4B train teacher file goes in its own results PR.
 - **Blockers:** None.
 
 ## PR #65 — distill-teacher-results — 2026-12-17
@@ -684,7 +702,13 @@ Format:
   - `train/drive_run.py` (no torch) has three commands. `check` refuses a second finished attempt. `finish` publishes only into a new `<arm>-s<seed>/attempt-<UTC>/` and verifies the whole bundle there before writing `DONE.json` last: the exact manifest, the required files including `patch_grids-val.npz`, and the weights and grid against `run.json` and the predictions header. `select` returns the single finished attempt, refusing none or more than one.
   - Notebook: a new local attempt folder per launch under `/content/runs`, check, train, a clean-checkout check, finish, then `select` for downstream. `COMMIT = ''`, `BRANCH = 'main'`, outputs cleared.
   - Tests: `tests/train/test_drive_run.py` covers Codex's three reproductions and more, plus notebook checks and a Stage A to `finish` integration test in `tests/train/test_distill.py`. ruff clean.
-- **Next:** Codex re-check; the human runs `uv run pytest` and merges. Then run `hard` seed 0 in a fresh runtime with `COMMIT` set to the merge commit.
+  - **Codex re-check (one P1, three P2, two P3), minimal fixes** (DECISIONS "Stage A scoring safeguards, Codex re-check"):
+    - **P1:** the gate fetches `main` from the canonical URL, not `origin`. Tested with a fork configured as `origin`.
+    - **P2 once-only:** a fixed Drive root (no `--dest`). `recover` publishes a complete bundle of the current claim from the VM or Drive, and is run before any re-score; a retry refuses while one exists. Concurrent retries are issue #73. The notebook rule is one scoring session at a time.
+    - **P2 verdict:** a lone surviving comparison is exploratory with its own seeds; "unavailable" only when no seeds match.
+    - **P2 latency:** timing stats must be finite and positive before the ratio is computed. Both summaries are rendered before either is published.
+    - **P3:** exact DECISIONS heading match; `--commit` in the Mac CPU latency command.
+- **Next:** the human runs `uv run pytest` and merges (one review round plus one re-check are done; later findings go to issues). Then run `hard` seed 0 in a fresh runtime with `COMMIT` set to the merge commit.
 - **Blockers:** main's CI is red until this merges (the notebook's committed `COMMIT`).
 
 ## PR #67 — discard-hard-s0 — 2026-12-18
@@ -745,5 +769,11 @@ Format:
     - **P2 claim:** before the first test forward pass, an exclusive Drive claim keyed by lock hash and run. `status` reports `claimed`. A run with a DONE is refused even with fresh VM paths; a claimed run is refused unless `--retry-after-crash` is passed, which is logged in the claim and in `test_score.json`. A superseded session cannot publish. `--dest` and `--commit` are required. Tests cover both of Codex's reproductions.
     - **P2 verdict:** each locked run needs `test_score.json` or an explicit `test_failure.json` that names a DECISIONS heading. Silent omission, both records, or a malformed record is refused. The surviving matched seeds feed Δ, the 0.60 bar and the guardrail. Holm m stays 2. An arm with no surviving seed gives "Not decided (unavailable)".
     - **P2 latency:** the file is validated against the locked Step 3 teacher identity, the A100/CUDA device (or CPU with 2 threads), the recomputed page sample, the batch size and the counts. The teacher identity is also checked before timing. The summary labels the teacher number "time to first token".
-- **Next:** Codex re-check; the human runs `uv run pytest` and merges. Then run the notebook on an A100 with `COMMIT` set to the merge commit. Then a results PR: copy the scored files and the latency file, and run `distill.verdict` once.
+  - **Codex re-check (one P1, three P2, two P3), minimal fixes** (DECISIONS "Stage A scoring safeguards, Codex re-check"):
+    - **P1:** the gate fetches `main` from the canonical URL, not `origin`. Tested with a fork configured as `origin`.
+    - **P2 once-only:** a fixed Drive root (no `--dest`). `recover` publishes a complete bundle of the current claim from the VM or Drive, and is run before any re-score; a retry refuses while one exists. Concurrent retries are issue #73. The notebook rule is one scoring session at a time.
+    - **P2 verdict:** a lone surviving comparison is exploratory with its own seeds; "unavailable" only when no seeds match.
+    - **P2 latency:** timing stats must be finite and positive before the ratio is computed. Both summaries are rendered before either is published.
+    - **P3:** exact DECISIONS heading match; `--commit` in the Mac CPU latency command.
+- **Next:** the human runs `uv run pytest` and merges (one review round plus one re-check are done; later findings go to issues). Then run the notebook on an A100 with `COMMIT` set to the merge commit. Then a results PR: copy the scored files and the latency file, and run `distill.verdict` once.
 - **Blockers:** None.
