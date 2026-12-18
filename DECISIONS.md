@@ -1540,3 +1540,39 @@ Format:
 - **Spec:** `docs/specs/v2-agent-harness.md`, **SHA-256 `acc20022db00822225654f8f86f25518a134cffda5855391c6fe80a93838dec5`**, as of PR #70's final commit.
 - Agreed after two amendments before review, the Codex review of PR #70 and the final amendments. Any later change is a deviation, logged here with the reason.
 - **Next gates, in order:** G1 (code PR merged), the G-record (grounding), L1 (engine lock), F then L2 (agent lock), set B and the freeze, the test lock (after the Stage A test scoring is done), the test run.
+
+## 2026-12-18 — v2 distillation: Stage A seed-1 and seed-2 bundles committed (val only, no test scoring)
+- **Stage A is complete:** `hard`, `soft` and `both` at seeds 0–2, exactly one verified attempt per arm and seed (seed plan: DECISIONS 2026-12-18, Stage B dropped). No test_id or test_ood score of any run exists.
+- **Runs (all at commit `d0e34c3`, clean checkout, A100-SXM4-40GB; the human ran `drive_run select` in Colab, which verified each `model.pt`):**
+
+  | Arm | Seed | Attempt | `model.pt` SHA-256 (not committed) | Train h |
+  |---|---|---|---|---|
+  | `hard` | 1 | `attempt-20261218T152451174173Z` | `e1bd62d46b4881a3fa69fedc0d85a3a2b4dccbd0e76b8f4c6f0057d1619db1a7` | 0.480 |
+  | `hard` | 2 | `attempt-20261218T170554110955Z` | `c26a9f3b5e0b2b319e396af39d0e2f06bfef476cddf3260ccf5bb9e82d8ece59` | 0.480 |
+  | `soft` | 1 | `attempt-20261218T155648552106Z` | `0c0bb4b51e5c21281d8cf94117026a2f901fc0f195840e782d4a8ce80011491f` | 0.480 |
+  | `soft` | 2 | `attempt-20261218T173713938645Z` | `613be87bac0581c94b81d462e947fae45f3359082c98220a0776b32f77c0a80d` | 0.480 |
+  | `both` | 1 | `attempt-20261218T162807363466Z` | `cb4d03e105b6ed4f426ba9b6ee038c82950fed65adf57c758c32e676cb4a68f5` | 0.480 |
+  | `both` | 2 | `attempt-20261218T181202142497Z` | `f5d3e328a81c6f14eb941f3a1dffdb7e661b33c92d50dbd3709a4c85305134fe` | 0.480 |
+
+- **Seed 0 and seeds 1–2 ran the same code.** Seed 0 ran at `6711eb2`, seeds 1–2 at `d0e34c3`. `git diff 6711eb2 d0e34c3` touches only `.gitignore` (the #68 exception for the committed `checkpoints/` folders), `DECISIONS.md`, `PLAN.md`, `PROGRESS.md` and `results/` (the seed-0 bundles). `src/`, `tests/`, `notebooks/`, `configs/`, `scripts/`, `pyproject.toml`, `uv.lock` and the spec are byte-identical. All nine `run.json` record the same spec SHA-256 (`af32befc…`).
+- **Committed:** `results/v2-distill/stage-a/<arm>-s<seed>/` for seeds 1 and 2, laid out as seed 0 (PR #68): `DONE.json`, `results/` (`predictions-val.jsonl`, `val_threshold.json`, `run.json`) and `checkpoints/` (`patch_grids-val.npz`, `train_log.jsonl`). Copied byte-for-byte from `MyDrive/promptshield/v2-distill/students/<arm>-s<seed>/<attempt>/` with the Drive connector. Only `model.pt` is left out; its SHA-256 is in `DONE.json` (`weights_sha256`) and in the table above. The existing `.gitignore` exception already covers these folders.
+- **Local checks:** every committed file hashes to its `DONE.json` entry, and the file set is exactly the manifest minus `model.pt`. `DONE.json`'s attempt is the one named above, its `run_json_sha256` matches, and its `model.pt` hash equals `run.json`'s `checkpoint_sha256` and `frozen.weights_sha256`. The patch-grid hash equals `run.json` and the predictions header. Each run has the right arm and seed, `git.dirty: false`, the approved teacher (`873922ad…`), 0 excluded pairs, the pre-registered spec and `scored_splits: ["val"]`. Within a seed, the three arms share the data schedule (`schedule_sha256`); within an arm, the three seeds share the recipe. `python -m promptshield.distill.matched` on all nine `run.json` passes.
+- **Val only, descriptive (no verdict; verdicts are on test_ood per the spec):** 1,350 images, 675 pairs, 24 attack clusters, 2,000 attack-cluster resamples (harness seeds `promptshield-bootstrap:val:overall:0` and `…:val:slots…`), computed exactly as for seed 0. Recomputing the seed-0 rows reproduces PR #68's table.
+
+  | Arm | Seed | val AUROC [95% CI] | FPR at 95% TPR | Clean false alarms at t | t | TPR at t | Slot selection, injected | Slot selection, clean |
+  |---|---|---|---|---|---|---|---|---|
+  | `hard` | 0 | 0.608 [0.531, 0.690] | 0.874 [0.788, 0.931] | 33/675 | 0.99452 | 116/675 | 0.471 [0.352, 0.602] | 0.256 [0.182, 0.335] |
+  | `hard` | 1 | 0.601 [0.520, 0.688] | 0.892 [0.840, 0.935] | 33/675 | 0.99556 | 124/675 | 0.462 [0.347, 0.583] | 0.271 [0.180, 0.374] |
+  | `hard` | 2 | 0.597 [0.514, 0.684] | 0.914 [0.852, 0.946] | 33/675 | 0.99737 | 108/675 | 0.433 [0.310, 0.575] | 0.262 [0.185, 0.351] |
+  | `soft` | 0 | 0.486 [0.429, 0.531] | 0.954 [0.943, 0.965] | 33/675 | 0.92388 | 28/675 | 0.273 [0.235, 0.307] | 0.276 [0.240, 0.308] |
+  | `soft` | 1 | 0.487 [0.430, 0.530] | 0.951 [0.933, 0.961] | 33/675 | 0.88189 | 29/675 | 0.279 [0.243, 0.315] | 0.274 [0.245, 0.305] |
+  | `soft` | 2 | 0.485 [0.426, 0.529] | 0.954 [0.929, 0.964] | 33/675 | 0.93535 | 24/675 | 0.274 [0.238, 0.309] | 0.258 [0.224, 0.292] |
+  | `both` | 0 | 0.579 [0.518, 0.647] | 0.924 [0.883, 0.961] | 33/675 | 0.68612 | 86/675 | 0.413 [0.291, 0.543] | 0.246 [0.191, 0.297] |
+  | `both` | 1 | 0.511 [0.451, 0.560] | 0.933 [0.908, 0.952] | 33/675 | 0.76486 | 31/675 | 0.353 [0.300, 0.413] | 0.253 [0.201, 0.312] |
+  | `both` | 2 | 0.588 [0.509, 0.658] | 0.916 [0.884, 0.944] | 33/675 | 0.73771 | 87/675 | 0.424 [0.325, 0.538] | 0.258 [0.196, 0.324] |
+
+  - Seed-mean val AUROC (plain mean of the three rows, no CI): `hard` 0.602, `soft` 0.486, `both` 0.559.
+  - The clean false alarms are 33/675 (0.0489) in every run **by construction**: t is chosen on these same val clean images (`val_clean_fpr<=0.05`).
+  - Slot-selection reference = max(0.25, majority slot rate 0.2504). The injected CI excludes it in every `hard` and `both` run and in no `soft` run. No clean shortcut flag in any run. Ties: `soft` seed 0 1/1 and `both` seed 0 1/0 (injected/clean); none elsewhere.
+  - `both` varies most across seeds: seed 1 (0.511) is well below seeds 0 and 2 (0.579, 0.588). It is reported, not acted on: the seed plan is fixed and no run is rerun or dropped for a result.
+- **Not done here:** no test_id or test_ood score. Next is the pre-test lock (every `model.pt`, threshold-record and val-prediction hash, recorded in DECISIONS and merged before any test image is scored), then test scoring and the Stage A verdict family per the spec.
