@@ -45,7 +45,12 @@ v1 shipped lean versions of Steps 4–8 at a single seed. What is left of them i
   - [ ] HF Space demo.
   - [ ] README refresh.
   - [ ] Make public.
-- [ ] **W2–3 — Distillation.** Distill Qwen3-VL-4B judge scores into a small fast vision detector. Report test_id/test_ood AUROC, slot selection, and ms/page vs. the teacher.
+- [~] **W2–3 — Distillation.** Distill Qwen3-VL-4B judge scores into a small fast vision detector. Report test_id/test_ood AUROC, slot selection, and ms/page vs. the teacher. Spec: docs/specs/v2-distillation.md
+  - [x] Teacher: 4B kept (8B check), train scores approved.
+  - [x] Stage A seed 0: `hard`, `soft`, `both` (val only).
+  - [ ] Stage A seeds 1–2: `hard`, `soft`, `both` (6 runs, ~36 units).
+  - [ ] Test scoring and the Stage A verdict family (seeds 0–2), latency vs. the teacher.
+  - **Dropped (2026-12-18, before any test score):** Stage B. Its design stays in the spec, unexecuted. Optional arms (`soft-shuffled`, `soft-pure`, T = 2) are not run. See DECISIONS.
 - [ ] **W2–3 — External eval.** Evaluate the localizer on an external benchmark with evidence boxes (candidate: "Beyond the Verdict", arXiv 2609.05535) and/or WAInjectBench.
 - [ ] **W4 — Agent demo.** Open-weights browser agent on a few pages, with and without PromptShield. Attack success rate + task completion; 2-min video.
 - [ ] **W4 — Write-up.** v2 paper (arXiv), blog/LinkedIn post.

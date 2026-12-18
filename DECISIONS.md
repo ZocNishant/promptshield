@@ -1476,3 +1476,24 @@ Format:
   - The clean false alarms are 33/675 for every arm **by construction**: t is chosen on these same val clean images. They match each `val_threshold.json` (0.0489).
   - Slot-selection reference = max(0.25, majority slot rate 0.2504). The injected CI excludes it for `hard` and `both`, not for `soft`. No clean shortcut flag in any arm. Ties: `hard` 0/0, `soft` 1/1, `both` 1/0 (injected/clean).
 - **Not done here:** no test_id or test_ood score of any arm. Test scoring waits for the seed plan and the Stage B freeze (spec Leakage rule 5), and the seed plan waits for the Stage B teacher file (spec decision point).
+
+## 2026-12-18 — v2 distillation: Stage B dropped; Stage A seed plan fixed (human decision, before any test score)
+- **No test score exists when this is recorded.** No test_id or test_ood score of any arm, either stage, has been computed. Only the Stage A seed-0 val numbers (PR #68) and the teacher files exist.
+- **(1) Deviation: Stage B is dropped.** The spec says "Stage B runs whatever Stage A's verdict is" (Pre-registered success criteria) and puts B-soft, B-hard, B-both and B-soft-minus in tiers 1–2 (Combined GPU budget). Under this deviation, none of them is run.
+  - **Reason:** the Stage A seed-0 val results show that teacher-only targets collapse the student. `soft` val AUROC is **0.486 [0.429, 0.531]**: the CI includes 0.5. Its injected slot selection, **0.273 [0.235, 0.307]**, does not exclude the 0.25 reference, so it is at chance. Every Stage B arm except B-hard trains on scores from the **same Qwen3-VL-4B teacher**. Its targets have just failed to teach the student on v1 train.
+  - **Timing:** decided on val only, before any test scoring. No test result can have steered it.
+  - **The spec is not edited.** The Stage B design stays in `docs/specs/v2-distillation.md` as pre-registered and **unexecuted**. The write-up reports it as designed and not run, for this reason. Not built: the Stage B phrases, dataset, teacher file (`teacher-b/`) and code PR, and the B arms.
+  - **Consequences in the spec's own terms:**
+    - The Stage B family (B-soft vs B-hard, B-hard vs `hard`) is **not run**. It has no verdict and no "Not decided" row, and the B-soft-minus sensitivity is not run either.
+    - The "Stage B freeze" precondition for test scoring (Combined GPU budget rule 4, Leakage rule 5) has nothing to freeze. Test scoring now waits only for this seed plan and the planned runs.
+    - Leakage rules 6–8 and Risks 7–11 are moot.
+- **(2) Seed plan, fixed now.** This replaces the spec's decision-point rule (rule 2), which assumed the Stage B teacher file exists and drew on tiers 2–3 across both stages.
+  - **Runs:** Stage A `hard`, `soft` and `both` at **seeds 1 and 2**: **6 runs, about 36 units** in all (seed 0 took about 0.48 A100 h per run, at 9.59 units/h).
+  - **Same commit policy as seed 0 (PR #68).** Each run:
+    - uses the restored student notebook at a reviewed main commit (notebook `COMMIT` set), from a clean checkout;
+    - writes to a fresh attempt folder;
+    - is published with `drive_run finish`. Exactly one attempt per arm and seed carries a verified `DONE.json`, and that attempt is the one reported. An interrupted run is discarded and rerun (no resume).
+  - **Committed results:** each bundle as for seed 0, without `model.pt`, with its SHA-256 recorded. Val only until every planned run is done.
+  - **Stage A verdict family per the spec's table:** `soft` vs `hard` (primary) and `both` vs `hard` (secondary). Holm runs within the family (m = 2), on test_ood per-seed-mean AUROC with matched seeds 0–2. If all three seeds match, the family status is **confirmatory**. Everything else is as pre-registered: the statistics, the verdict precedence table, the 0.60 bar, the test_id guardrail, per-family reporting and latency.
+  - **Optional arms not run:** `soft-shuffled`, `soft-pure` and `soft` T = 2. So the "possibly label smoothing" suffix does not apply, and the `soft-pure` patch-loss confound (Risk 5) is stated, not tested.
+  - As in the spec's rule 3, this plan is not changed by any result. A run that cannot be completed is reported as not run, and the comparisons use matched seeds.
