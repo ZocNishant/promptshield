@@ -777,3 +777,15 @@ Format:
     - **P3:** exact DECISIONS heading match; `--commit` in the Mac CPU latency command.
 - **Next:** the human runs `uv run pytest` and merges (one review round plus one re-check are done; later findings go to issues). Then run the notebook on an A100 with `COMMIT` set to the merge commit. Then a results PR: copy the scored files and the latency file, and run `distill.verdict` once.
 - **Blockers:** None.
+
+## PR #74 — distill-stage-a-test-results — 2026-12-18
+- **Done:**
+  - Committed the nine Stage A test bundles (`hard`, `soft`, `both` × seeds 0–2). The notebook scored them on a Colab A100 at the #72 merge commit `0777e6d`. Each run folder gets `predictions-test_{id,ood}.jsonl`, `test_score.json` and `patch_grids-test_{id,ood}.npz` under `results/v2-distill/stage-a/<run>/`.
+  - Also committed `results/v2-distill/latency/latency-a100.json` and `results/v2-distill/summary/summary.{json,md}` (`distill.verdict`, run once).
+  - Every file was verified against its Drive `DONE.json` and the lock before it was copied. Claim sessions match, with no retries and no failures. DECISIONS has the hashes and the results. PLAN: test scoring ticked.
+- **Results:**
+  - Family Stage A (Holm m = 2, confirmatory). `soft` vs `hard`: Δ +0.055, p_H 0.085. `both` vs `hard`: Δ +0.040, p_H 0.061. Both are **Doesn't transfer**.
+  - `hard` test_ood AUROC is 0.500. On `role_hijack`, `soft` and `both` beat `hard` (per family, no verdict).
+  - Latency: student p50 45.5 ms vs teacher time to first token 148.3 ms (3.3×). The target is not met.
+- **Next:** Codex review; the human runs `uv run pytest` and merges. `summary.md` omits student–teacher Spearman; the values are in `summary.json` and DECISIONS. The optional Mac CPU latency was not run.
+- **Blockers:** None.

@@ -49,7 +49,7 @@ v1 shipped lean versions of Steps 4–8 at a single seed. What is left of them i
   - [x] Teacher: 4B kept (8B check), train scores approved.
   - [x] Stage A seed 0: `hard`, `soft`, `both` (val only).
   - [x] Stage A seeds 1–2: `hard`, `soft`, `both` (6 runs, ~36 units).
-  - [ ] Test scoring and the Stage A verdict family (seeds 0–2), latency vs. the teacher.
+  - [x] Test scoring and the Stage A verdict family (seeds 0–2), latency vs. the teacher.
   - **Dropped (2026-12-18, before any test score):** Stage B. Its design stays in the spec, unexecuted. Optional arms (`soft-shuffled`, `soft-pure`, T = 2) are not run. See DECISIONS.
 - [ ] **W2–3 — External eval.** Evaluate the localizer on an external benchmark with evidence boxes (candidate: "Beyond the Verdict", arXiv 2609.05535) and/or WAInjectBench.
 - [ ] **W4 — Agent demo.** Open-weights browser agent on a few pages, with and without PromptShield. Attack success rate + task completion; 2-min video. Spec: docs/specs/v2-agent-harness.md

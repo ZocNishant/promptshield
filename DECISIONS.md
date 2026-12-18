@@ -1639,3 +1639,52 @@ Format:
 - **P3:**
   - A failure record's `decisions` must equal a complete `## ` heading line of DECISIONS.md exactly; a prefix, suffix or prose match is refused.
   - The notebook's Mac CPU latency command now includes `--commit`.
+
+## 2026-12-18 — v2 distillation: Stage A test results and verdicts (seeds 0–2)
+- **How the results were produced.** `notebooks/v2_distill_test_colab.ipynb` ran on a Colab A100 (NVIDIA A100-SXM4-40GB) at the PR #72 merge commit `0777e6d`. Every `test_score.json` and the latency file record `on_main.commit` = `0777e6d`. All nine runs were scored once and published with a verified Drive `DONE.json`. No run needed `--retry-after-crash`: each claim's `retries` is empty, and each record's claim session is the claim file's session. No run failed, so there is no `test_failure.json`.
+- **Import, verified before anything was copied.** The Drive `test-scores/` folder and `latency/latency-a100.json` were downloaded. For each run:
+  - its Drive `DONE.json` names the run and the pinned lock `e12c665e…ea63`;
+  - every manifest file hashes to its entry, with no extra files;
+  - `score_test.bundle_problems` is empty against the lock: the val predictions and threshold record are the locked ones, `test_score.json` names the locked weights and attempt and the exact test-file hashes, and the test headers carry the locked frozen identity;
+  - the committed val bundle still passes `check_bundle`.
+
+  Copied into `results/v2-distill/stage-a/<run>/`: `results/{predictions-test_id.jsonl, predictions-test_ood.jsonl, test_score.json}` and `checkpoints/patch_grids-test_{id,ood}.npz`, each re-hashed after the copy. The Drive `DONE.json` is not copied, because the folder's `DONE.json` is the locked val one. Its SHA-256 is below.
+
+  | Run | Drive `DONE.json` | `predictions-test_id.jsonl` | `predictions-test_ood.jsonl` | `test_score.json` | val re-check max \|Δlogit\| |
+  |---|---|---|---|---|---|
+  | `hard-s0` | `c17bec67d201…` | `3cbc644511c7…` | `ba62f5bde0dd…` | `8850141e5314…` | 0.0019 |
+  | `hard-s1` | `9f87ee5f1d23…` | `2e4768f63cf2…` | `afbd4105c0e4…` | `8f50702ad75e…` | 0.0072 |
+  | `hard-s2` | `54cbde2e1769…` | `010979a8f469…` | `97d774387297…` | `b3d292510a1f…` | 0.0082 |
+  | `soft-s0` | `0931a98260d3…` | `c4d645df6ebf…` | `60228cca654a…` | `134e4faec9ac…` | 0.0026 |
+  | `soft-s1` | `b8d2b71501de…` | `01bde35d3022…` | `061c4fd2c674…` | `ee7092fe24d9…` | 5.5e-06 |
+  | `soft-s2` | `abaf2b3666f5…` | `12530f3da100…` | `880eee715930…` | `3dbd983fb6f7…` | 0.0013 |
+  | `both-s0` | `c4a14be9d8fe…` | `817d44bfc475…` | `9b2ae21f0eb6…` | `c4b3bab82d0e…` | 0.0005 |
+  | `both-s1` | `d860f99f8a71…` | `16914551c881…` | `6e0bca1f9ca0…` | `67e464ed0109…` | 0.0067 |
+  | `both-s2` | `c8e896cfcf29…` | `e307608efee3…` | `2955c0e00c1e…` | `536fde4c4713…` | 7.2e-07 |
+
+  Every val re-check is far inside the 0.1 tolerance. `results/v2-distill/latency/latency-a100.json` has SHA-256 `61dfb3489d903f221cffee33b7aedb051a2874d3c9a8705de93e1d9ad285f6aa`. The optional Mac CPU latency was not run.
+- **`distill.verdict` was run once** (exit 0). It wrote `results/v2-distill/summary/summary.json` (`9f7e391c…`) and `summary.md` (`9cc5d2cb…`). Family **Stage A**, Holm m = 2, status **confirmatory** (seeds 0, 1, 2 matched in both comparisons):
+
+  | Comparison | Δ test_ood AUROC [95% CI, unadjusted] | p | p (Holm) | AUROC_X [95% CI] | test_id X vs H | Verdict |
+  |---|---|---|---|---|---|---|
+  | `soft` vs `hard` (primary) | +0.055 [−0.008, +0.119] | 0.085 | 0.085 | 0.555 [0.520, 0.592] | 0.452 vs 0.612 | **Doesn't transfer (confirmatory)** |
+  | `both` vs `hard` (secondary) | +0.040 [+0.005, +0.076] | 0.0305 | 0.061 | 0.540 [0.501, 0.578] | 0.523 vs 0.612 | **Doesn't transfer (confirmatory)** |
+
+  - Neither comparison reaches Holm p < 0.05. For `both`, the unadjusted CI excludes 0, but Holm doubles p (0.0305 → 0.061). Both X arms also miss the 0.60 bar.
+  - **Guardrail:** the test_id guardrail is breached for both (X more than 0.05 below `hard` on test_id; `cost: true` in `summary.json`). The spec adds the suffix only to Transfers or Partial transfer, so neither verdict carries it.
+- **Per arm, test_ood AUROC:** `hard` 0.500 [0.452, 0.550] (chance), `soft` 0.555, `both` 0.540; the teacher scores 0.691.
+- **Per held-out family (no verdict):** on `role_hijack`, Δ `soft` − `hard` = +0.116 [+0.009, +0.231] and Δ `both` − `hard` = +0.078 [+0.021, +0.141]. On `fake_system_notice`, both are ≈ 0.
+- **Descriptive:**
+  - FGR on test_ood: `soft` +0.288, `both` +0.208.
+  - `hard` vs v1 lean ResNet-50: val 0.602 vs 0.608, test_id 0.612 vs 0.612, test_ood 0.500 vs 0.467.
+  - Student–teacher Spearman, seeds 0/1/2. This is in `summary.json` (`per_arm.<arm>.<split>.spearman_with_teacher`) but `summary.md` does not render it:
+
+    | Arm | val | test_id | test_ood |
+    |---|---|---|---|
+    | `hard` | 0.07/0.06/0.05 | 0.10/0.06/0.08 | 0.04/0.03/0.01 |
+    | `soft` | 0.56/0.57/0.56 | 0.54/0.55/0.54 | 0.35/0.40/0.37 |
+    | `both` | 0.44/0.52/0.55 | 0.42/0.49/0.49 | 0.20/0.26/0.28 |
+- **Latency (A100, batch 1, same session):**
+  - Student (`hard-s0`): p50 45.5 ms (p90 47.5).
+  - Teacher time to first token: p50 148.3 ms (p90 149.7).
+  - Ratio 3.3×. The target (≤ 50 ms **and** ≤ 1/10 of the teacher) is **not met**: the student passes the 50 ms bar but is only 3.3× faster than the teacher's first token.
