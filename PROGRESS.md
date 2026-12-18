@@ -731,3 +731,14 @@ Format:
 - **Val (descriptive):** seed-mean AUROC `hard` 0.602, `soft` 0.486, `both` 0.559. `soft` is at chance in every seed. `both` seed 1 (0.511) is low.
 - **Next:** Codex review; the human runs `uv run pytest` and merges. Then PR B: the pre-test lock (DECISIONS, merged before any test image is scored), the A100 test-scoring notebook, and the verdict step.
 - **Blockers:** None.
+
+## PR #TBD — distill-test-lock — 2026-12-18
+- **Done:**
+  - **Pre-test lock** (DECISIONS "Stage A pre-test lock"): `configs/distill/test_lock.json`, SHA-256 `e12c665e…ea63`, pinned in `distill.test_lock`. It records every `model.pt`, threshold-record, val-prediction, `DONE.json`, `run.json` and val-grid hash of the nine runs, the shared inputs, and the fixed analysis. It is written before any test image is scored, and a test rebuilds it byte-for-byte from the committed bundles.
+  - **`distill.score_test`:** scores test_id and test_ood once per locked run. It refuses unless the attempt, weights and dataset match the lock, and unless a val re-score reproduces the committed logits (≤ 0.1). It publishes to a new Drive folder with `DONE.json` last; a run with a verified `DONE.json` is never scored again.
+  - **`distill.latency`:** student and Qwen3-VL-4B on the same GPU, with the locked protocol.
+  - **`distill.verdict`:** checks everything against the lock and `test_score.json`, then applies the pre-registered table (Holm m = 2, the 0.60 bar, the test_id guardrail, status), with per-family results and the descriptive extras.
+  - **`notebooks/v2_distill_test_colab.ipynb`:** lock check → score and publish each run once → latency once. It computes no metric.
+  - **`distill.val_table`:** the val-metrics script from PR #71. A slow test reproduces the committed #68 seed-0 rows exactly.
+- **Next:** Codex review; the human runs `uv run pytest` and merges. Then run the notebook on an A100 with `COMMIT` set to the merge commit. Then a results PR: copy the scored files and the latency file, and run `distill.verdict` once.
+- **Blockers:** None.
