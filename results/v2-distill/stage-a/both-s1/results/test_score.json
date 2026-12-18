@@ -1,0 +1,83 @@
+{
+ "amp": true,
+ "attempt": "attempt-20261218T162807363466Z",
+ "claim": {
+  "path": "/content/drive/MyDrive/promptshield/v2-distill/test-scores/claims/e12c665ed0745fe641d74b5016a6ec8dbf52d8cd191aef29e9b052a43a10ea63-both-s1.json",
+  "retries": [],
+  "retry_after_crash": false,
+  "session": "361923615c5749fdb1d2bada2d6e8609"
+ },
+ "dataset_manifest_sha256": "061933e90872ff578742060a446cfdeaf7ae7636e4abfab7a851949735d313e6",
+ "device": {
+  "arch": "sm_80",
+  "capability": "8.0",
+  "colab": "A100",
+  "device": "cuda:0",
+  "gpu": "NVIDIA A100-SXM4-40GB",
+  "index": 0,
+  "memory_bytes": 42405855232,
+  "uuid": "8945ef55-86a0-ac8a-75c4-735279a8dbd6"
+ },
+ "environment": {
+  "causal_conv1d": null,
+  "cpu_count": 12,
+  "cuda": "13.2",
+  "cudnn": 92600,
+  "cudnn_benchmark": false,
+  "device": "cuda:0",
+  "einops": "0.8.2",
+  "gpu": "NVIDIA A100-SXM4-40GB",
+  "gpu_arch": "sm_80",
+  "gpu_capability": "8.0",
+  "gpu_memory_bytes": 42405855232,
+  "gpu_uuid": "8945ef55-86a0-ac8a-75c4-735279a8dbd6",
+  "mamba_ssm": null,
+  "python": "3.11.18",
+  "timm": "1.0.31",
+  "torch": "2.15.0",
+  "torchvision": "0.29.2",
+  "transformers": "5.25.1"
+ },
+ "files": {
+  "checkpoints/patch_grids-test_id.npz": "61badf274c6972f1042d12e0b0784e999d5c0beec9b973709e43c9dd985e287b",
+  "checkpoints/patch_grids-test_ood.npz": "22d3052305ecd397b6f3eb2bda02dee2d158a55dc7f1120d44427c67688c76cf",
+  "results/predictions-test_id.jsonl": "16914551c881ddaba99120626eea71a811ac799ac78f38bfdeca97e5f9cf9de6",
+  "results/predictions-test_ood.jsonl": "6e0bca1f9ca0e77818a1d16fe0c083efbfdeff50f8092a84eb03215169a152ab"
+ },
+ "finished_at": "2026-12-18T23:03:44+00:00",
+ "format": "promptshield-distill-test-score/1",
+ "frozen": {
+  "config_sha256": "f478035cefe3bd73ede854ca08076084dab64a357912ee4bb226d3810fe3c4e9",
+  "git_commit": "d0e34c39da93684280400885e1cd761f206e0b8a",
+  "seed": 1,
+  "weights_sha256": "cb4d03e105b6ed4f426ba9b6ee038c82950fed65adf57c758c32e676cb4a68f5"
+ },
+ "git": {
+  "commit": "0777e6dab733968423b604c44cf3d024b575aea2",
+  "dirty": false
+ },
+ "lock_sha256": "e12c665ed0745fe641d74b5016a6ec8dbf52d8cd191aef29e9b052a43a10ea63",
+ "model_id": "distill_both",
+ "note": "test_id and test_ood scored once with the locked weights; no metric computed here",
+ "on_main": {
+  "commit": "0777e6dab733968423b604c44cf3d024b575aea2",
+  "lock_sha256": "e12c665ed0745fe641d74b5016a6ec8dbf52d8cd191aef29e9b052a43a10ea63",
+  "upstream": "https://github.com/ZocNishant/promptshield main",
+  "upstream_head": "0777e6dab733968423b604c44cf3d024b575aea2"
+ },
+ "run": "both-s1",
+ "seconds": 36.679639052000084,
+ "split_file_sha256": "fbe81aa93757f350f4d3c00f7a93a06780657f10d589649e5b244be6abec38eb",
+ "started_at": "2026-12-18T23:03:07+00:00",
+ "val": {
+  "predictions_sha256": "f1a1631547d8760d20e3a6a38abdf83699e5bd6feaa12b4739012c53357c2030",
+  "threshold_sha256": "d8b1cdeea34c956802dedb7c992ca86101d9c8e82fc009043d67008dc4244b22"
+ },
+ "val_recheck": {
+  "max_abs_logit_diff": 0.0066994428634643555,
+  "mean_abs_logit_diff": 1.1402821099316632e-05,
+  "n_images": 1350,
+  "tolerance": 0.1
+ },
+ "weights_sha256": "cb4d03e105b6ed4f426ba9b6ee038c82950fed65adf57c758c32e676cb4a68f5"
+}
