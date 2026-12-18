@@ -706,3 +706,22 @@ Format:
   - PLAN.md's W2–3 Distillation item now has sub-items.
 - **Next:** Codex review; the human runs `uv run pytest` and merges. Then the six seed 1–2 runs (val only), then test scoring, the Stage A verdicts and latency.
 - **Blockers:** None.
+
+## PR #70 — spec-agent-harness — 2026-12-18
+- **Done:** Docs only. `docs/specs/v2-agent-harness.md`, **agreed** (G0, SHA-256 `acc20022…` in DECISIONS), for v2 W4: a **single-step screenshot-agent harness**.
+  - One fixed agent, UI-TARS-1.5-7B, with its vendored prompt and parser pinned.
+  - Engine lock before any episode: vLLM first, or `transformers` only if its probe-measured cost fits 70 units.
+  - Feasibility on clean val only, failing closed.
+  - Guards in block and mask modes, with an image-only worker. `qwen_judge` is block only. **`ocr_distilbert` is computed on the Mac** and committed by hash, and Colab verifies the hashes.
+  - Executable first-action grading; ASR as a rule-positive proxy with audit.
+  - A matched live check, and a shared exclusion set.
+  - A test lock and one preflight before any test read.
+  - A fixed 150 + 150 test sample, with per-phase reservations (~16–24 Colab units estimated).
+  - A grounding check on clean val.
+  - PLAN W4 links the spec.
+- **Amendments:**
+  1. (human) mask mode; the single-step rename and limitation.
+  2. (human, after the Codex review) all six P2s and the P3, addressed by simplifying.
+  3. (human, final) OCR guard on the Mac; costed engine fallback.
+- **Next:** the human runs `uv run pytest` and merges. Then the code PR (G1).
+- **Blockers:** None. Test runs wait for the Stage A test scoring and the test lock.
