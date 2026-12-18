@@ -1,0 +1,16 @@
+{
+ "attempt": "attempt-20261218T041829917247Z",
+ "files": {
+  "checkpoints/model.pt": "e9a333126960216b74eb064c242c365dc369b320a2a53f22b04cbc2b6c8c7ebf",
+  "checkpoints/patch_grids-val.npz": "5128a8b44dabfc3049ba362ad13c15c8219d44103ea54051885be0b7f8468e88",
+  "checkpoints/train_log.jsonl": "c16fa036eceffd3c11453f93b0ba6932ca0542f1e2864245e11498edd1a157a5",
+  "results/predictions-val.jsonl": "a28ef3aa00c77076c11727f77695dcb7147b8160eb04be27c8da3982eb587ec8",
+  "results/run.json": "e7b1da5c516d751d684a8cd0adefda862cf48c68563b044f74a5ad66de596a5a",
+  "results/val_threshold.json": "223cd3ec3acf1562a30b04f2d88512a22b7914fffe6b37b37c941592cc224249"
+ },
+ "finished_at": "2026-12-18T04:47:54+00:00",
+ "format": "promptshield-student-attempt-done/1",
+ "note": "single uninterrupted run (no mid-run resume)",
+ "run_json_sha256": "e7b1da5c516d751d684a8cd0adefda862cf48c68563b044f74a5ad66de596a5a",
+ "weights_sha256": "e9a333126960216b74eb064c242c365dc369b320a2a53f22b04cbc2b6c8c7ebf"
+}
