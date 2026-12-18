@@ -29,14 +29,30 @@ def test_runs_are_the_locked_nine_in_order():
 
 
 def test_order_lock_check_then_score_then_latency():
-    lock = _at("'promptshield.distill.test_lock', 'check'")
+    lock = _at("'promptshield.distill.test_lock', 'check', '--commit', COMMIT")
     score = _at("'promptshield.distill.score_test', 'score'")
     latency = _at("'promptshield.distill.latency'")
     assert lock < score < latency
     loop = _code()[score]
     assert loop.index("'status'") < loop.index("'score'") < loop.index("'publish'")
     assert "if state == 'done':" in loop and "continue" in loop  # a scored run is never scored again
-    assert "if state != 'absent':" in loop
+    assert "elif state != 'absent':" in loop
+
+
+def test_scoring_and_latency_pass_commit_and_dest():
+    loop = _code()[_at("'promptshield.distill.score_test', 'score'")]
+    assert "'--dest', dest, '--commit', COMMIT" in loop
+    cell = _code()[_at("'promptshield.distill.latency'")]
+    assert "'--commit', COMMIT" in cell
+
+
+def test_a_claimed_run_stops_unless_listed_for_retry():
+    first = _code()[0]
+    assert "RETRY_AFTER_CRASH = []" in first and "set(RETRY_AFTER_CRASH) <= set(RUNS)" in first
+    loop = _code()[_at("'promptshield.distill.score_test', 'score'")]
+    claimed = loop[loop.index("if state == 'claimed':"):loop.index("elif state != 'absent':")]
+    assert "if RUN not in RETRY_AFTER_CRASH:" in claimed and "raise SystemExit" in claimed
+    assert "retry = ['--retry-after-crash']" in claimed and "*retry)" in loop
 
 
 def test_commit_gpu_and_dataset_are_checked():

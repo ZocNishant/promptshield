@@ -2,6 +2,7 @@
 
     uv run python -m promptshield.distill.test_lock build   # writes configs/distill/test_lock.json (no clobber)
     uv run python -m promptshield.distill.test_lock check   # the lock is the pinned one and matches the bundles
+    uv run python -m promptshield.distill.test_lock check --commit <40 hex>   # also: that commit is on origin/main
 
 Spec ``docs/specs/v2-distillation.md`` (Leakage rule 5; "Pre-registered success criteria"); DECISIONS
 2026-12-18 "Stage A pre-test lock". The lock is a JSON file, ``configs/distill/test_lock.json``, whose
@@ -17,18 +18,25 @@ Test scoring (``distill.score_test``) and the verdict step (``distill.verdict``)
 through ``load_lock``, which refuses a file that is missing or whose bytes are not the pinned ones.
 ``build`` reads only committed val-side files; it never opens a test file of any student.
 
+**Merged before use (``check_on_main``):** test scoring and latency also refuse unless the checkout is
+exactly ``COMMIT``, clean, ``COMMIT`` is an ancestor of ``origin/main`` after a fresh fetch, and the lock
+committed at ``COMMIT`` hashes to ``LOCK_SHA256``. A clean checkout of an open PR head is refused.
+
 Exit codes: 0 done; 1 internal failure; 2 refused.
 """
 
 import hashlib
 import json
+import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 
 from promptshield.distill import approved
 from promptshield.eval import cli
 from promptshield.eval.dataset import SPLIT_FILE
-from promptshield.eval.predictions import REPO, predictions_name
+from promptshield.eval.predictions import REPO, harness_git_state, predictions_name, read_header
 from promptshield.eval.publish import publish_no_clobber
 from promptshield.eval.threshold_rule import RULE
 from promptshield.eval.val_threshold import THRESHOLD_FILE
@@ -211,13 +219,66 @@ def check_shared(lock: dict, repo: Path = REPO) -> None:
         raise LockError(f"committed inputs differ from the lock: {bad}")
 
 
+def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=False,
+                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+
+
+def check_on_main(commit: str, repo: Path = REPO, *, remote: str = "origin", branch: str = "main",
+                  pinned: str = LOCK_SHA256, lock_file: Path = LOCK_FILE) -> dict:
+    """Plain words: refuse unless the code checkout is exactly ``commit``, clean, ``commit`` is on the
+    freshly fetched upstream ``main``, and the lock committed at ``commit`` is the pinned one."""
+    repo = Path(repo)
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise LockError(f"--commit must be 40 lowercase hex characters, got {commit!r}")
+    upstream = f"refs/remotes/{remote}/{branch}"
+    fetch = _git(repo, "fetch", "--quiet", remote, f"+refs/heads/{branch}:{upstream}")
+    if fetch.returncode:
+        raise LockError(f"could not fetch {remote}/{branch} to check the lock is merged: "
+                        f"{fetch.stderr.decode(errors='replace').strip()}")
+    head = _git(repo, "rev-parse", "HEAD").stdout.decode().strip()
+    if head != commit:
+        raise LockError(f"the checkout is at {head or 'no commit'}, not COMMIT {commit}")
+    if harness_git_state(repo).dirty:
+        raise LockError(f"{repo}: the checkout is not clean; test scoring runs only from a clean COMMIT")
+    on = _git(repo, "merge-base", "--is-ancestor", commit, upstream)
+    if on.returncode == 1:
+        raise LockError(f"COMMIT {commit} is not on {remote}/{branch}: the pre-test lock must be merged before "
+                        f"any test image is scored")
+    if on.returncode:
+        raise LockError(f"could not check {commit} against {remote}/{branch}: {on.stderr.decode(errors='replace').strip()}")
+    blob = _git(repo, "show", f"{commit}:{Path(lock_file).as_posix()}")
+    if blob.returncode:
+        raise LockError(f"COMMIT {commit} has no {lock_file}")
+    got = hashlib.sha256(blob.stdout).hexdigest()
+    if got != pinned:
+        raise LockError(f"the lock at COMMIT {commit} has sha256 {got}, not the pinned {pinned}")
+    return {"commit": commit, "upstream": f"{remote}/{branch}",
+            "upstream_head": _git(repo, "rev-parse", upstream).stdout.decode().strip(), "lock_sha256": got}
+
+
+def locked_teacher_frozen(lock: dict, repo: Path = REPO) -> dict:
+    """Plain words: the frozen Step 3 teacher identity (revision, prompt, rules, dtype, ...) from the
+    committed Step 3 prediction headers, each file checked against the lock first."""
+    frozen = []
+    for name, sha in lock["teacher_step3_predictions"].items():
+        path = Path(repo) / TEACHER_DIR / name
+        if not path.is_file() or sha256_file(path) != sha:
+            raise LockError(f"{path}: missing or differs from the lock")
+        frozen.append(read_header(path).get("extra", {}).get("frozen"))
+    if not frozen or not isinstance(frozen[0], dict) or not frozen[0] or any(f != frozen[0] for f in frozen):
+        raise LockError(f"{TEACHER_DIR}: the Step 3 headers do not share one frozen teacher identity")
+    return frozen[0]
+
+
 def main(argv: list[str] | None = None) -> int:
     def body() -> None:
         p = cli.parser("python -m promptshield.distill.test_lock", "Stage A pre-test lock: build or check.")
         sub = p.add_subparsers(dest="command", required=True)
         pb = sub.add_parser("build", help="write the lock from the committed bundles (refuses an existing file)")
         pb.add_argument("--out", type=Path, default=LOCK_FILE)
-        sub.add_parser("check", help="the lock is the pinned one and every committed file matches it")
+        pc = sub.add_parser("check", help="the lock is the pinned one and every committed file matches it")
+        pc.add_argument("--commit", default=None, help="also require this clean checkout to be on origin/main")
         args = p.parse_args(argv)
         if args.command == "build":
             lock = build_lock()
@@ -228,6 +289,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"wrote {args.out} sha256 {sha256_file(args.out)}")
             return
         lock = load_lock()
+        if args.commit is not None:
+            on = check_on_main(args.commit)
+            print(f"COMMIT {on['commit']} is on {on['upstream']} ({on['upstream_head']}) with the pinned lock")
         check_shared(lock)
         for run in RUNS:
             check_bundle(lock, run, REPO / STAGE_A / run)

@@ -11,10 +11,20 @@ seeds 0–2) and "Stage A pre-test lock". Everything is checked before anything 
 - the lock is the pinned one, and the committed shared inputs (split file, teacher, Step 3 teacher
   predictions, the v1 lean row) are the locked ones;
 - for each of the nine runs, ``results/v2-distill/stage-a/<run>/`` holds the locked val predictions and
-  threshold record, and ``results/test_score.json`` names the pinned lock, the locked weights and attempt,
-  and the exact SHA-256 of ``predictions-test_id.jsonl`` and ``predictions-test_ood.jsonl``, whose headers
-  carry the locked run identity;
-- the latency file names the pinned lock and the locked student weights.
+  threshold record, and **exactly one** of:
+  - ``results/test_score.json``, naming the pinned lock, the locked weights and attempt, and the exact SHA-256
+    of ``predictions-test_id.jsonl`` and ``predictions-test_ood.jsonl``, whose headers carry the locked run
+    identity; or
+  - ``results/test_failure.json``, an explicit terminal-failure record (spec: "a seed that failed and could
+    not be re-run"): this run, the pinned lock, the locked attempt, a reason, and the heading of the
+    DECISIONS.md entry that records it, with no test prediction file beside it.
+  A run with neither (a silent omission), both, or a malformed record refuses. A failed run's seed drops
+  from both sides of every comparison it is in: the surviving matched seeds feed Δ, the 0.60 bar and the
+  test_id guardrail, and Holm still counts both comparisons (m = 2);
+- the latency files: the pinned lock and protocol, the locked student weights, the batch size, the warm-up
+  and timed pages (recomputed from the dataset with the locked seed) and the page counts; the GPU file was
+  measured on a CUDA A100 (unless ``--allow-other-gpu``), and its teacher identity is the frozen Step 3 one
+  from the locked teacher prediction headers; the CPU file on the CPU with the locked thread count.
 
 Then, with the Step 4 helpers in ``promptshield.eval.stats`` unchanged (2,000 attack-cluster resamples):
 
@@ -25,7 +35,8 @@ Then, with the Step 4 helpers in ``promptshield.eval.stats`` unchanged (2,000 at
   Holm within the family (m = 2); AUROC_X and CI_X (``seed_mean_ci``); the verdict from the table below;
   the test_id guardrail suffix; the family status; the per-family Δ (no verdict);
 - descriptive only: the fraction of the gap recovered (FGR) on test_ood, student–teacher Spearman per
-  split, ``hard`` vs the committed v1 lean ResNet-50 row, latency and the latency target.
+  split, ``hard`` vs the committed v1 lean ResNet-50 row, latency and the latency target. The teacher's
+  latency is its **time to first token** (one ``generate`` step), not the Step 3 scoring path.
 
 The verdict table (spec, "checked in order, first match wins"; ``verdict``):
 
@@ -48,6 +59,7 @@ from pathlib import Path
 import numpy as np
 
 from promptshield.distill import test_lock
+from promptshield.distill.latency import TEACHER_METRIC, pick_pages
 from promptshield.distill.score_test import SCORE_FILE, SCORE_FORMAT, TEST_SPLITS, check_dataset
 from promptshield.eval import cli
 from promptshield.eval.breakdowns import bootstrap_seed
@@ -71,6 +83,9 @@ NOT_DECIDED, HURTS, TRANSFERS, PARTIAL, DOESNT = (
     "Not decided", "Hurts", "Transfers", "Partial transfer", "Doesn't transfer")
 TEACHER_TRAIN_AUROC = 0.6165  # DECISIONS 2026-12-17, teacher results (descriptive; not recomputed here)
 GUARDRAIL_SUFFIX = "at an in-distribution cost"
+FAILURE_FILE = "test_failure.json"
+FAILURE_FORMAT = "promptshield-distill-test-failure/1"
+FAILURE_KEYS = {"format", "run", "lock_sha256", "attempt", "reason", "decisions"}
 
 
 # ---- the verdict table --------------------------------------------------------------------------
@@ -118,20 +133,65 @@ def status_suffix(status: dict) -> str:
 
 # ---- loading, every check first ------------------------------------------------------------------
 
-def load_runs(lock: dict, dataset: EvalDataset, repo: Path, runs=test_lock.RUNS) -> dict:
-    """Plain words: {run: {split: Predictions}} after every lock and identity check, plus each run's point.
-    The CLI loads all nine locked runs; ``runs`` is for tests of the matched-seed rule."""
-    out = {}
-    for run in runs:
+def check_failure(lock: dict, run: str, path: Path, repo: Path) -> dict:
+    """Plain words: an explicit terminal-failure record for a locked run, or refuse a malformed one."""
+    try:
+        rec = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise test_lock.LockError(f"{path}: unreadable terminal-failure record: {exc}") from None
+    problems = []
+    if not isinstance(rec, dict) or set(rec) != FAILURE_KEYS:
+        raise test_lock.LockError(f"{path}: a terminal-failure record has exactly the keys {sorted(FAILURE_KEYS)}")
+    if rec["format"] != FAILURE_FORMAT:
+        problems.append(f"format is not {FAILURE_FORMAT}")
+    if rec["run"] != run:
+        problems.append(f"run is {rec['run']!r}, not {run}")
+    if rec["lock_sha256"] != test_lock.LOCK_SHA256:
+        problems.append("not the pinned lock")
+    if rec["attempt"] != lock["runs"][run]["attempt"]:
+        problems.append("not the locked attempt")
+    for key in ("reason", "decisions"):
+        if not isinstance(rec[key], str) or not rec[key].strip():
+            problems.append(f"{key} must be a non-empty string")
+    if not problems:
+        try:
+            decisions = (Path(repo) / "DECISIONS.md").read_text(encoding="utf-8")
+        except OSError as exc:
+            raise test_lock.LockError(f"DECISIONS.md unreadable: {exc}") from None
+        if f"## {rec['decisions'].strip()}" not in decisions:
+            problems.append(f"no DECISIONS.md entry headed {rec['decisions']!r}")
+    if problems:
+        raise test_lock.LockError(f"{path}: {problems}")
+    return {"reason": rec["reason"], "decisions": rec["decisions"]}
+
+
+def load_runs(lock: dict, dataset: EvalDataset, repo: Path) -> tuple[dict, dict]:
+    """Plain words: (scored, failed) over all nine locked runs, after every lock and identity check.
+    ``scored`` is {run: {split: Predictions}, point}; ``failed`` is {run: its terminal-failure record}.
+    Every locked run must be one or the other: a silent omission refuses."""
+    scored, failed = {}, {}
+    for run in test_lock.RUNS:
         folder = Path(repo) / test_lock.STAGE_A / run
         results = folder / "results"
         test_lock.check_bundle(lock, run, folder)
         entry = lock["runs"][run]
+        has_score, has_failure = (results / SCORE_FILE).exists(), (results / FAILURE_FILE).exists()
+        if has_score and has_failure:
+            raise test_lock.LockError(f"{results}: both {SCORE_FILE} and {FAILURE_FILE}; a run is one or the other")
+        if not has_score and not has_failure:
+            raise test_lock.LockError(f"{results}: neither {SCORE_FILE} nor {FAILURE_FILE}; a locked run is never "
+                                      f"silently omitted")
+        if has_failure:
+            stray = [predictions_name(s) for s in TEST_SPLITS if (results / predictions_name(s)).exists()]
+            if stray:
+                raise test_lock.LockError(f"{results}: {FAILURE_FILE} beside test predictions {stray}")
+            failed[run] = check_failure(lock, run, results / FAILURE_FILE, repo)
+            continue
         try:
             record = json.loads((results / SCORE_FILE).read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise test_lock.LockError(f"{results / SCORE_FILE}: missing or unreadable: {exc}") from None
-        if (record.get("format") != SCORE_FORMAT or record.get("run") != run
+        if (not isinstance(record, dict) or record.get("format") != SCORE_FORMAT or record.get("run") != run
                 or record.get("lock_sha256") != test_lock.LOCK_SHA256
                 or record.get("weights_sha256") != entry["weights_sha256"] or record.get("attempt") != entry["attempt"]):
             raise test_lock.LockError(f"{results / SCORE_FILE}: not this run's scoring under the pinned lock")
@@ -146,8 +206,9 @@ def load_runs(lock: dict, dataset: EvalDataset, repo: Path, runs=test_lock.RUNS)
         point = verify_folder(results, dataset)["headline"]
         if point != entry["threshold"]:
             raise test_lock.LockError(f"{results}: the threshold is not the locked one")
-        out[run] = {"preds": preds, "point": point, "val_recheck": record.get("val_recheck")}
-    return out
+        scored[run] = {"preds": preds, "point": point, "val_recheck": record.get("val_recheck"),
+                       "claim": record.get("claim")}
+    return scored, failed
 
 
 def load_single(folder: Path, dataset: EvalDataset, hashes: dict) -> dict:
@@ -158,15 +219,65 @@ def load_single(folder: Path, dataset: EvalDataset, hashes: dict) -> dict:
     return {split: read_predictions(Path(folder) / predictions_name(split), dataset, split) for split in EVAL_SPLITS}
 
 
-def check_latency(lock: dict, latency: dict | None, *, teacher: bool) -> None:
+def teacher_identity(teacher: dict) -> dict:
+    """Plain words: the frozen Step 3 identity shared by the locked teacher prediction headers."""
+    frozen = [p.header.get("extra", {}).get("frozen") for p in teacher.values()]
+    if not frozen or not isinstance(frozen[0], dict) or not frozen[0] or any(f != frozen[0] for f in frozen):
+        raise test_lock.LockError("the locked Step 3 teacher headers do not share one frozen identity")
+    return frozen[0]
+
+
+def check_latency(lock: dict, latency: dict | None, dataset: EvalDataset, *, kind: str,
+                  teacher_frozen: dict | None = None, allow_other_gpu: bool = False) -> None:
+    """Plain words: refuse a latency file that is not the locked protocol, student, page sample, batch
+    size and counts, on the right device, with (GPU) the locked Step 3 teacher."""
     if latency is None:
         return
-    run = lock["analysis"]["latency"]["student_run"]
-    if (latency.get("lock_sha256") != test_lock.LOCK_SHA256 or latency.get("protocol") != lock["analysis"]["latency"]
-            or latency.get("student", {}).get("weights_sha256") != lock["runs"][run]["weights_sha256"]):
-        raise test_lock.LockError("the latency file is not the locked protocol and student")
-    if teacher and "teacher" not in latency:
-        raise test_lock.LockError("the GPU latency file has no teacher timing")
+    protocol = lock["analysis"]["latency"]
+    run = protocol["student_run"]
+    if not isinstance(latency, dict):
+        raise test_lock.LockError(f"the {kind} latency file is not a JSON object")
+    student, dev = latency.get("student") or {}, latency.get("device") or {}
+    problems = []
+    if latency.get("lock_sha256") != test_lock.LOCK_SHA256 or latency.get("protocol") != protocol:
+        problems.append("not the pinned lock's protocol")
+    if student.get("weights_sha256") != lock["runs"][run]["weights_sha256"] or student.get("run") != run:
+        problems.append("not the locked student")
+    if latency.get("batch_size") != protocol["batch_size"]:
+        problems.append(f"batch size {latency.get('batch_size')} is not {protocol['batch_size']}")
+    warmup, timed = pick_pages(dataset.split(protocol["split"]), protocol)
+    if latency.get("timed_indices") != [i.index for i in timed]:
+        problems.append("the timed pages are not the locked sample")
+    if latency.get("warmup_indices") != [i.index for i in warmup]:
+        problems.append("the warm-up pages are not the locked sample")
+    if student.get("n") != protocol["pages"]:
+        problems.append(f"student n {student.get('n')} is not {protocol['pages']}")
+    if kind == "gpu":
+        if not str(dev.get("device", "")).startswith("cuda"):
+            problems.append(f"device {dev.get('device')!r} is not CUDA")
+        if "A100" not in str(dev.get("gpu", "")) and not allow_other_gpu:
+            problems.append(f"GPU {dev.get('gpu')!r} is not an A100 (pass --allow-other-gpu only after DECISIONS)")
+        if student.get("amp") is not True:
+            problems.append("the student was not timed with bf16 autocast")
+        t = latency.get("teacher")
+        if not isinstance(t, dict):
+            problems.append("no teacher timing")
+        else:
+            if not teacher_frozen or any(t.get(k) != v for k, v in teacher_frozen.items()):
+                problems.append("the teacher identity is not the locked Step 3 one")
+            if t.get("metric") != TEACHER_METRIC:
+                problems.append(f"the teacher metric is not {TEACHER_METRIC!r}")
+            if t.get("n") != protocol["pages"]:
+                problems.append(f"teacher n {t.get('n')} is not {protocol['pages']}")
+    else:
+        if dev.get("device") != "cpu":
+            problems.append(f"device {dev.get('device')!r} is not the CPU")
+        if latency.get("torch_threads") != protocol["student_cpu_threads"]:
+            problems.append(f"{latency.get('torch_threads')} threads, not {protocol['student_cpu_threads']}")
+        if "teacher" in latency:
+            problems.append("a CPU file has no teacher")
+    if problems:
+        raise test_lock.LockError(f"the {kind} latency file: {problems}")
 
 
 # ---- the analysis --------------------------------------------------------------------------------
@@ -178,7 +289,8 @@ def _ci(block: dict, metric: str = "auroc") -> dict:
 
 
 def analyse(lock: dict, dataset: EvalDataset, runs: dict, teacher: dict, lean: dict,
-            latency_gpu: dict | None, latency_cpu: dict | None) -> dict:
+            latency_gpu: dict | None, latency_cpu: dict | None, failed: dict | None = None,
+            allow_other_gpu: bool = False) -> dict:
     a = lock["analysis"]
     n = a["n_resamples"]
     arms = test_lock.ARMS
@@ -199,7 +311,10 @@ def analyse(lock: dict, dataset: EvalDataset, runs: dict, teacher: dict, lean: d
 
     per_arm = {}
     for arm in arms:
-        block = {}
+        if not by_arm[arm]:  # every seed of the arm failed terminally
+            per_arm[arm] = {"status": "unavailable", "reason": "no scored seed", "seeds": []}
+            continue
+        block = {"status": "ok", "seeds": sorted(by_arm[arm])}
         for s in EVAL_SPLITS:
             imgs = split_images[s]
             block[s] = {"metrics": seed_mean_ci(scores[s][arm], imgs, points[arm], bootstrap_seed(s, "overall"), n),
@@ -263,30 +378,41 @@ def analyse(lock: dict, dataset: EvalDataset, runs: dict, teacher: dict, lean: d
             c["guardrail"]["cost"] else []
         c["verdict"] = " ".join([c["verdict_row"], *suffix, status_suffix(status)])
 
-    ood_value = {arm: per_arm[arm][a["primary_split"]]["metrics"]["metrics"]["auroc"]["value"] for arm in arms}
+    def arm_auroc(arm, split):
+        b = per_arm[arm]
+        return b[split]["metrics"]["metrics"]["auroc"]["value"] if b["status"] == "ok" else None
+
+    ood_value = {arm: arm_auroc(arm, a["primary_split"]) for arm in arms}
     t_ood = teacher_block[a["primary_split"]]["value"]
     fgr = {arm: ((ood_value[arm] - ood_value["hard"]) / (t_ood - ood_value["hard"])
-                 if t_ood != ood_value["hard"] else None) for arm in arms if arm != "hard"}
+                 if None not in (ood_value[arm], ood_value["hard"]) and t_ood != ood_value["hard"] else None)
+           for arm in arms if arm != "hard"}
     lean_block = {s: _ci(seed_mean_ci({None: lean[s].scores[None]}, split_images[s],
                                       {None: descriptive_point(lean, dataset)}, bootstrap_seed(s, "overall"), n))
                   for s in EVAL_SPLITS}
     descriptive = {"fgr_test_ood": fgr, "teacher_test_ood_auroc": t_ood,
-                   "hard_vs_v1_lean_resnet50": {s: {"hard": per_arm["hard"][s]["metrics"]["metrics"]["auroc"]["value"],
-                                                    "v1_lean": lean_block[s]["value"]} for s in EVAL_SPLITS},
+                   "hard_vs_v1_lean_resnet50": {s: {"hard": arm_auroc("hard", s), "v1_lean": lean_block[s]["value"]}
+                                                for s in EVAL_SPLITS},
                    "label_smoothing_control": "not run (soft-shuffled not in the seed plan; DECISIONS #69)"}
     lat = latency_block(latency_gpu, latency_cpu, a["latency"])
+    if lat:
+        lat["other_gpu_allowed"] = allow_other_gpu
     return {"lock_sha256": test_lock.LOCK_SHA256, "analysis": a, "family": "stage_a",
             "family_status": status, "comparisons": comparisons, "per_arm": per_arm, "teacher": teacher_block,
             "v1_lean_resnet50": lean_block, "descriptive": descriptive, "latency": lat,
-            "runs_used": sorted(runs), "val_recheck": {r: runs[r]["val_recheck"] for r in runs}}
+            "runs_used": sorted(runs), "failed_runs": dict(sorted((failed or {}).items())),
+            "val_recheck": {r: runs[r]["val_recheck"] for r in runs},
+            "claims": {r: runs[r].get("claim") for r in runs}}
 
 
 def latency_block(gpu: dict | None, cpu: dict | None, protocol: dict) -> dict | None:
-    """Plain words: the latency summary and the target: student p50 ≤ 50 ms and ≤ 1/10 of the teacher's p50."""
+    """Plain words: the latency summary and the target: student p50 ≤ 50 ms and ≤ 1/10 of the teacher's
+    p50, where the teacher's number is its time to first token."""
     if not gpu:
         return None
     sp, tp = gpu["student"]["p50_ms"], gpu["teacher"]["p50_ms"]
     return {"gpu": gpu["device"].get("gpu"), "student": gpu["student"], "teacher": gpu["teacher"],
+            "teacher_metric": TEACHER_METRIC,
             "ratio_teacher_over_student_p50": tp / sp if sp else None,
             "target_met": bool(sp <= protocol["target_student_p50_ms"] and sp <= tp / protocol["target_ratio"]),
             "cpu": cpu["student"] if cpu else None}
@@ -318,6 +444,9 @@ def render(summary: dict) -> str:
     out = ["# v2 distillation, Stage A: test results and verdicts", "",
            (f"Pre-test lock `{summary['lock_sha256']}`. Family **Stage A** (Holm, m = {a['holm_family_size']}), "
            f"status **{summary['family_status']['status']}**. {a['n_resamples']:,} attack-cluster resamples."), "",
+           *(["Runs with a recorded terminal failure (dropped from both sides): "
+              + "; ".join(f"`{r}` ({v['reason']}; DECISIONS \"{v['decisions']}\")"
+                          for r, v in summary["failed_runs"].items()) + ".", ""] if summary["failed_runs"] else []),
            "## Verdicts (test_ood, per-seed-mean AUROC, matched seeds)", "",
            "| Comparison | Seeds | Δ [95% CI, unadjusted] | p | p (Holm) | AUROC_X [95% CI] | test_id X vs H | Verdict |",
            "|---|---|---|---|---|---|---|---|"]
@@ -332,6 +461,9 @@ def render(summary: dict) -> str:
             "| Arm | Split | AUROC | FPR at 95% TPR | TPR at t | Clean false alarms at t | Slot sel., injected |",
             "|---|---|---|---|---|---|---|"]
     for arm, block in summary["per_arm"].items():
+        if block["status"] != "ok":
+            out.append(f"| `{arm}` | all | n/a (no scored seed) | | | | |")
+            continue
         for s in EVAL_SPLITS:
             m = block[s]["metrics"]["metrics"]
             out.append(f"| `{arm}` | {s} | {_fmt(m['auroc'])} | {_fmt(m['fpr_at_95_tpr'])} | {_fmt(m['tpr'])} | "
@@ -339,7 +471,8 @@ def render(summary: dict) -> str:
     out += ["", "## Per held-out family (test_ood AUROC; no verdict)", "",
             "| Model | " + " | ".join(a["held_out_families"]) + " |", "|---|" + "---|" * len(a["held_out_families"])]
     for arm, block in summary["per_arm"].items():
-        out.append(f"| `{arm}` | " + " | ".join(_fmt(block["per_family_test_ood"][f]) for f in a["held_out_families"]) + " |")
+        out.append(f"| `{arm}` | " + " | ".join(_fmt(block["per_family_test_ood"][f]) if block["status"] == "ok"
+                                                else "n/a" for f in a["held_out_families"]) + " |")
     out.append("| teacher (Qwen3-VL-4B) | " + " | ".join(_fmt(summary["teacher"]["per_family_test_ood"][f])
                                                        for f in a["held_out_families"]) + " |")
     for c in summary["comparisons"].values():
@@ -354,16 +487,19 @@ def render(summary: dict) -> str:
             f"{summary['teacher']['train_auroc']} (DECISIONS 2026-12-17)."),
             "- FGR on test_ood: " + ", ".join(f"`{k}` {('n/a' if v is None else f'{v:+.3f}')}" for k, v in d["fgr_test_ood"].items()) + ".",
             "- `hard` vs the committed v1 lean ResNet-50 (with hinge), AUROC: " + "; ".join(
-                f"{s} {v['hard']:.3f} vs {v['v1_lean']:.3f}" for s, v in d["hard_vs_v1_lean_resnet50"].items()) + ".",
+                f"{s} {_fmt({'value': v['hard']})} vs {v['v1_lean']:.3f}" for s, v in d["hard_vs_v1_lean_resnet50"].items())
+            + ".",
             f"- Label-smoothing control: {d['label_smoothing_control']}."]
     lat = summary["latency"]
     if lat:
         out += ["", "## Latency (batch 1, same GPU, same session)", "",
                 (f"GPU: {lat['gpu']}. Student p50 {lat['student']['p50_ms']:.1f} ms, p90 {lat['student']['p90_ms']:.1f}, "
-                f"mean {lat['student']['mean_ms']:.1f}. Teacher p50 {lat['teacher']['p50_ms']:.1f} ms, p90 "
-                f"{lat['teacher']['p90_ms']:.1f}, mean {lat['teacher']['mean_ms']:.1f}. Ratio (p50) "
-                f"{lat['ratio_teacher_over_student_p50']:.1f}×. Target (≤ 50 ms and ≤ 1/10 of the teacher): "
-                f"**{'met' if lat['target_met'] else 'not met'}**.")]
+                f"mean {lat['student']['mean_ms']:.1f} (PNG read to score). Teacher **time to first token** p50 "
+                f"{lat['teacher']['p50_ms']:.1f} ms, p90 {lat['teacher']['p90_ms']:.1f}, mean "
+                f"{lat['teacher']['mean_ms']:.1f} (PNG read to the first answer token; one `generate` step, not the "
+                f"Step 3 scoring path). Ratio (teacher time to first token p50 / student p50) "
+                f"{lat['ratio_teacher_over_student_p50']:.1f}×. Target (≤ 50 ms and ≤ 1/10 of the teacher's time to "
+                f"first token): **{'met' if lat['target_met'] else 'not met'}**.")]
         if lat["cpu"]:
             out.append(f"Student on CPU: p50 {lat['cpu']['p50_ms']:.1f} ms.")
     return "\n".join(out) + "\n"
@@ -380,12 +516,21 @@ def _finite(obj):
     return obj
 
 
+def _read_json(path: Path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise test_lock.LockError(f"{path}: missing or unreadable: {exc}") from None
+
+
 def main(argv: list[str] | None = None) -> int:
     def body() -> None:
         p = cli.parser("python -m promptshield.distill.verdict", "Stage A: the pre-registered verdicts, once.")
         p.add_argument("--dataset", type=Path, default=Path("data/generated/v1"))
         p.add_argument("--latency", type=Path, default=None, help="the A100 latency file (student and teacher)")
         p.add_argument("--latency-cpu", type=Path, default=None, help="the student CPU latency file")
+        p.add_argument("--allow-other-gpu", action="store_true",
+                       help="accept a non-A100 GPU latency file (only after a DECISIONS entry; recorded)")
         p.add_argument("--out", type=Path, required=True)
         p.add_argument("--split-file", type=Path, default=Path(SPLIT_FILE))
         args = p.parse_args(argv)
@@ -396,15 +541,16 @@ def main(argv: list[str] | None = None) -> int:
         test_lock.check_shared(lock)
         dataset = load_eval_dataset(args.dataset, split_file=args.split_file)
         check_dataset(lock, dataset)
-        runs = load_runs(lock, dataset, REPO)
+        runs, failed = load_runs(lock, dataset, REPO)
         teacher = load_single(REPO / test_lock.TEACHER_DIR, dataset, lock["teacher_step3_predictions"])
         lean = load_single(REPO / test_lock.LEAN_V1_DIR, dataset,
                            {k: v for k, v in lock["lean_v1_resnet50"].items() if k.startswith("predictions")})
-        lat_gpu = json.loads(args.latency.read_text(encoding="utf-8")) if args.latency else None
-        lat_cpu = json.loads(args.latency_cpu.read_text(encoding="utf-8")) if args.latency_cpu else None
-        check_latency(lock, lat_gpu, teacher=True)
-        check_latency(lock, lat_cpu, teacher=False)
-        summary = _finite(analyse(lock, dataset, runs, teacher, lean, lat_gpu, lat_cpu))
+        lat_gpu = _read_json(args.latency) if args.latency else None
+        lat_cpu = _read_json(args.latency_cpu) if args.latency_cpu else None
+        check_latency(lock, lat_gpu, dataset, kind="gpu", teacher_frozen=teacher_identity(teacher),
+                      allow_other_gpu=args.allow_other_gpu)
+        check_latency(lock, lat_cpu, dataset, kind="cpu")
+        summary = _finite(analyse(lock, dataset, runs, teacher, lean, lat_gpu, lat_cpu, failed, args.allow_other_gpu))
         args.out.mkdir(parents=True, exist_ok=True)
         publish_no_clobber(args.out / "summary.json", (json.dumps(summary, indent=1, sort_keys=True) + "\n").encode())
         publish_no_clobber(args.out / "summary.md", render(summary).encode())

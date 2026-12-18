@@ -111,3 +111,21 @@ def write_scored(data, lock: dict, repo: Path, run: str, shift: float = 0.0) -> 
               "weights_sha256": entry["weights_sha256"], "files": files, "val_recheck": {"max_abs_logit_diff": 0.0}}
     (results / SCORE_FILE).write_text(json.dumps(record))
     return results
+
+
+DECISIONS_HEADING = "2026-12-19 — v2 distillation: a Stage A run failed terminally"
+
+
+def write_failure(lock: dict, repo: Path, run: str, /, **override) -> Path:
+    """An explicit terminal-failure record for ``run`` (no test files) and the DECISIONS entry it names."""
+    from promptshield.distill.verdict import FAILURE_FILE, FAILURE_FORMAT
+
+    results = repo / test_lock.STAGE_A / run / "results"
+    record = {"format": FAILURE_FORMAT, "run": run, "lock_sha256": test_lock.LOCK_SHA256,
+              "attempt": lock["runs"][run]["attempt"], "reason": "the val re-check failed on every retry",
+              "decisions": DECISIONS_HEADING, **override}
+    (results / FAILURE_FILE).write_text(json.dumps(record))
+    decisions = repo / "DECISIONS.md"
+    if not decisions.exists():
+        decisions.write_text(f"# Decisions\n\n## {DECISIONS_HEADING}\n- recorded.\n")
+    return results / FAILURE_FILE

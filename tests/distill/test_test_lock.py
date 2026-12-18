@@ -127,3 +127,103 @@ def test_run_entry_refuses_an_inconsistent_bundle(data, tmp_path, change, match)
     (folder / "DONE.json").write_text(json.dumps(done))
     with pytest.raises(test_lock.LockError, match=match):
         test_lock.run_entry(folder, "hard-s0")
+
+
+# ---- the lock must be merged: COMMIT on origin/main (Codex P1) --------------------------------------
+
+LOCK_BYTES = b'{"lock": "pinned"}\n'
+PINNED = hashlib.sha256(LOCK_BYTES).hexdigest()
+
+
+def _git(cwd: Path, *args: str) -> str:
+    import subprocess
+
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def upstream(tmp_path, monkeypatch):
+    """(clone, main_commit, side_commit): a bare ``origin`` whose ``main`` has no lock, and a clone whose
+    ``side`` branch (a PR head, pushed) commits the pinned lock bytes."""
+    for k, v in {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t",
+                 "GIT_COMMITTER_EMAIL": "t@example.invalid", "GIT_CONFIG_GLOBAL": "/dev/null",
+                 "GIT_CONFIG_NOSYSTEM": "1"}.items():
+        monkeypatch.setenv(k, v)
+    origin, clone = tmp_path / "origin.git", tmp_path / "clone"
+    _git(tmp_path, "init", "--quiet", "--bare", "--initial-branch=main", str(origin))
+    _git(tmp_path, "init", "--quiet", "--initial-branch=main", str(clone))
+    _git(clone, "remote", "add", "origin", str(origin))
+    (clone / "README").write_text("x\n")
+    _git(clone, "add", "README")
+    _git(clone, "commit", "--quiet", "-m", "main")
+    _git(clone, "push", "--quiet", "origin", "main")
+    main_commit = _git(clone, "rev-parse", "HEAD")
+    _git(clone, "checkout", "--quiet", "-b", "side")
+    (clone / test_lock.LOCK_FILE).parent.mkdir(parents=True)
+    (clone / test_lock.LOCK_FILE).write_bytes(LOCK_BYTES)
+    _git(clone, "add", str(test_lock.LOCK_FILE))
+    _git(clone, "commit", "--quiet", "-m", "lock")
+    _git(clone, "push", "--quiet", "origin", "side")
+    return clone, main_commit, _git(clone, "rev-parse", "HEAD")
+
+
+def _on_main(clone, commit, pinned=PINNED):
+    return test_lock.check_on_main(commit, clone, pinned=pinned)
+
+
+def test_a_clean_pr_head_with_the_exact_lock_is_refused_until_merged(upstream):
+    clone, _, side = upstream
+    assert _git(clone, "status", "--porcelain") == ""  # clean, the exact lock bytes, HEAD == COMMIT
+    with pytest.raises(test_lock.LockError, match="not on origin/main"):
+        _on_main(clone, side)
+    _git(clone, "push", "--quiet", "origin", "side:main")  # the PR merges (fast-forward)
+    on = _on_main(clone, side)
+    assert on["commit"] == side and on["upstream_head"] == side and on["lock_sha256"] == PINNED
+
+
+def test_the_check_fetches_before_deciding(upstream, tmp_path):
+    clone, _, side = upstream
+    other = tmp_path / "other"
+    _git(tmp_path, "clone", "--quiet", "--branch", "side", str(tmp_path / "origin.git"), str(other))
+    _git(other, "push", "--quiet", "origin", "side:main")  # merged elsewhere; the clone has not fetched
+    assert _git(clone, "rev-parse", "origin/main") != side
+    assert _on_main(clone, side)["upstream_head"] == side
+
+
+def test_refuses_a_lock_on_main_that_is_not_the_pinned_one(upstream):
+    clone, _, side = upstream
+    _git(clone, "push", "--quiet", "origin", "side:main")
+    with pytest.raises(test_lock.LockError, match="not the pinned"):
+        _on_main(clone, side, pinned="f" * 64)
+
+
+def test_refuses_a_main_commit_without_the_lock(upstream):
+    clone, main_commit, _ = upstream
+    _git(clone, "checkout", "--quiet", main_commit)
+    with pytest.raises(test_lock.LockError, match="has no"):
+        _on_main(clone, main_commit)
+
+
+@pytest.mark.parametrize("change, match", [
+    (lambda clone, side: _git(clone, "checkout", "--quiet", "HEAD~1"), "not COMMIT"),
+    (lambda clone, side: (clone / "README").write_text("edited\n"), "not clean"),
+])
+def test_refuses_another_head_or_a_dirty_tree(upstream, change, match):
+    clone, _, side = upstream
+    _git(clone, "push", "--quiet", "origin", "side:main")
+    change(clone, side)
+    with pytest.raises(test_lock.LockError, match=match):
+        _on_main(clone, side)
+
+
+@pytest.mark.parametrize("commit", ["", "abc", "A" * 40, None])
+def test_refuses_a_malformed_commit(upstream, commit):
+    with pytest.raises(test_lock.LockError, match="40 lowercase hex"):
+        _on_main(upstream[0], commit)
+
+
+def test_refuses_when_origin_cannot_be_fetched(upstream):
+    clone, _, side = upstream
+    _git(clone, "remote", "set-url", "origin", str(clone.parent / "missing.git"))
+    with pytest.raises(test_lock.LockError, match="could not fetch"):
+        _on_main(clone, side)

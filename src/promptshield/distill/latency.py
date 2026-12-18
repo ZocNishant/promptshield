@@ -1,9 +1,12 @@
 """Stage A latency: the student and the Qwen3-VL-4B teacher, timed by one script on the same GPU.
 
     python -m promptshield.distill.latency --student <attempt>/checkpoints/model.pt --teacher \\
-        --dataset data/generated/v1 --out /content/latency/latency-a100.json --device cuda
+        --dataset data/generated/v1 --out /content/latency/latency-a100.json --device cuda --commit <40 hex>
     uv run python -m promptshield.distill.latency --student model.pt --dataset data/generated/v1 \\
-        --out latency-cpu.json --device cpu --threads 2          # the student on CPU, for the Space
+        --out latency-cpu.json --device cpu --threads 2 --commit <40 hex>   # the student on CPU, for the Space
+
+Like test scoring, it refuses unless ``--commit`` is the clean checkout, on the fetched ``origin/main``,
+with the pinned lock committed there (``distill.test_lock.check_on_main``).
 
 Spec ``docs/specs/v2-distillation.md`` ("Latency"), with the protocol fixed in the pre-test lock
 (``analysis.latency``): 200 test_id pages chosen with a seeded permutation, the 20 pages before them in
@@ -14,7 +17,10 @@ runs from reading the PNG from local disk to the final score:
   CUDA, as in scoring), and the sigmoid of the image logit, read back to the host;
 - **teacher:** read the PNG, the processor's chat template and image preprocessing, and ``generate`` with
   the frozen model, prompt and dtype until the first answer word (one new token, greedy); the score is
-  P(Yes)/(P(Yes)+P(No)) from that token's logits, as in Step 3.
+  P(Yes)/(P(Yes)+P(No)) from that token's logits, as in Step 3. This is the teacher's **time to first
+  token**: Step 3 scoring itself ran a separate forward pass and a generation, so it is not the Step 3
+  per-page cost. Before the teacher is loaded, its identity (revision, prompt, rules, dtype, ...) from
+  this checkout must equal the frozen identity in the locked Step 3 prediction headers.
 
 The student weights are the locked ``hard-s0`` ``model.pt`` (all arms share the architecture), checked
 against the lock before they are loaded. The scores are not kept, and no metric is computed. The output
@@ -43,6 +49,7 @@ from promptshield.eval.predictions import REPO
 from promptshield.eval.publish import publish_no_clobber
 
 FORMAT = "promptshield-distill-latency/1"
+TEACHER_METRIC = "time to first token"
 
 
 def pick_pages(images, protocol: dict) -> tuple[list, list]:
@@ -114,22 +121,42 @@ def teacher_fn(judge):
     return page
 
 
-def load_teacher(repo: Path):
+def teacher_inputs(repo: Path) -> tuple[str, str, str]:
+    """Plain words: (revision, prompt, rules SHA-256) of Qwen3-VL-4B from this checkout."""
     from promptshield.baselines.judge_output import RULES_FILE
-    from promptshield.baselines.qwen_judge import MODEL_ID, PROMPT_FILE, make_judge, read_revision
+    from promptshield.baselines.qwen_judge import MODEL_ID, PROMPT_FILE, read_revision
 
     prompt = (repo / PROMPT_FILE).read_text(encoding="utf-8")
     rules_sha = hashlib.sha256((repo / RULES_FILE).read_bytes()).hexdigest()
-    return make_judge(read_revision(repo, MODEL_ID), prompt, rules_sha, "cuda", MODEL_ID)
+    return read_revision(repo, MODEL_ID), prompt, rules_sha
+
+
+def check_teacher_identity(lock: dict, repo: Path) -> dict:
+    """Plain words: the teacher this checkout would load is the locked Step 3 one; refuse otherwise."""
+    from promptshield.baselines.qwen_judge import frozen_protocol
+
+    locked = test_lock.locked_teacher_frozen(lock, repo)
+    here = frozen_protocol(*teacher_inputs(repo))
+    if here != locked:
+        diff = sorted(k for k in set(here) | set(locked) if here.get(k) != locked.get(k))
+        raise cli.InputError(f"the teacher in this checkout differs from the locked Step 3 identity in {diff}")
+    return locked
+
+
+def load_teacher(repo: Path):
+    from promptshield.baselines.qwen_judge import MODEL_ID, make_judge
+
+    return make_judge(*teacher_inputs(repo), "cuda", MODEL_ID)
 
 
 def measure(student: Path, dataset_root: Path, device: str, *, teacher: bool, threads: int | None, lock: dict,
-            split_file: Path = Path(SPLIT_FILE), repo: Path = REPO) -> dict:
+            commit: str, split_file: Path = Path(SPLIT_FILE), repo: Path = REPO) -> dict:
     import torch
 
     from promptshield.distill.score_test import check_dataset, load_weights
     from promptshield.spike.run import environment
 
+    on_main = test_lock.check_on_main(commit)
     protocol = lock["analysis"]["latency"]
     run = protocol["student_run"]
     try:
@@ -139,6 +166,7 @@ def measure(student: Path, dataset_root: Path, device: str, *, teacher: bool, th
     cuda = dev["device"].startswith("cuda")
     if teacher and not cuda:
         raise cli.InputError("the teacher is timed on CUDA only (spec: same Colab GPU as the student)")
+    locked_teacher = check_teacher_identity(lock, Path(repo)) if teacher else None
     if threads is not None:
         if threads < 1:
             raise cli.InputError("--threads must be >= 1")
@@ -148,7 +176,8 @@ def measure(student: Path, dataset_root: Path, device: str, *, teacher: bool, th
     warmup, timed = pick_pages(dataset.split(protocol["split"]), protocol)
     sync = torch.cuda.synchronize if cuda else (lambda: None)
     model = load_weights(student, lock["runs"][run]["weights_sha256"], dev["device"])
-    result = {"format": FORMAT, "lock_sha256": test_lock.LOCK_SHA256, "protocol": protocol, "device": dev,
+    result = {"format": FORMAT, "lock_sha256": test_lock.LOCK_SHA256, "on_main": on_main, "protocol": protocol,
+              "device": dev,
               "environment": environment(dev), "torch_threads": torch.get_num_threads(), "batch_size": 1,
               "timed_indices": [i.index for i in timed], "warmup_indices": [i.index for i in warmup],
               "measured_at": datetime.now(UTC).isoformat(timespec="seconds")}
@@ -157,7 +186,10 @@ def measure(student: Path, dataset_root: Path, device: str, *, teacher: bool, th
     del model
     if teacher:
         judge = load_teacher(Path(repo))
-        result["teacher"] = {**judge.frozen(), "timed_path": "PNG read + chat template + generate(max_new_tokens=1)",
+        if judge.frozen() != locked_teacher:
+            raise cli.InputError("the loaded teacher's identity is not the locked Step 3 one")
+        result["teacher"] = {**judge.frozen(), "metric": TEACHER_METRIC,
+                             "timed_path": "PNG read + chat template + generate(max_new_tokens=1)",
                              **summarise(time_pages(teacher_fn(judge), warmup, timed, sync))}
     return result
 
@@ -172,12 +204,13 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--device", default="cuda")
         p.add_argument("--threads", type=int, default=None, help="torch CPU threads (the spec's CPU number: 2)")
         p.add_argument("--split-file", type=Path, default=Path(SPLIT_FILE))
+        p.add_argument("--commit", required=True, help="the checked-out commit; must be on origin/main")
         args = p.parse_args(argv)
         lock = test_lock.load_lock()
         if args.out.exists() or args.out.is_symlink():
             raise cli.InputError(f"{args.out} already exists; latency results are never overwritten")
         result = measure(args.student, args.dataset, args.device, teacher=args.teacher, threads=args.threads,
-                         lock=lock, split_file=args.split_file)
+                         lock=lock, commit=args.commit, split_file=args.split_file)
         args.out.parent.mkdir(parents=True, exist_ok=True)
         try:
             publish_no_clobber(args.out, (json.dumps(result, indent=1, sort_keys=True, default=str) + "\n").encode())
@@ -186,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
         s = result["student"]
         line = f"student p50 {s['p50_ms']:.1f} ms"
         if "teacher" in result:
-            line += f"; teacher p50 {result['teacher']['p50_ms']:.1f} ms"
+            line += f"; teacher {TEACHER_METRIC} p50 {result['teacher']['p50_ms']:.1f} ms"
         print(f"{line}; wrote {args.out}")
 
     return cli.run(body)

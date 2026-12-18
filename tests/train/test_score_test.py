@@ -1,6 +1,7 @@
 """Stage A test scoring (``distill.score_test``): every lock, attempt, dataset and output check before any
-test image is scored, the val re-check, the once-only Drive publish and its status. The model and its
-inference are stubbed: what is tested is the orchestration."""
+test image is scored, the val re-check, the Drive claim before the first test forward, the once-only Drive
+publish and its status. The model, its inference and the origin/main gate are stubbed: what is tested is the
+orchestration (the gate itself is tested on real git repos in ``tests/distill/test_test_lock.py``)."""
 
 import json
 import sys
@@ -19,6 +20,7 @@ from stage_a_helpers import build, logit
 
 pytestmark = pytest.mark.ml
 RUN = "soft-s1"
+COMMIT = "c" * 40
 
 
 @pytest.fixture
@@ -26,13 +28,19 @@ def data(fx):
     return load_eval_dataset(fx.root, split_file=fx.split_file, repo=fx.repo)
 
 
+def dest_in(tmp_path):
+    return lambda run=RUN: tmp_path / "drive" / "test-scores" / run
+
+
 @pytest.fixture
 def setup(data, fx, tmp_path, monkeypatch):
-    """(lock, attempt, call): ``call(drift=0.0)`` scores RUN with stubbed weights and inference."""
+    """(lock, attempts, call, seen, tmp): ``call(drift=0.0)`` scores RUN with stubbed weights and inference,
+    into the Drive destination ``tmp/drive/test-scores/<run>``."""
     import promptshield.spike.run as spike_run
     import promptshield.train.run as train_run
 
     lock, attempts, _ = build(data, tmp_path / "w", runs=(RUN, "hard-s0"))
+    dest = dest_in(tmp_path)
     seed = lock["runs"][RUN]["seed"]
     seen = []
 
@@ -43,12 +51,13 @@ def setup(data, fx, tmp_path, monkeypatch):
 
     monkeypatch.setattr(st, "load_weights", lambda path, sha, device: object())
     monkeypatch.setattr(spike_run, "environment", lambda dev: {"stub": True})
+    monkeypatch.setattr(test_lock, "check_on_main", lambda commit, *a, **k: {"commit": commit, "stub": True})
 
-    def call(drift=0.0, run=RUN, attempt=None, out=None):
+    def call(drift=0.0, run=RUN, attempt=None, out=None, retry=False):
         monkeypatch.setattr(train_run, "infer", lambda *a, **k: fake_infer(*a, **k, drift=drift))
         out = out or tmp_path / "vm" / run
-        return st.score(run, attempt or attempts[run], fx.root, out / "results", out / "checkpoints", "cpu", 0, lock,
-                        split_file=fx.split_file, repo=fx.repo)
+        return st.score(run, attempt or attempts[run], fx.root, out / "results", out / "checkpoints", dest(run), "cpu",
+                        0, lock, COMMIT, retry_after_crash=retry, split_file=fx.split_file, repo=fx.repo)
 
     return lock, attempts, call, seen, tmp_path
 
@@ -75,6 +84,19 @@ def test_val_recheck_failure_scores_no_test_image(setup):
         call(drift=0.5)
     assert seen == ["val"]
     assert not list((tmp / "vm" / RUN / "results").glob("predictions-test_*"))
+    assert not st.claim_path(dest_in(tmp)(), RUN).exists()  # no claim: no test forward happened
+
+
+def test_refuses_before_anything_unless_the_lock_is_on_main(setup, monkeypatch):
+    _, _, call, seen, tmp = setup
+
+    def refuse(commit, *a, **k):
+        raise test_lock.LockError(f"COMMIT {commit} is not on origin/main")
+
+    monkeypatch.setattr(test_lock, "check_on_main", refuse)
+    with pytest.raises(test_lock.LockError, match="not on origin/main"):
+        call()
+    assert seen == [] and not (tmp / "vm").exists() and not (tmp / "drive").exists()
 
 
 def test_refuses_another_runs_attempt(setup):
@@ -123,13 +145,13 @@ def _publish(setup):
     lock, _, call, _, tmp = setup
     call()
     vm = tmp / "vm" / RUN
-    dest = tmp / "drive" / "test-scores" / RUN
+    dest = dest_in(tmp)()
     return lock, vm, dest
 
 
 def test_publish_then_status_done_and_never_twice(setup):
     lock, vm, dest = _publish(setup)
-    assert st.status(lock, RUN, dest) == "absent"
+    assert st.status(lock, RUN, dest) == "claimed"
     done = st.publish(lock, RUN, vm / "results", vm / "checkpoints", dest)
     assert set(done["files"]) == {f"{part}/{n}" for part, names in st.REQUIRED.items() for n in names}
     assert st.status(lock, RUN, dest) == "done"
@@ -162,3 +184,95 @@ def test_publish_refuses_a_record_for_other_weights(setup):
     path.write_text(json.dumps(rec))
     with pytest.raises(st.ScoreRefused, match="other weights"):
         st.publish(lock, RUN, vm / "results", vm / "checkpoints", dest)
+
+
+# ---- the claim: taken before the first test forward (Codex P2) ------------------------------------------
+
+def test_status_is_claimed_not_absent_after_scoring(setup):
+    """Codex's first reproduction: after scoring (a disconnect before publish), status was ``absent``."""
+    lock, _, call, seen, tmp = setup
+    dest = dest_in(tmp)()
+    assert st.status(lock, RUN, dest) == "absent"
+    rec = call()
+    assert st.status(lock, RUN, dest) == "claimed"
+    claim = json.loads(st.claim_path(dest, RUN).read_text())
+    assert st.claim_path(dest, RUN).name == f"{test_lock.LOCK_SHA256}-{RUN}.json"
+    assert claim["run"] == RUN and claim["lock_sha256"] == test_lock.LOCK_SHA256 and claim["retries"] == []
+    assert rec["claim"]["session"] == claim["session"] and rec["claim"]["retry_after_crash"] is False
+    assert rec["on_main"]["commit"] == COMMIT
+    seen.clear()
+    with pytest.raises(st.ScoreRefused, match="claimed by an earlier session"):  # a second session, fresh VM paths
+        call(out=tmp / "vm2" / RUN)
+    assert seen == [] and not (tmp / "vm2").exists()
+
+
+def test_no_second_scoring_after_done_even_with_fresh_vm_paths(setup):
+    """Codex's second reproduction: after a verified DONE, a direct call with fresh VM paths scored again."""
+    lock, _, call, seen, tmp = setup
+    call()
+    vm = tmp / "vm" / RUN
+    st.publish(lock, RUN, vm / "results", vm / "checkpoints", dest_in(tmp)())
+    seen.clear()
+    for k, retry in enumerate((False, True)):
+        with pytest.raises(st.ScoreRefused, match="already has a verified DONE"):
+            call(out=tmp / f"fresh{k}" / RUN, retry=retry)
+    assert seen == []
+
+
+def test_retry_after_crash_is_logged_and_supersedes_the_old_session(setup):
+    lock, _, call, _, tmp = setup
+    dest = dest_in(tmp)()
+    first = call()  # crashed before publish
+    second = call(out=tmp / "vm2" / RUN, retry=True)
+    claim = json.loads(st.claim_path(dest, RUN).read_text())
+    assert claim["session"] == second["claim"]["session"] != first["claim"]["session"]
+    assert claim["retries"] == second["claim"]["retries"]
+    assert [r["previous_session"] for r in claim["retries"]] == [first["claim"]["session"]]
+    assert second["claim"]["retry_after_crash"] is True
+    old = tmp / "vm" / RUN
+    with pytest.raises(st.ScoreRefused, match="superseded"):  # the crashed session never publishes
+        st.publish(lock, RUN, old / "results", old / "checkpoints", dest)
+    new = tmp / "vm2" / RUN
+    st.publish(lock, RUN, new / "results", new / "checkpoints", dest)
+    assert st.status(lock, RUN, dest) == "done"
+
+
+def test_retry_flag_without_a_claim_is_refused(setup):
+    _, _, call, seen, _ = setup
+    with pytest.raises(st.ScoreRefused, match="no crash to retry"):
+        call(retry=True)
+    assert seen == []
+
+
+def test_the_claim_is_exclusive(setup):
+    lock, _, _, _, tmp = setup
+    dest = dest_in(tmp)()
+    st.take_claim(lock, RUN, dest, False, COMMIT)
+    with pytest.raises(st.ScoreRefused, match="another session claimed"):
+        st.take_claim(lock, RUN, dest, False, COMMIT)
+
+
+def test_a_malformed_claim_stops_status(setup):
+    lock, _, _, _, tmp = setup
+    path = st.claim_path(dest_in(tmp)(), RUN)
+    path.parent.mkdir(parents=True)
+    path.write_text("{}")
+    with pytest.raises(st.ScoreRefused, match="not a claim"):
+        st.status(lock, RUN, dest_in(tmp)())
+
+
+def test_dest_must_be_the_runs_folder(setup, data, fx):
+    lock, attempts, _, seen, tmp = setup
+    with pytest.raises(st.ScoreRefused, match="run's own folder"):
+        st.score(RUN, attempts[RUN], fx.root, tmp / "o" / "r", tmp / "o" / "c", tmp / "drive" / "hard-s0", "cpu", 0,
+                 lock, COMMIT, split_file=fx.split_file, repo=fx.repo)
+    assert seen == []
+
+
+def test_the_cli_requires_a_destination_and_a_commit(tmp_path, capsys):
+    base = ["score", "--run", RUN, "--attempt", str(tmp_path), "--dataset", str(tmp_path), "--out", str(tmp_path / "o"),
+            "--checkpoint-dir", str(tmp_path / "c")]
+    for argv, missing in ((base + ["--commit", COMMIT], "--dest"), (base + ["--dest", str(tmp_path / RUN)], "--commit")):
+        assert st.main(argv) == 2
+        assert f"required: {missing}" in capsys.readouterr().err
+    assert not (tmp_path / "o").exists()

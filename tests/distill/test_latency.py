@@ -45,3 +45,26 @@ def test_summarise():
     s = latency.summarise([10.0, 20.0, 30.0, 40.0])
     assert s["n"] == 4 and s["p50_ms"] == 25.0 and s["mean_ms"] == 25.0
     assert s["p90_ms"] == pytest.approx(float(np.percentile([10, 20, 30, 40], 90)))
+
+
+# ---- the teacher is the locked Step 3 one (Codex P2) -------------------------------------------------
+
+def test_this_checkouts_teacher_is_the_locked_step3_identity():
+    from promptshield.eval.predictions import REPO
+
+    lock = test_lock.load_lock()
+    frozen = latency.check_teacher_identity(lock, REPO)
+    assert frozen == test_lock.locked_teacher_frozen(lock, REPO)
+    assert {"revision", "prompt_sha256", "rules_sha256", "model", "dtype"} <= set(frozen)
+
+
+@pytest.mark.parametrize("which", [0, 1, 2])
+def test_a_changed_revision_prompt_or_rules_is_refused(monkeypatch, which):
+    from promptshield.eval.predictions import REPO
+
+    lock = test_lock.load_lock()
+    inputs = list(latency.teacher_inputs(REPO))
+    inputs[which] = inputs[which] + "x"
+    monkeypatch.setattr(latency, "teacher_inputs", lambda repo: tuple(inputs))
+    with pytest.raises(latency.cli.InputError, match="locked Step 3 identity"):
+        latency.check_teacher_identity(lock, REPO)
