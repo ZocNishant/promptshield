@@ -2,6 +2,8 @@
 data/
 checkpoints/
 *.pt
+# Stage A student bundles: the val patch grid and train log are committed (model.pt is not; *.pt above)
+!results/v2-distill/stage-a/*/checkpoints/
 
 # Python environment
 .venv/

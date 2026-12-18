@@ -692,3 +692,9 @@ Format:
 - **Observed cost (for the seed-plan decision later, not the plan itself):** one Stage A student run is about 0.6 A100 h (train 0.48 h plus setup and val scoring), about 6 units at 9.59 units/h. About 190 units remain (human-reported).
 - **Next:** Codex review; the human runs `uv run pytest` and merges. The human moves both Drive folders under `students/_discarded/`. Then rerun `hard` seed 0 in a fresh runtime with `COMMIT` = this PR's merge commit, and commit the verified attempt. In Colab, don't use "Save a copy in GitHub" on main. The seed plan waits for the Stage B teacher file (spec decision point).
 - **Blockers:** None.
+
+## PR #68 — distill-stage-a-s0-results — 2026-12-18
+- **Done:** Committed the three verified Stage A seed-0 bundles (`hard`, `soft`, `both`; commit `6711eb2`), without `model.pt`, to `results/v2-distill/stage-a/<arm>-s0/` (`DONE.json`, `results/`, `checkpoints/` patch grid and train log). Each `model.pt` SHA-256 is recorded in DECISIONS and `DONE.json`. All files verify against `DONE.json`, and `distill.matched` passes. A `.gitignore` exception covers only these `checkpoints/` folders (`*.pt` stays ignored). DECISIONS has the val-only table (AUROC with CI, FPR at 95% TPR, clean false alarms at t, TPR at t, slot selection).
+- **Val (descriptive):** AUROC `hard` 0.608 [0.531, 0.690], `soft` 0.486 [0.429, 0.531], `both` 0.579 [0.518, 0.647]. Clean false alarms are 33/675 in each arm, by construction of t.
+- **Next:** Codex review; the human runs `uv run pytest` and merges. Stage B (teacher file, then the seed plan by the spec's rule), then test scoring after the seed plan and the Stage B freeze.
+- **Blockers:** None.

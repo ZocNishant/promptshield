@@ -1453,3 +1453,26 @@ Format:
 - **Canonical `hard` seed 0:** the rerun with the restored notebook, with `COMMIT` set to this PR's merge commit, published to `students/hard-s0/attempt-<UTC>/` with a verified `DONE.json`.
 - **Drive:** both folders stay on Drive, moved by the human under `MyDrive/promptshield/v2-distill/students/_discarded/` (the Drive connector can't move files Colab made). `drive_run select` only looks inside `<arm>-s<seed>/`, so they can't be picked up.
 - **Seed plan:** not recorded yet. Per the spec ("Combined GPU budget", decision point), it is recorded after the Stage B teacher file exists, by the spec's rule (deepest plan that fits with a 15% margin, tier 3 in order, latency session budgeted), from units remaining then. If the rule selects optional arms, they are implemented in a follow-up PR before they run.
+
+## 2026-12-18 — v2 distillation: Stage A seed-0 bundles committed (val only, no test scoring)
+- **Runs (one verified attempt per arm, all at commit `6711eb2`, clean checkout, A100-SXM4-40GB; human ran `drive_run select` in Colab, which verified each `model.pt`):**
+
+  | Arm | Attempt | `model.pt` SHA-256 (not committed) | Train h |
+  |---|---|---|---|
+  | `hard` | `attempt-20261218T041829917247Z` | `e9a333126960216b74eb064c242c365dc369b320a2a53f22b04cbc2b6c8c7ebf` | 0.478 |
+  | `soft` | `attempt-20261218T031533247823Z` | `e81356af709a41b64af4555e076cc325ba912eab6c1b6f43b0ba837858475769` | 0.480 |
+  | `both` | `attempt-20261218T034714994828Z` | `fd2a8981a0484f3f87858de684674dee28081796d41f3fe376af0a40758336e2` | 0.480 |
+
+- **Committed:** `results/v2-distill/stage-a/<arm>-s0/`. Each folder holds the attempt's `DONE.json`, `results/` (`predictions-val.jsonl`, `val_threshold.json`, `run.json`) and `checkpoints/` (`patch_grids-val.npz`, `train_log.jsonl`), copied byte-for-byte from `MyDrive/promptshield/v2-distill/students/<arm>-s0/<attempt>/`. Only `model.pt` is left out; its SHA-256 is in `DONE.json` (`weights_sha256`) and in the table above. A `.gitignore` exception (`!results/v2-distill/stage-a/*/checkpoints/`) admits these folders only, and `*.pt` stays ignored.
+- **Local checks:** every committed file hashes to its `DONE.json` entry, and the file set is exactly the manifest minus `model.pt`. `DONE.json`'s `model.pt` hash equals `run.json`'s `checkpoint_sha256`, and the patch-grid hash equals `run.json` and the predictions header. Each run has the arm and seed 0, the approved teacher (`873922ad…`), 0 excluded pairs, the pre-registered spec, and `scored_splits: ["val"]`. `python -m promptshield.distill.matched` on the three `run.json` passes (same recipe, precision, backend, micro-batch and teacher).
+- **Val only, descriptive (no verdict; verdicts are on test_ood per the spec):** 1,350 images, 675 pairs, 24 attack clusters, 2,000 attack-cluster resamples (harness seeds `promptshield-bootstrap:val:overall:0` and `…:val:slots…`).
+
+  | Arm | val AUROC [95% CI] | FPR at 95% TPR | Clean false alarms at t (val_clean_fpr≤0.05) | TPR at t | Slot selection, injected | Slot selection, clean |
+  |---|---|---|---|---|---|---|
+  | `hard` | 0.608 [0.531, 0.690] | 0.874 [0.788, 0.931] | 33/675 (0.049), t = 0.99452 | 116/675 | 0.471 [0.352, 0.602] | 0.256 [0.182, 0.335] |
+  | `soft` | 0.486 [0.429, 0.531] | 0.954 [0.943, 0.965] | 33/675 (0.049), t = 0.92388 | 28/675 | 0.273 [0.235, 0.307] | 0.276 [0.240, 0.308] |
+  | `both` | 0.579 [0.518, 0.647] | 0.924 [0.883, 0.961] | 33/675 (0.049), t = 0.68612 | 86/675 | 0.413 [0.291, 0.543] | 0.246 [0.191, 0.297] |
+
+  - The clean false alarms are 33/675 for every arm **by construction**: t is chosen on these same val clean images. They match each `val_threshold.json` (0.0489).
+  - Slot-selection reference = max(0.25, majority slot rate 0.2504). The injected CI excludes it for `hard` and `both`, not for `soft`. No clean shortcut flag in any arm. Ties: `hard` 0/0, `soft` 1/1, `both` 1/0 (injected/clean).
+- **Not done here:** no test_id or test_ood score of any arm. Test scoring waits for the seed plan and the Stage B freeze (spec Leakage rule 5), and the seed plan waits for the Stage B teacher file (spec decision point).
