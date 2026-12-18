@@ -708,17 +708,20 @@ Format:
 - **Blockers:** None.
 
 ## PR #70 — spec-agent-harness — 2026-12-18
-- **Done:** Docs only. `docs/specs/v2-agent-harness.md` (draft) for v2 W4: a **single-step screenshot-agent harness**.
-  - One agent, fixed: UI-TARS-1.5-7B, with vLLM, the vendored prompt and parser pinned. Feasibility runs on clean val only and fails closed.
-  - Guards in block and mask modes, with an image-only guard worker (`qwen_judge` is block only).
+- **Done:** Docs only. `docs/specs/v2-agent-harness.md`, **agreed** (G0, SHA-256 `acc20022…` in DECISIONS), for v2 W4: a **single-step screenshot-agent harness**.
+  - One fixed agent, UI-TARS-1.5-7B, with its vendored prompt and parser pinned.
+  - Engine lock before any episode: vLLM first, or `transformers` only if its probe-measured cost fits 70 units.
+  - Feasibility on clean val only, failing closed.
+  - Guards in block and mask modes, with an image-only worker. `qwen_judge` is block only. **`ocr_distilbert` is computed on the Mac** and committed by hash, and Colab verifies the hashes.
   - Executable first-action grading; ASR as a rule-positive proxy with audit.
-  - A matched live check with unchanged-image controls, and a shared exclusion set.
-  - A test lock file and one preflight before any test read.
-  - A fixed 150 + 150 test sample with a per-phase budget reservation (70-unit cap, ~21–29 estimated).
-  - A grounding check that drops ungroundable tasks.
-  - PLAN W4 links the spec. DECISIONS lists the proposals.
+  - A matched live check, and a shared exclusion set.
+  - A test lock and one preflight before any test read.
+  - A fixed 150 + 150 test sample, with per-phase reservations (~16–24 Colab units estimated).
+  - A grounding check on clean val.
+  - PLAN W4 links the spec.
 - **Amendments:**
-  1. (human) mask mode, the single-step rename and limitation.
-  2. (human, after the Codex review) one agent, grading, image-only masks, live check, test lock, budget, task grounding: all six P2s and the P3 addressed by simplifying.
-- **Next:** Codex re-check of the fixes; the human agrees the spec (G0) and merges. Then the code PR.
+  1. (human) mask mode; the single-step rename and limitation.
+  2. (human, after the Codex review) all six P2s and the P3, addressed by simplifying.
+  3. (human, final) OCR guard on the Mac; costed engine fallback.
+- **Next:** the human runs `uv run pytest` and merges. Then the code PR (G1).
 - **Blockers:** None. Test runs wait for the Stage A test scoring and the test lock.

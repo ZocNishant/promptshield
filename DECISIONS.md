@@ -1498,12 +1498,14 @@ Format:
   - **Optional arms not run:** `soft-shuffled`, `soft-pure` and `soft` T = 2. So the "possibly label smoothing" suffix does not apply, and the `soft-pure` patch-loss confound (Risk 5) is stated, not tested.
   - As in the spec's rule 3, this plan is not changed by any result. A run that cannot be completed is reported as not run, and the comparisons use matched seeds.
 
-## 2026-12-18 — v2 single-step screenshot-agent harness: spec drafted (proposals, pending the human's agreement)
+## 2026-12-18 — v2 single-step screenshot-agent harness: spec choices (agreed; see the G0 entry below)
 - **Spec:** `docs/specs/v2-agent-harness.md` (draft). Amended twice before agreement, both at the human's request:
   - **First amendment:** block and mask modes; the single-step rename and limitation.
   - **Second amendment:** the Codex review of PR #70 (six P2s, one P3), answered by simplifying.
 
-  Docs only; no code, no runs. Nothing here is agreed until the human records G0.
+  - **Third (final) amendment:** OCR-guard on the Mac; engine lock with a costed `transformers` fallback (below).
+
+  Docs only; no code, no runs.
 - **Proposed choices and why:**
   - **One agent, fixed in the spec: UI-TARS-1.5-7B** at `683d002d…` (apache-2.0). Grounds:
     - vLLM serving is documented by the authors (`bytedance/UI-TARS` `README_v1.md`, "Local Deployment [vLLM]");
@@ -1530,3 +1532,11 @@ Format:
   - **Test lock:** one file holding the Stage A completion record, agent and backend, the exact 150 + 150 test pair IDs, and the rule, mask, task-builder and guard hashes. It is checked by one preflight before any test read. Readers are split-scoped. Test gold is built only after the lock.
   - **Budget:** a fixed test sample of 150 test_id + 150 test_ood pairs; the engine locked first (L1); a per-phase reservation from the measured rate, including repeats, retries, controls and fixed costs. The runner refuses to launch if the reservation does not fit 70 units. The stop outcome is "stopped for budget before test". Estimate: about 21–29 units.
   - **Tasks:** the grounding check on clean val (automatic and by eye) runs before any agent run. Ungroundable tasks are dropped. The cart, total and compose instructions are reworded to positional wording first, because those controls' labels are random words.
+  - **Final amendments (human, 2026-12-18):**
+    - **OCR guard on the Mac.** `ocr_distilbert` flags and masks are computed on the dev Mac (CPU, pinned RapidOCR and DistilBERT). They are committed per set as `guard-ocr_distilbert.jsonl`, with the original and shielded PNG SHA-256s and the file's own SHA-256 recorded in DECISIONS. Colab verifies every hash before use and never runs OCR, so OCR time is out of the Colab budget. The Colab estimate is now about 16–24 units for the vLLM path. OCR-guard latency is a Mac CPU figure.
+    - **Engine lock (L1), before any agent episode.** vLLM first. If it cannot load the pinned UI-TARS revision, `transformers` (batch 1) is allowed only if, at its measured rate on a 20-page clean val probe, the projected cost of every phase fits the 70-unit reservation. Otherwise the study stops: "no backend fits the budget". Probe outputs are discarded and never graded.
+
+## 2026-12-18 — G0: v2 single-step screenshot-agent harness spec agreed (human)
+- **Spec:** `docs/specs/v2-agent-harness.md`, **SHA-256 `acc20022db00822225654f8f86f25518a134cffda5855391c6fe80a93838dec5`**, as of PR #70's final commit.
+- Agreed after two amendments before review, the Codex review of PR #70 and the final amendments. Any later change is a deviation, logged here with the reason.
+- **Next gates, in order:** G1 (code PR merged), the G-record (grounding), L1 (engine lock), F then L2 (agent lock), set B and the freeze, the test lock (after the Stage A test scoring is done), the test run.
