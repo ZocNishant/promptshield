@@ -698,3 +698,11 @@ Format:
 - **Val (descriptive):** AUROC `hard` 0.608 [0.531, 0.690], `soft` 0.486 [0.429, 0.531], `both` 0.579 [0.518, 0.647]. Clean false alarms are 33/675 in each arm, by construction of t.
 - **Next:** Codex review; the human runs `uv run pytest` and merges. Stage B (teacher file, then the seed plan by the spec's rule), then test scoring after the seed plan and the Stage B freeze.
 - **Blockers:** None.
+
+## PR #69 — stage-b-drop — 2026-12-18
+- **Done:** Docs only. DECISIONS records two human decisions, made before any test score:
+  - Stage B is dropped. On seed-0 val, teacher-only targets collapse the student (`soft` AUROC 0.486, CI includes 0.5; slot selection at chance), and Stage B uses the same 4B teacher. The Stage B design stays in the spec, unexecuted.
+  - The seed plan: Stage A `hard`, `soft`, `both` at seeds 1–2 (6 runs, ~36 units), with the same commit policy. The Stage A verdict family is decided on seeds 0–2. Optional arms are not run.
+  - PLAN.md's W2–3 Distillation item now has sub-items.
+- **Next:** Codex review; the human runs `uv run pytest` and merges. Then the six seed 1–2 runs (val only), then test scoring, the Stage A verdicts and latency.
+- **Blockers:** None.
