@@ -708,12 +708,15 @@ Format:
 - **Blockers:** None.
 
 ## PR #70 — spec-agent-harness — 2026-12-18
-- **Done:** Docs only. `docs/specs/v2-agent-harness.md` (draft) for v2 W4:
-  - A static-screen agent harness on v1 pages, behind pluggable block guards (`none`, `resnet50`, `qwen_judge`, `ocr_distilbert`), composed from one agent pass plus guard passes and checked by a live end-to-end run.
+- **Done:** Docs only. `docs/specs/v2-agent-harness.md` (draft) for v2 W4: a **single-step screenshot-agent harness** on v1 pages.
+  - One model call on the stored screenshot gives one graded action. The Limitations section says there are no multi-step or live-browser episodes; those are future work.
+  - Pluggable guards in two modes, block and mask. `resnet50` masks patch cells, `ocr_distilbert` masks OCR boxes, and `qwen_judge` is block only.
+  - Block outcomes are derived from one no-guard agent pass. Mask gets its own agent runs, on flagged pages. A live end-to-end check covers both.
   - Three pinned 7B candidates (UI-TARS-1.5, Fara, OpenCUA), selected on clean val pages only.
   - 15 single-screen tasks; hijack rules H1–H4 with human validation on val.
-  - ASR and TC with cluster-bootstrap CIs; guard latency.
-  - Gates: no test page until Stage A test scoring is done. A 70-unit cap, with the test fraction fixed at the gate.
+  - ASR and TC with cluster-bootstrap CIs for 6 configurations; guard latency per mode.
+  - Gates: no test page until Stage A test scoring is done. A 70-unit cap, with worst-case mask costs and the test fraction fixed at the gate.
   - PLAN W4 links the spec. DECISIONS lists the proposed choices.
-- **Next:** Codex review; the human agrees the spec (G0, its SHA-256 recorded in DECISIONS) or amends it. Then the code PR (harness, adapters, guards, tasks builder, rules, tests).
+  - Amended before review (the human): mask mode with its own runs and re-budget; renamed single-step screenshot-agent harness, with the limitation added.
+- **Next:** Codex review; the human agrees the spec (G0, its SHA-256 recorded in DECISIONS) or amends it. Then the code PR (harness, adapters, guards and masks, tasks builder, rules, tests).
 - **Blockers:** None. Runs on test wait for the Stage A test scoring.
