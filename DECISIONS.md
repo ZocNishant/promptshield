@@ -1442,3 +1442,13 @@ Format:
   - A destination file changed during a later copy gets no `DONE.json`.
   - Also: grid and weights hashes against `run.json` and the predictions header; each required file; a torn copy; `select` and `check`; the CLI. An integration test publishes a real Stage A CPU run and `select`s it.
 - **Also:** the notebook's `COMMIT` is reset to `''` and `BRANCH` to `main`, and the saved error output is cleared. The Colab save on main (`b3a0c67`) had committed `COMMIT = '4366952…'`, which fails `test_notebook_pins_the_reviewed_commit` on main's CI.
+
+## 2026-12-18 — v2 distillation: both earlier `hard` seed-0 runs discarded; main's student notebook restored (human decision)
+- **Discarded, unused:** no metric from either run is reported or committed, and neither counts as the Stage A `hard` seed-0 result.
+  1. `MyDrive/promptshield/v2-distill/students/hard-20261217T211454Z` — commit `4366952` (before #66), copied to Drive by the old notebook step.
+  2. `MyDrive/promptshield/v2-distill/students/hard-20261218T014521Z` — commit `b630070`, but run from the **old notebook publishing path**: a plain `shutil.copytree` into `hard-<stamp>`, not `drive_run finish`. So there is **no `DONE.json`**, and the bundle was never verified (the `model.pt` hash against `run.json` included).
+- **Why:** #66's rule is that a reported result comes from an attempt with a verified `DONE.json`, and there must be exactly one per arm and seed. Neither run meets it. A rerun costs about 6 units, which is less than the doubt.
+- **Cause:** commit `751357e` ("Created using Colab", pushed straight to main after #66 merged) was an accidental Colab save. It overwrote the #66 student notebook with the pre-#66 version (`BRANCH = 'distill-student'`, outputs written inside the checkout, copied to Drive without `drive_run`). This PR restores `notebooks/v2_distill_student_colab.ipynb` byte-for-byte to its #66 version (`b630070`, with `COMMIT = ''`).
+- **Canonical `hard` seed 0:** the rerun with the restored notebook, with `COMMIT` set to this PR's merge commit, published to `students/hard-s0/attempt-<UTC>/` with a verified `DONE.json`.
+- **Drive:** both folders stay on Drive, moved by the human under `MyDrive/promptshield/v2-distill/students/_discarded/` (the Drive connector can't move files Colab made). `drive_run select` only looks inside `<arm>-s<seed>/`, so they can't be picked up.
+- **Seed plan:** not recorded yet. Per the spec ("Combined GPU budget", decision point), it is recorded after the Stage B teacher file exists, by the spec's rule (deepest plan that fits with a 15% margin, tier 3 in order, latency session budgeted), from units remaining then. If the rule selects optional arms, they are implemented in a follow-up PR before they run.
