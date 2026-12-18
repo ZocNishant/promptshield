@@ -726,7 +726,7 @@ Format:
 - **Next:** the human runs `uv run pytest` and merges. Then the code PR (G1).
 - **Blockers:** None. Test runs wait for the Stage A test scoring and the test lock.
 
-## PR #TBD — distill-stage-a-s12-results — 2026-12-18
+## PR #71 — distill-stage-a-s12-results — 2026-12-18
 - **Done:** Committed the six verified Stage A seed-1 and seed-2 bundles (`hard`, `soft`, `both`; commit `d0e34c3`), without `model.pt`, to `results/v2-distill/stage-a/<arm>-s<seed>/`, as PR #68 did for seed 0. Each `model.pt` SHA-256 is in DECISIONS and `DONE.json`. All files verify against `DONE.json`, and `distill.matched` passes on all nine runs. The code at `6711eb2` (seed 0) and `d0e34c3` (seeds 1–2) is identical; only docs and results differ. DECISIONS has the val-only table for all nine runs; the seed-0 rows reproduce PR #68. PLAN: Stage A seeds 1–2 ticked.
 - **Val (descriptive):** seed-mean AUROC `hard` 0.602, `soft` 0.486, `both` 0.559. `soft` is at chance in every seed. `both` seed 1 (0.511) is low.
 - **Next:** Codex review; the human runs `uv run pytest` and merges. Then PR B: the pre-test lock (DECISIONS, merged before any test image is scored), the A100 test-scoring notebook, and the verdict step.
