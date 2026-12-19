@@ -809,7 +809,7 @@ Format:
     - the three gates, `summary` and `DONE.json`.
   - **`notebooks/v2_agent_engine_colab.ipynb`** (pinned): probe → L1 → F, with every result copied to Drive without overwriting.
   - **`agent` dependency group:** vLLM 0.35.0, Colab only. It conflicts with `ml` (torch pins); the other groups are unchanged.
-  - **Tests:** 148 in `tests/agent/`, every spec Edge-cases row that is in scope included. A slow test re-renders real val pages.
+  - **Tests:** 167 in `tests/agent/` (after the final fixes), every spec Edge-cases row that is in scope included. A slow test re-renders real val pages.
   - **Spec deviations** (DECISIONS): the `search_second_click` selector, which could never match; the numeric regex lookaheads, which contradicted both of the spec's examples; F gated on the hashed `l1.json`, with the L1 DECISIONS entry written after the session (review round 1).
 - **Codex round 1 (2026-12-18):** one P1, six P2 and one P3 fixed (DECISIONS: "Codex review round 1 fixes (PR #75)"):
   - **Adapter:** the first call is cut by bracket balance and checked (known name, string-literal keyword arguments, required arguments, `content` included) before the vendored parser, which sees only that call. TC and H4 read `content` as written.
@@ -818,7 +818,13 @@ Format:
   - **Budget:** unrounded comparisons; the notebook passes current spend (entered + elapsed runtime × rate) at L1 and F.
   - **F gate:** `episodes run --l1-sha256` must match the Drive copy's hash.
   - **P3:** the dependency note is corrected. Notebook pin updated.
-- **Next:** Codex re-check of the fixes; the human runs `uv run pytest` and merges (G1). Then code PR 2:
+- **Codex re-check (2026-12-18), final fixes (no more review rounds)** (DECISIONS: "final fixes (PR #75, after the Codex re-check)"):
+  - **Grading:** parsed strings cross the vendor boundary unchanged. The parser sees only the name and the box arguments. `finished(content='Action: 42')` and `finished (content='42')` grade; `wait() +` and any other trailing text after the first call on its line is `parse_failure`.
+  - **Probe:** an attempt marker goes to Drive before each probe child starts. A marker without its result refuses a second probe and stops.
+  - **L1 order:** human decision, the L1 DECISIONS entry may follow F, and F is gated on the exact Drive-hashed `l1.json`.
+  - **Budget:** reservations must fit 63 units (10% under the 70 cap; `budget_v1.json` pin changed). The `transformers` fallback is costed at an episode-path timing run (decoding included, text dropped unread), not at the metadata-only probe.
+  - **Open issues (not fixed here):** #76, the parent-directory race between the reader's scope check and the page open; #77, the dataset root changing between the manifest check and the page reads. Both are in `agent.preflight`.
+- **Next:** the human runs `uv run pytest` and merges (G1). Then code PR 2:
   - grounding check on the Mac: `gold build --set G`, contact sheets by eye, `gold g-record`, the G-record in DECISIONS;
   - `gold build --set P` and `--set F`, committed;
   - the notebook on an A100: L1, then F and L2.

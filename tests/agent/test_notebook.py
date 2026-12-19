@@ -38,3 +38,18 @@ def test_notebook_gates_f_on_the_hashed_l1_and_uses_current_spend():
     assert code.count("'--spent', spent_now()") == 2  # the L1 fallback decision and the F launch
     assert "str(UNITS_SPENT)" not in code
     assert "'probe-status'" in code and "inconclusive" in code
+
+
+def test_notebook_writes_the_attempt_marker_to_drive_before_the_probe_child():
+    # PR #75 final fixes: the one-probe rule survives a lost runtime.
+    code = _code()
+    refuse = code.index("elif os.path.exists(marker):")
+    write = code.index("with open(marker, 'x') as f:")
+    child = code.index("'promptshield.agent.engine', 'probe', '--backend'")
+    assert code.index("marker = os.path.join(OUT,") < refuse < write < child
+    assert "os.fsync(f.fileno())" in code[write:child]
+
+
+def test_notebook_costs_the_fallback_at_the_episode_path_rate():
+    code = _code()
+    assert "probe('transformers', 'rate')" in code and "'--rate-transformers', transformers_rate" in code

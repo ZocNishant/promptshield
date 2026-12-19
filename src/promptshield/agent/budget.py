@@ -6,10 +6,12 @@
     units = hours x 9.59
 
 Before a phase launches, ``check`` refuses (``BudgetError``, exit 2) if units already spent + this phase + every
-later phase, all at the same rate, exceed the 70-unit cap. "Units spent" is the current spend at that decision:
+later phase, all at the same rate, exceed the reservation limit: 63 units, a 10% margin under the 70-unit cap
+(``reservation_limit_units``; DECISIONS, PR #75 final fixes). "Units spent" is the current spend at that decision:
 the spend entered before the session plus this session's measured GPU time x the unit rate (the notebook's
-``spent_now``). Nothing is rounded before the comparison. The same projection from phase F on decides the
-``transformers`` fallback at L1 (``projection``).
+``spent_now``). Nothing is rounded before the comparison. The same projection from phase F on, against the
+same 63-unit limit, decides the ``transformers`` fallback at L1 (``projection``), at a rate timed on the episode
+path (decoding included), never the metadata-only probe's.
 """
 
 import json
@@ -39,6 +41,7 @@ class Phase:
 class Budget:
     units_per_hour: float
     cap_units: float
+    reservation_limit_units: float
     session_hours: float
     retry_allowance: float
     guard_s_per_page: dict
@@ -53,7 +56,10 @@ def load(repo: Path = pins.REPO) -> Budget:
     raw = json.loads(pins.check(pins.BUDGET_FILE, repo).read_text(encoding="utf-8"))
     if raw.get("format") != FORMAT:
         raise HarnessInputError(f"{pins.BUDGET_FILE}: format {raw.get('format')!r}")
+    if not 0 < raw["reservation_limit_units"] <= raw["cap_units"]:
+        raise HarnessInputError(f"{pins.BUDGET_FILE}: the reservation limit must be positive and at most the cap")
     return Budget(units_per_hour=raw["units_per_a100_hour"], cap_units=raw["cap_units"],
+                  reservation_limit_units=raw["reservation_limit_units"],
                   session_hours=raw["session_hours"], retry_allowance=raw["retry_allowance"],
                   guard_s_per_page=dict(raw["guard_s_per_page_estimate"]),
                   phases=tuple(Phase(**p) for p in raw["phases"]))
@@ -88,9 +94,11 @@ def check(phase: str, s_per_episode: float, spent_units: float, repo: Path = pin
     proj = projection(budget, phase, s_per_episode, guard_s_per_page)
     needed = spent_units + proj["total_units"]  # unrounded
     record = {"phase": phase, "spent_units": spent_units, **proj, "needed_units": needed,
-              "cap_units": budget.cap_units}
-    if needed > budget.cap_units:
+              "cap_units": budget.cap_units, "reservation_limit_units": budget.reservation_limit_units}
+    if needed > budget.reservation_limit_units:
+        limit = budget.reservation_limit_units
         raise BudgetError(f"budget: {spent_units:.4f} spent + {proj['total_units']:.2f} reserved for {phase} and later "
-                          f"phases = {needed:.6f} > {budget.cap_units} units (short by {needed - budget.cap_units:.6f}). "
-                          f"Stopped for budget before test; raising the cap needs a human decision in DECISIONS.")
+                          f"phases = {needed:.6f} > {limit} units, the limit 10% under the {budget.cap_units}-unit "
+                          f"cap (short by {needed - limit:.6f}). Stopped for budget before test; raising the limit or "
+                          f"the cap needs a human decision in DECISIONS.")
     return record

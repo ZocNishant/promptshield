@@ -155,7 +155,7 @@ def run(set_name: str, l1_path: Path, spent_units: float, dataset: Path, out: Pa
         attempts = _read_jsonl(attempts_path)[1:]
     else:
         done, attempts = {}, []
-    budget_record = budget.check(set_name, l1["probe_s_per_request"], spent_units, repo)
+    budget_record = budget.check(set_name, l1["s_per_episode"], spent_units, repo)
     if not out.exists():
         out.mkdir(parents=True)
         _append(episodes_path, [head])

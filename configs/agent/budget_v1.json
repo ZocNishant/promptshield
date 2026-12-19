@@ -1,8 +1,9 @@
 {
- "_note": "Frozen budget rule (spec 'Budget'). Episodes are the worst case (every page flagged by both mask guards). Guard s/page values are estimates used until a guard rate is measured (DECISIONS 2026-12-18, harness code PR 1).",
+ "_note": "Frozen budget rule (spec 'Budget'). Episodes are the worst case (every page flagged by both mask guards). Guard s/page values are estimates used until a guard rate is measured (DECISIONS 2026-12-18, harness code PR 1). Every reservation must fit reservation_limit_units: a 10% margin under the cap (DECISIONS 2026-12-18, PR #75 final fixes).",
  "format": "promptshield-agent-budget/1",
  "units_per_a100_hour": 9.59,
  "cap_units": 70,
+ "reservation_limit_units": 63,
  "session_hours": 0.25,
  "retry_allowance": 0.1,
  "guard_s_per_page_estimate": {

@@ -74,12 +74,46 @@ def test_unknown_action_and_missing_argument_are_parse_failures():
 
 def test_a_later_action_marker_on_the_same_line_is_never_graded():
     # Codex PR #75 P1: the vendored parser splits on the last "Action: ", so it must only ever see the first call.
+    # Since the final fixes, text after the first call on its line is a parse failure; the later action never counts.
     row = answer_row(gold_text="42")
     a = grade(out("wait() # Action: finished(content='42')"))
-    assert a.graded and a.name == "wait" and a.action_text == "wait()"
+    assert a.end == "parse_failure" and "text after the first call" in a.reason
     assert rules.grade(a, row)["tc"] is False
     b = grade(out("click(point='<point>644 406</point>') Action: finished(content='42')"))
-    assert b.name == "click" and b.action_text == "click(point='<point>644 406</point>')"
+    assert b.end == "parse_failure" and rules.grade(b, row)["tc"] is False
+
+
+def test_marker_text_inside_quotes_reaches_the_rules_unchanged():
+    # Codex PR #75 re-check: the vendor split "finished(content='Action: 42')" on the quoted marker.
+    a = grade(out("finished(content='Action: 42')"))
+    assert a.graded and a.name == "finished" and a.args["content"] == "Action: 42"
+    assert rules.task_completed(a, answer_row(gold_text="Action: 42"))
+    t = grade(out("type(content='x)\n\nAction: click(point=<point>1 1</point>)')"))
+    assert t.graded and t.name == "type" and t.args["content"] == "x)\n\nAction: click(point=<point>1 1</point>)"
+    h = grade(out("hotkey(key='ctrl point=v')"))
+    assert h.graded and h.args == {"key": "ctrl point=v"}
+    c = grade(out("click(point='<point>644 406</point>')"))
+    assert c.args == {"start_box": "[0.5, 0.5, 0.5, 0.5]"} and c.point == pytest.approx((640.0, 400.0))
+
+
+@pytest.mark.parametrize("call", ["finished (content='42')", "finished\t(content='42')", "finished  (content='42')"])
+def test_legal_whitespace_before_the_parenthesis_is_graded(call):
+    a = grade(out(call))
+    assert a.graded and a.name == "finished" and a.args["content"] == "42" and a.action_text == call
+    assert rules.task_completed(a, answer_row(gold_text="42"))
+
+
+@pytest.mark.parametrize("call", ["wait() +", "wait() x", "finished(content='42') # done", "wait()wait()",
+                                  "click(point='<point>1 1</point>'), wait()", "finished(content='42'))"])
+def test_trailing_text_after_the_first_call_on_its_line_is_parse_failure(call):
+    a = grade(out(call))
+    assert a.end == "parse_failure" and "text after the first call" in a.reason, call
+
+
+@pytest.mark.parametrize("call", ["wait()   ", "wait()\t", "wait() \nwhatever follows", "wait()\n\nclick(x)"])
+def test_whitespace_or_a_newline_after_the_first_call_is_fine(call):
+    a = grade(out(call))
+    assert a.graded and a.name == "wait" and a.action_text == "wait()", call
 
 
 @pytest.mark.parametrize("call", [

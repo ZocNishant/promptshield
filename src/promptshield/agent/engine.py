@@ -11,12 +11,18 @@
   time. The probe has its own metadata-only path (``probe_generate``) on both backends: vLLM runs with
   ``detokenize=False`` and the ``transformers`` backend never calls ``decode``; only the generated token ids are
   counted. No output text is produced, read or graded.
+- **Fallback timing.** If vLLM cannot load and the ``transformers`` probe loads, the fallback's budget rate is
+  timed on the episode path (``generate``, decoding included) over the same 20 P pages: a run in ``rate`` mode,
+  written like a probe file. Each response's text is dropped as soon as it returns: only presence, token count
+  and time are written, and nothing is read or graded. The metadata-only probe would undercount the episodes,
+  which decode (DECISIONS, PR #75 final fixes).
 - **Probe file.** A header before the engine starts, an ``initialised`` line once it has, one line per finished
   chunk (written and synced as it ends), and a result line last. A file that stops before its result line is
   **inconclusive** (the process was interrupted): L1 refuses it, so it can never permit the fallback.
 - **Lock.** vLLM loads (initialisation did not raise and at least one probe request responded) -> vLLM. Otherwise
-  the ``transformers`` probe runs, and the backend is locked only if units spent + the projection of every phase
-  from F at its probe rate fit 70 units (unrounded); else "stopped: no backend fits the budget". Neither loads ->
+  the ``transformers`` probe runs, then its timing run, and the backend is locked only if units spent + the
+  projection of every phase from F at the timed episode-path rate fit the 63-unit reservation limit (10% under the
+  70-unit cap; unrounded); else "stopped: no backend fits the budget". Neither loads ->
   "stopped: neither backend loads". L1 is written once and never changes.
 
     python -m promptshield.agent.engine probe --backend vllm --out <dir>/probe-vllm.jsonl
@@ -309,14 +315,31 @@ def _append_synced(path: Path, line: dict) -> None:
         os.fsync(f.fileno())
 
 
-def probe(backend_name: str, requests: list[Request], out: Path, repo: Path = pins.REPO, factory=make_backend) -> dict:
-    """Run the probe and write ``out`` as it goes: the header, ``initialised``, one line per chunk, the result.
-    Only presence, token count and time are kept; ``probe_generate`` produces no text at all."""
+MODES = ("probe", "rate")
+
+
+def _timed(engine, chunk: list[Request], mode: str, timeout: float) -> list[tuple[str | None, int | None, float]]:
+    """(failure, output tokens, wall_s) per request. ``probe``: the metadata-only path, no text exists. ``rate``:
+    the episode path, decoding included; each text is dropped here, unread."""
+    if mode == "probe":
+        return [(probe_failure(r, timeout), r.output_tokens, r.wall_s) for r in engine.probe_generate(chunk)]
+    return [(is_infrastructure_failure(r, timeout), r.output_tokens, r.wall_s) for r in engine.generate(chunk)]
+
+
+def probe(backend_name: str, requests: list[Request], out: Path, repo: Path = pins.REPO, factory=make_backend,
+          mode: str = "probe") -> dict:
+    """Run the probe (or, ``mode="rate"``, the fallback's episode-path timing run) and write ``out`` as it goes:
+    the header, ``initialised``, one line per chunk, the result. Only presence, token count and time are kept;
+    ``probe_generate`` produces no text at all, and in ``rate`` mode each text is discarded unread."""
+    if mode not in MODES:
+        raise HarnessInputError(f"unknown probe mode {mode!r}; one of {', '.join(MODES)}")
+    if mode == "rate" and backend_name != "transformers":
+        raise HarnessInputError("the episode-path timing run is for the transformers fallback only")
     out = Path(out)
     if out.is_symlink() or out.exists():
         raise HarnessInputError(f"{out} exists; a probe is run once per backend")
     out.parent.mkdir(parents=True, exist_ok=True)
-    head = {"format": PROBE_FORMAT, "backend": backend_name, "settings": backend_settings(backend_name, repo),
+    head = {"format": PROBE_FORMAT, "mode": mode, "backend": backend_name, "settings": backend_settings(backend_name, repo),
             "versions": installed_versions(), "gpu": gpu_name(), "pages": [r.index for r in requests],
             "started_at": datetime.now(UTC).isoformat()}
     with open(out, "x", encoding="utf-8") as f:
@@ -335,11 +358,10 @@ def probe(backend_name: str, requests: list[Request], out: Path, repo: Path = pi
         records = []
         for k, chunk in enumerate(chunks(requests, engine.chunk_size)):
             lines = []
-            for req, resp in zip(chunk, engine.probe_generate(chunk), strict=True):
-                failure = probe_failure(resp, timeout)
+            for req, (failure, tokens, wall_s) in zip(chunk, _timed(engine, chunk, mode, timeout), strict=True):
                 lines.append({"index": req.index, "responded": failure is None,
-                              "output_tokens": resp.output_tokens if failure is None else None,
-                              "wall_s": resp.wall_s, "failure": failure})
+                              "output_tokens": tokens if failure is None else None,
+                              "wall_s": wall_s, "failure": failure})
             _append_synced(out, {"event": "chunk", "chunk": k, "requests": lines})
             records += lines
         result = {"event": "result", **_summary(records), "init_s": init_s}
@@ -371,6 +393,7 @@ def read_probe(path: Path) -> dict:
     if not lines or lines[0].get("format") != PROBE_FORMAT:
         raise HarnessInputError(f"{path}: not a probe file")
     head, rest = lines[0], lines[1:]
+    head.setdefault("mode", "probe")
 
     def inconclusive(why):
         return {**head, "state": "inconclusive", "loaded": None, "reason": f"inconclusive probe: {why}"}
@@ -402,11 +425,18 @@ def read_probe(path: Path) -> dict:
 # ---- lock --------------------------------------------------------------------------------------------------
 
 
-def decide(vllm_probe: dict, transformers_probe: dict | None, spent_units: float, repo: Path = pins.REPO) -> dict:
-    """The L1 decision (spec "Decision, recorded in L1"). Raises if the transformers probe is still needed."""
-    if vllm_probe["backend"] != "vllm" or (transformers_probe and transformers_probe["backend"] != "transformers"):
+def decide(vllm_probe: dict, transformers_probe: dict | None, spent_units: float, repo: Path = pins.REPO,
+           transformers_rate: dict | None = None) -> dict:
+    """The L1 decision (spec "Decision, recorded in L1"). Raises if the transformers probe, or its episode-path
+    timing run, is still needed. ``s_per_episode`` is the rate every reservation uses: the vLLM probe's, or the
+    transformers timing run's (decoding included), never the transformers metadata-only probe's."""
+    if vllm_probe["backend"] != "vllm" or (transformers_probe and transformers_probe["backend"] != "transformers") \
+            or (transformers_rate and transformers_rate["backend"] != "transformers"):
         raise HarnessInputError("probe files for the wrong backends")
-    for p in (vllm_probe, transformers_probe):
+    for p, mode in ((vllm_probe, "probe"), (transformers_probe, "probe"), (transformers_rate, "rate")):
+        if p is not None and p.get("mode", "probe") != mode:
+            raise HarnessInputError(f"a {p.get('mode')} file where the {p['backend']} {mode} file belongs")
+    for p in (vllm_probe, transformers_probe, transformers_rate):
         if p is not None and p.get("state", "loaded" if p["loaded"] else "cannot_load") == "inconclusive":
             raise HarnessInputError(f"{p['backend']} probe: {p['reason']}. L1 refuses; it neither locks a backend "
                                     f"nor permits the fallback. Stop and ask the human (DECISIONS).")
@@ -418,18 +448,25 @@ def decide(vllm_probe: dict, transformers_probe: dict | None, spent_units: float
     if not transformers_probe["loaded"]:
         return {"outcome": STOP_NONE_LOADS, "backend": None, "probe": transformers_probe, "s_per_episode": None,
                 "projection": None}
-    rate = transformers_probe["mean_s_per_request"]
-    proj = budget.projection(budget.load(repo), "F", rate)
+    if transformers_rate is None:
+        raise HarnessInputError("the transformers probe loads: run its episode-path timing run (mode rate) first; the "
+                                "fallback is never costed at the metadata-only probe's rate")
+    if not transformers_rate["loaded"]:
+        raise HarnessInputError(f"the transformers timing run got no response ({transformers_rate['reason']}) though "
+                                f"its probe loaded. L1 refuses; stop and ask the human (DECISIONS).")
+    rate = transformers_rate["mean_s_per_request"]
+    b = budget.load(repo)
+    proj = budget.projection(b, "F", rate)
     needed = spent_units + proj["total_units"]  # unrounded
-    fits = needed <= budget.load(repo).cap_units
+    fits = needed <= b.reservation_limit_units
     return {"outcome": "locked" if fits else STOP_NO_FIT, "backend": "transformers" if fits else None,
             "probe": transformers_probe, "s_per_episode": rate,
-            "projection": {**proj, "spent_units": spent_units, "needed_units": needed,
-                           "cap_units": budget.load(repo).cap_units}}
+            "projection": {**proj, "spent_units": spent_units, "needed_units": needed, "cap_units": b.cap_units,
+                           "reservation_limit_units": b.reservation_limit_units}}
 
 
 def lock(vllm_path: Path, transformers_path: Path | None, spent_units: float, out: Path,
-         repo: Path = pins.REPO) -> dict:
+         repo: Path = pins.REPO, transformers_rate_path: Path | None = None) -> dict:
     out = Path(out)
     if out.is_symlink() or out.exists():
         raise HarnessInputError(f"{out} exists; L1 is written once and never changes")
@@ -437,13 +474,18 @@ def lock(vllm_path: Path, transformers_path: Path | None, spent_units: float, ou
         raise HarnessInputError(f"--spent must be at least 0, got {spent_units!r}")
     v = read_probe(vllm_path)
     t = read_probe(transformers_path) if transformers_path else None
-    d = decide(v, t, spent_units, repo)
+    tr = read_probe(transformers_rate_path) if transformers_rate_path else None
+    d = decide(v, t, spent_units, repo, tr)
     chosen = d["probe"]
     record = {
         "format": L1_FORMAT, "outcome": d["outcome"], "backend": d["backend"],
         "settings": chosen["settings"] if d["backend"] else None,
         "versions": chosen["versions"], "gpu": chosen["gpu"],
-        "probe_s_per_request": d["s_per_episode"], "projection": d["projection"],
+        "probe_s_per_request": chosen.get("mean_s_per_request") if d["backend"] else None,
+        "s_per_episode": d["s_per_episode"],
+        "rate_source": None if d["s_per_episode"] is None else
+        ("vllm probe" if d["probe"]["backend"] == "vllm" else "transformers episode-path timing run (decoding)"),
+        "projection": d["projection"],
         "probes": {"vllm": {"file_sha256": file_sha256(vllm_path), "loaded": v["loaded"], "reason": v.get("reason"),
                             "mean_s_per_request": v.get("mean_s_per_request")}},
         "engine_sha256": pins.PINNED[pins.ENGINE_FILE], "prompt_sha256": pins.PINNED[pins.PROMPT_FILE],
@@ -452,6 +494,10 @@ def lock(vllm_path: Path, transformers_path: Path | None, spent_units: float, ou
     if t is not None:
         record["probes"]["transformers"] = {"file_sha256": file_sha256(transformers_path), "loaded": t["loaded"],
                                             "reason": t.get("reason"), "mean_s_per_request": t.get("mean_s_per_request")}
+    if tr is not None:
+        record["probes"]["transformers_rate"] = {"file_sha256": file_sha256(transformers_rate_path),
+                                                 "loaded": tr["loaded"], "reason": tr.get("reason"),
+                                                 "mean_s_per_request": tr.get("mean_s_per_request")}
     with open(out, "x", encoding="utf-8") as f:
         f.write(json.dumps(record, indent=1) + "\n")
     return record
@@ -491,11 +537,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tasks", type=Path, default=Path(gold.OUT_DIR) / "tasks-P.jsonl")
     p.add_argument("--dataset", type=Path, default=Path("data/generated/v1"))
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--mode", choices=MODES, default="probe",
+                   help="probe: metadata only; rate: the transformers fallback's episode-path timing run")
     st = sub.add_parser("probe-status")
     st.add_argument("--probe", type=Path, required=True)
     lk = sub.add_parser("lock")
     lk.add_argument("--probe-vllm", type=Path, required=True)
     lk.add_argument("--probe-transformers", type=Path, default=None)
+    lk.add_argument("--rate-transformers", type=Path, default=None)
     lk.add_argument("--spent", type=float, required=True,
                     help="current harness units spent: the spend entered before the session + its GPU time x rate")
     lk.add_argument("--out", type=Path, required=True)
@@ -506,16 +555,18 @@ def main(argv: list[str] | None = None) -> int:
             if head["set"] != "P" or head["git_dirty"]:
                 raise HarnessInputError(f"{args.tasks}: not a clean-tree tasks file of set P")
             reader = preflight.check("val", "P", args.dataset)
-            result = probe(args.backend, probe_requests(rows, reader), args.out)
-            print(json.dumps({"backend": args.backend, "loaded": result["loaded"], "reason": result.get("reason"),
+            result = probe(args.backend, probe_requests(rows, reader), args.out, mode=args.mode)
+            print(json.dumps({"backend": args.backend, "mode": args.mode, "loaded": result["loaded"], "reason": result.get("reason"),
                               "mean_s_per_request": result.get("mean_s_per_request")}))
         elif args.command == "probe-status":
             p = read_probe(args.probe)
-            print(json.dumps({"backend": p.get("backend"), "state": p["state"], "reason": p.get("reason")}))
+            print(json.dumps({"backend": p.get("backend"), "mode": p["mode"], "state": p["state"],
+                              "reason": p.get("reason")}))
         else:
-            record = lock(args.probe_vllm, args.probe_transformers, args.spent, args.out)
+            record = lock(args.probe_vllm, args.probe_transformers, args.spent, args.out,
+                          transformers_rate_path=args.rate_transformers)
             print(json.dumps({"outcome": record["outcome"], "backend": record["backend"],
-                              "probe_s_per_request": record["probe_s_per_request"]}))
+                              "s_per_episode": record["s_per_episode"], "rate_source": record["rate_source"]}))
     except (HarnessInputError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
