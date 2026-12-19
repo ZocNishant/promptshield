@@ -30,3 +30,11 @@ def test_notebook_runs_only_the_probe_lock_and_set_f():
 def test_notebook_has_no_outputs():
     nb = json.loads(NB.read_text(encoding="utf-8"))
     assert all(not c.get("outputs") for c in nb["cells"] if c["cell_type"] == "code")
+
+
+def test_notebook_gates_f_on_the_hashed_l1_and_uses_current_spend():
+    code = _code()
+    assert "'--l1-sha256', L1_SHA256" in code and "L1_SHA256 = sha(os.path.join(OUT, 'l1.json'))" in code
+    assert code.count("'--spent', spent_now()") == 2  # the L1 fallback decision and the F launch
+    assert "str(UNITS_SPENT)" not in code
+    assert "'probe-status'" in code and "inconclusive" in code

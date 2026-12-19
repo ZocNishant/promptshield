@@ -2,6 +2,7 @@
 lock", "Tasks and grounding")."""
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -72,6 +73,48 @@ def test_a_changed_page_or_manifest_is_refused(tmp_path, monkeypatch):
     (root / "manifest.jsonl").write_text("other\n")
     with pytest.raises(preflight.PreflightError, match="canonical v1 manifest"):
         preflight.check("val", "F", root)
+
+
+def test_a_symlink_out_of_scope_is_refused_before_it_is_opened(tmp_path, monkeypatch):
+    # Codex PR #75 P2: a permitted filename linking to an out-of-scope page must not be read at all.
+    f = sets.pages("F")
+    root = fake_dataset(tmp_path, monkeypatch, f + [f[0] + 1])
+    twin = root / "images" / f"{f[0] + 1:05d}.png"
+    page = root / "images" / f"{f[0]:05d}.png"
+    page.unlink()
+    page.symlink_to(twin)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / f"{f[1]:05d}.json").write_bytes((root / "labels" / f"{f[1]:05d}.json").read_bytes())
+    (root / "labels").rename(tmp_path / "labels-real")
+    (root / "labels").symlink_to(elsewhere)  # a linked folder, even holding identical bytes
+    opened = []
+    real_open = os.open
+    monkeypatch.setattr(os, "open", lambda p, *a, **k: (opened.append(str(p)), real_open(p, *a, **k))[1])
+    reader = preflight.check("val", "F", root)
+    with pytest.raises(preflight.PreflightError, match="link"):
+        reader.png(f[0])
+    with pytest.raises(preflight.PreflightError, match="link"):
+        reader.label(f[1])
+    assert not any(str(twin) in p or "elsewhere" in p for p in opened)
+
+
+def test_a_symlinked_dataset_root_still_reads(tmp_path, monkeypatch):
+    f = sets.pages("F")
+    root = fake_dataset(tmp_path, monkeypatch, f)
+    link = tmp_path / "linked-root"
+    link.symlink_to(root)
+    assert preflight.check("val", "F", link).png(f[0]) == f"png-{f[0]}".encode()
+
+
+def test_inventory_cli_refuses_an_existing_file_before_hashing(tmp_path, monkeypatch, capsys):
+    out = tmp_path / pins.INVENTORY_FILE
+    out.parent.mkdir(parents=True)
+    out.write_text("{}")
+    monkeypatch.setattr(pins, "REPO", tmp_path)
+    monkeypatch.setattr(inventory, "build", lambda d: pytest.fail("hashed the dataset"))
+    assert inventory.main(["build", "--dataset", str(tmp_path / "nowhere")]) == 2
+    assert "exists" in capsys.readouterr().err
 
 
 def info(**over):

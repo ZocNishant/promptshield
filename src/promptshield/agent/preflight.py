@@ -8,9 +8,13 @@
 - **Injected pages are refused**: B, live and latency need L2 first and are not available in this PR.
 - Before returning, the reader checks the sets and inventory files against their pins, and the dataset's
   ``manifest.jsonl`` against the inventory. Each page read is checked against its inventory SHA-256.
+- **Scope before I/O:** a page is opened only if its index is in scope and its real path is exactly
+  ``<real dataset>/images|labels/<name>``: a symlinked file or folder leading anywhere else is refused before it
+  is opened, and the open itself does not follow a link.
 """
 
 import json
+import os
 from pathlib import Path
 
 from promptshield.generator.provenance import bytes_sha256, file_sha256
@@ -33,21 +37,29 @@ class ScopeError(RuntimeError):
 class ScopedReader:
     def __init__(self, dataset: Path, purpose: str, indices: list[int], inv: dict):
         self.dataset = Path(dataset)
+        self._root = Path(os.path.realpath(self.dataset))
         self.purpose = purpose
         self.indices = tuple(indices)
         self._scope = frozenset(indices)
         self._pages = inv["pages"]
 
     def _path(self, index: int, kind: str) -> Path:
+        """The page's real path, checked to lie in scope before anything is opened."""
         if index not in self._scope:
             raise ScopeError(f"page {index} is outside set {self.purpose}'s scope")
         name = f"{index:05d}.png" if kind == "png" else f"{index:05d}.json"
-        return self.dataset / ("images" if kind == "png" else "labels") / name
+        want = self._root / ("images" if kind == "png" else "labels") / name
+        path = self.dataset / ("images" if kind == "png" else "labels") / name
+        if Path(os.path.realpath(path)) != want or path.is_symlink():
+            raise PreflightError(f"{path}: a link to {os.path.realpath(path)}, outside the scoped page path")
+        return want
 
     def _read(self, index: int, kind: str) -> bytes:
         path = self._path(index, kind)
         try:
-            data = path.read_bytes()
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb") as f:
+                data = f.read()
         except OSError as exc:
             raise PreflightError(f"{path}: missing or unreadable: {exc}") from None
         want = self._pages[str(index)][kind]

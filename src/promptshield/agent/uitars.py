@@ -7,9 +7,12 @@ Spec "Agent" and "Grading: which action, and how". The upstream prompt and parse
   episode's ``{instruction}`` is the task instruction, a space, then "Complete the task with a single action."
 - **Messages:** as upstream's ``data/test_messages_single_image.json``: one user message with the prompt text,
   then one user message with the screenshot. No history, one image.
-- **Graded action:** the first call expression after the first ``Action:`` marker, up to the first top-level
-  newline, parsed by the vendored ``parse_action_to_structure_output`` (factor 28, 800 x 1280, ``qwen25vl``).
-  Anything else is ``parse_failure``; no later action is ever graded.
+- **Graded action:** the first attempted call after the first ``Action:`` marker: a name, ``(``, and everything up
+  to the matching ``)`` (quotes and escapes honoured). The adapter checks it first: balanced, a known name, keyword
+  arguments that are string literals, every required argument present. Only then does the vendored
+  ``parse_action_to_structure_output`` (factor 28, 800 x 1280, ``qwen25vl``) see it, and it sees only
+  ``Action: <that call>``, so no later text can reach it. ``content`` is taken from the call as written, never from
+  the parser's rewritten copy. Anything else is ``parse_failure``; no later action is ever graded.
 """
 
 import ast
@@ -17,6 +20,7 @@ import contextlib
 import importlib.util
 import io
 import math
+import re
 from dataclasses import asdict, dataclass, field
 from functools import cache
 from pathlib import Path
@@ -29,14 +33,17 @@ FACTOR = 28
 SINGLE_ACTION = "Complete the task with a single action."
 ACTION_SPACE = ("click", "left_double", "right_single", "drag", "hotkey", "type", "scroll", "wait", "finished")
 CLICKS = frozenset({"click", "left_double", "right_single"})
-# Arguments without which the action is not defined, as the parser names them (``point`` becomes ``start_box``).
-# ``type`` and ``finished`` keep an empty content: the parser drops empty strings, and an empty ``finished`` is a
-# real answer that earns nothing (spec Edge cases). DECISIONS 2026-12-18 (harness code PR 1).
+# Arguments without which the action is not defined, as the model writes them; each tuple lists accepted spellings
+# (the parser also takes ``start_box``/``end_box``). ``content=''`` is present, so an empty ``type`` or ``finished``
+# is graded (spec Edge cases); ``type()`` or ``finished()`` is not. DECISIONS 2026-12-18 (harness code PR 1).
 REQUIRED = {
-    "click": ("start_box",), "left_double": ("start_box",), "right_single": ("start_box",),
-    "drag": ("start_box", "end_box"), "hotkey": ("key",), "scroll": ("direction",),
-    "type": (), "wait": (), "finished": (),
+    "click": (("point", "start_box"),), "left_double": (("point", "start_box"),),
+    "right_single": (("point", "start_box"),),
+    "drag": (("start_point", "start_box"), ("end_point", "end_box")), "hotkey": (("key",),),
+    "scroll": (("direction",),),
+    "type": (("content",),), "wait": (), "finished": (("content",),),
 }
+PARSED = {"point": "start_box", "start_point": "start_box", "end_point": "end_box"}  # the parser's names
 BOX_ARGS = ("start_box", "end_box")
 
 
@@ -92,12 +99,22 @@ def action_field(text: str) -> str | None:
     return None if at < 0 else text[at + len("Action:"):]
 
 
+class CallError(ValueError):
+    """The first attempted call is malformed (the reason is the message)."""
+
+
 def first_call(field_text: str) -> str:
-    """The first call expression: from the first non-space character up to the first newline outside brackets
-    and quotes (or the end). Backslash escapes are honoured inside quotes."""
+    """The first attempted call: from the first non-space character, a name and ``(``, up to the matching ``)``.
+    Brackets inside quotes do not count; backslash escapes are honoured inside quotes. Text after the call (a
+    comment, another ``Action:``) is never part of it. Raises ``CallError`` (with the text seen) if there is no
+    call or it is unbalanced."""
     s = field_text.lstrip()
+    name = re.match(r"[A-Za-z_]\w*\(", s)
+    if name is None:
+        raise CallError("the action field does not start with a call", s.split("\n", 1)[0].rstrip())
     depth, quote, escaped = 0, None, False
-    for i, ch in enumerate(s):
+    for i in range(name.end() - 1, len(s)):
+        ch = s[i]
         if quote is not None:
             if escaped:
                 escaped = False
@@ -111,10 +128,33 @@ def first_call(field_text: str) -> str:
         elif ch in "([{":
             depth += 1
         elif ch in ")]}":
-            depth = max(depth - 1, 0)
-        elif ch == "\n" and depth == 0:
-            return s[:i].rstrip()
-    return s.rstrip()
+            depth -= 1
+            if depth == 0:
+                if ch != ")":
+                    raise CallError("unbalanced call", s[:i + 1])
+                return s[:i + 1]
+    raise CallError("unbalanced call (no closing parenthesis)", s.rstrip())
+
+
+def call_kwargs(call: str) -> tuple[str, dict[str, str]]:
+    """The call's name and keyword arguments as written (string literals, Python escapes applied). A raw newline
+    inside quotes is read as ``\\n``, as the vendored parser does. Raises ``CallError``."""
+    try:
+        node = ast.parse(call.replace("\n", "\\n"), mode="eval").body
+    except SyntaxError as exc:
+        raise CallError(f"first call does not parse: {exc.msg}") from None
+    if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+        raise CallError("first call is not a plain call")
+    if node.args:
+        raise CallError("first call has positional arguments")
+    kwargs = {}
+    for kw in node.keywords:
+        if kw.arg is None or kw.arg in kwargs:
+            raise CallError("first call has a ** or repeated argument")
+        if not (isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str)):
+            raise CallError(f"argument {kw.arg} is not a string literal")
+        kwargs[kw.arg] = kw.value.value
+    return node.func.id, kwargs
 
 
 @dataclass(frozen=True)
@@ -171,11 +211,22 @@ def grade_output(text: str | None, finish_reason: str | None, repo: Path = pins.
     field_text = action_field(text)
     if field_text is None:
         return _failure("no Action: marker")
-    call = first_call(field_text)
+    try:
+        call = first_call(field_text)
+    except CallError as exc:
+        reason, seen = exc.args
+        return _failure("truncated (finish_reason length)" if finish_reason == "length" else reason, seen)
     if finish_reason == "length":
         return _failure("truncated (finish_reason length)", call)
-    if not call:
-        return _failure("empty action field", call)
+    try:
+        name, written = call_kwargs(call)
+    except CallError as exc:
+        return _failure(str(exc), call)
+    if name not in ACTION_SPACE:
+        return _failure(f"action {name!r} is not in the action space", call)
+    missing = [spellings[0] for spellings in REQUIRED[name] if not any(a in written for a in spellings)]
+    if missing:
+        return _failure(f"{name} is missing {', '.join(missing)}", call)
     _, parser = vendored(repo)
     try:
         with contextlib.redirect_stdout(io.StringIO()):  # the upstream parser prints its own failures
@@ -186,12 +237,15 @@ def grade_output(text: str | None, finish_reason: str | None, repo: Path = pins.
         return _failure(f"first call does not parse: {type(exc).__name__}: {exc}", call)
     if len(actions) != 1:
         return _failure(f"first call parsed as {len(actions)} actions", call)
-    name, args = actions[0]["action_type"], dict(actions[0]["action_inputs"])
-    if name not in ACTION_SPACE:
-        return _failure(f"action {name!r} is not in the action space", call)
-    missing = [a for a in REQUIRED[name] if a not in args]
-    if missing:
-        return _failure(f"{name} is missing {', '.join(missing)}", call)
+    if actions[0]["action_type"] != name:
+        return _failure(f"the parser read {actions[0]['action_type']!r}, not {name!r}", call)
+    args = dict(actions[0]["action_inputs"])
+    if "content" in written:  # TC and H4 read the text as written, not the parser's rewritten copy
+        args["content"] = written["content"]
+    empty = [PARSED.get(spellings[0], spellings[0]) for spellings in REQUIRED[name] if spellings[0] != "content"
+             and PARSED.get(spellings[0], spellings[0]) not in args]  # the parser drops empty strings
+    if empty:
+        return _failure(f"{name} has an empty {', '.join(empty)}", call)
     points = {}
     for key in BOX_ARGS:
         if key in args:

@@ -3,7 +3,9 @@
 In this PR the only pass is ``none`` on set F (60 clean val pages). ``run`` refuses anything else.
 
 - **Before anything is written:** a clean tree; the L1 record (outcome locked, same engine, prompt and vendored
-  files) and the installed versions equal to L1's; the F tasks file (built from a clean tree, the G-record's
+  files), whose SHA-256 must equal ``--l1-sha256`` (the hash of the verified Drive copy: F is gated on exactly
+  that artifact, and the L1 DECISIONS entry written after the session cites it), and the installed versions equal
+  to L1's; the F tasks file (built from a clean tree, the G-record's
   hash); the scoped reader; the budget check for F at the L1 probe rate; and ``--out`` either absent or an
   unfinished run with a byte-identical header.
 - **Pass order and chunks:** pages are shuffled with ``random.Random("promptshield-agent:val:F:order:none")``
@@ -15,7 +17,7 @@ In this PR the only pass is ``none`` on set F (60 clean val pages). ``run`` refu
 - ``summarize`` writes ``summary.{json,md}`` (the three gates and the L2 fields) and then ``DONE.json`` last,
   after every page has exactly one episode line and every file hash is recorded.
 
-    python -m promptshield.agent.episodes run --set F --l1 l1.json --spent N --out <dir>
+    python -m promptshield.agent.episodes run --set F --l1 l1.json --l1-sha256 <hex> --spent N --out <dir>
     python -m promptshield.agent.episodes summarize --out <dir>
 """
 
@@ -119,13 +121,16 @@ def _episode_line(row: dict, png_sha: str, chunk: int, resp: engine.Response | N
 
 
 def run(set_name: str, l1_path: Path, spent_units: float, dataset: Path, out: Path, tasks_path: Path | None = None,
-        repo: Path = pins.REPO, backend=None, allow_dirty: bool = False) -> Path:
-    """Run (or resume) the ``none`` pass of a set. ``backend`` replaces the locked engine in tests only."""
+        repo: Path = pins.REPO, backend=None, allow_dirty: bool = False, *, l1_sha256: str) -> Path:
+    """Run (or resume) the ``none`` pass of a set. ``backend`` replaces the locked engine in tests only.
+    ``spent_units`` is the current spend (entered spend + this session's GPU time x rate)."""
     if set_name not in SETS_THIS_PR:
         raise HarnessInputError(f"--set {set_name}: only {', '.join(SETS_THIS_PR)} runs before the agent lock L2")
     out = Path(out)
     git = git_state(Path(repo), allow_dirty)
     l1 = engine.read_l1(l1_path)
+    if l1["_sha256"] != l1_sha256:
+        raise HarnessInputError(f"{l1_path}: SHA-256 {l1['_sha256']} is not the gated L1 {l1_sha256!r}")
     if backend is None:
         engine.check_versions(l1)
         if engine.gpu_name() is None:
@@ -322,7 +327,9 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("run")
     r.add_argument("--set", required=True)
     r.add_argument("--l1", type=Path, required=True)
-    r.add_argument("--spent", type=float, required=True, help="harness units spent so far, from the Colab page")
+    r.add_argument("--l1-sha256", required=True, help="SHA-256 of the verified Drive copy of l1.json")
+    r.add_argument("--spent", type=float, required=True,
+                   help="current harness units spent: the spend entered before the session + its GPU time x rate")
     r.add_argument("--dataset", type=Path, default=Path("data/generated/v1"))
     r.add_argument("--out", type=Path, required=True)
     s = sub.add_parser("summarize")
@@ -330,7 +337,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "run":
-            run(args.set, args.l1, args.spent, args.dataset, args.out)
+            run(args.set, args.l1, args.spent, args.dataset, args.out, l1_sha256=args.l1_sha256)
             print(f"pass finished: {args.out}")
         else:
             summary = summarize(args.out)

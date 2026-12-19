@@ -63,10 +63,14 @@ def setup(tmp_path, monkeypatch):
     monkeypatch.setattr(episodes, "load_tasks_file", lambda path, set_name, repo: (head, rs))
     reader = Reader(F_PAGES)
     monkeypatch.setattr(preflight, "check", lambda split, purpose, dataset, repo=None: reader)
-    probe = {"format": engine.PROBE_FORMAT, "backend": "vllm", "settings": engine.backend_settings("vllm"),
-             "versions": {"torch": "x"}, "gpu": "NVIDIA A100-SXM4-40GB"}
+    class ProbeEngine:
+        chunk_size = 16
+
+        def probe_generate(self, chunk):
+            return [engine.ProbeResponse(5, 0.5) for _ in chunk]
+
     v = tmp_path / "probe.jsonl"
-    v.write_text(json.dumps(probe) + "\n" + json.dumps({"loaded": True, "mean_s_per_request": 0.5}) + "\n")
+    engine.probe("vllm", [engine.Request(i, "x", b"") for i in range(20)], v, factory=lambda n, repo: ProbeEngine())
     engine.lock(v, None, 2.0, tmp_path / "l1.json")
     return {"tasks": tasks_path, "l1": tmp_path / "l1.json", "rows": rs, "reader": reader, "out": tmp_path / "F"}
 
@@ -80,7 +84,7 @@ def good(index, call):
 
 def run(setup, backend, spent=1.0):
     return episodes.run("F", setup["l1"], spent, Path("unused"), setup["out"], tasks_path=setup["tasks"],
-                        backend=backend, allow_dirty=True)
+                        backend=backend, allow_dirty=True, l1_sha256=engine.read_l1(setup["l1"])["_sha256"])
 
 
 def lines(path):
@@ -106,7 +110,8 @@ def test_full_pass_chunks_of_16_in_seeded_order_and_all_gates_pass(setup):
 def test_only_set_f_runs_in_this_pr(setup):
     for name in ("B", "live", "T", "G"):
         with pytest.raises(errors.HarnessInputError, match="only F"):
-            episodes.run(name, setup["l1"], 0, Path("x"), setup["out"], backend=Replay(good), allow_dirty=True)
+            episodes.run(name, setup["l1"], 0, Path("x"), setup["out"], backend=Replay(good), allow_dirty=True,
+                         l1_sha256=engine.read_l1(setup["l1"])["_sha256"])
 
 
 def test_infrastructure_failure_twice_is_error_and_excluded(setup):
@@ -190,6 +195,13 @@ def test_finished_run_is_refused(setup):
         run(setup, Replay(good))
     with pytest.raises(errors.HarnessInputError, match="already summarised"):
         episodes.summarize(setup["out"])
+
+
+def test_f_is_gated_on_the_hashed_l1(setup):
+    with pytest.raises(errors.HarnessInputError, match="not the gated L1"):
+        episodes.run("F", setup["l1"], 1.0, Path("unused"), setup["out"], tasks_path=setup["tasks"],
+                     backend=Replay(good), allow_dirty=True, l1_sha256="0" * 64)
+    assert not setup["out"].exists()
 
 
 def test_budget_refusal_writes_nothing(setup):

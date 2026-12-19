@@ -35,6 +35,16 @@ def test_check_refuses_over_the_cap_with_the_stop_message():
         budget.check("F", 30.0, 0.0)
 
 
+def test_the_cap_is_compared_unrounded():
+    # Codex PR #75 P2: at 5 s/request and 7.8808 spent the rounded phases summed to exactly 70.0; the true total
+    # is 70.000025, which must be refused, at the F launch and at the L1 fallback alike.
+    assert 7.8808 + budget.projection(B, "F", 5.0)["total_units"] > 70
+    with pytest.raises(budget.BudgetError, match="short by"):
+        budget.check("F", 5.0, 7.8808)
+    d = engine.decide(_probe("vllm", False), _probe("transformers", True, 5.0), 7.8808)
+    assert d["outcome"] == engine.STOP_NO_FIT and d["projection"]["needed_units"] > 70
+
+
 def test_check_rejects_bad_inputs():
     with pytest.raises(errors.HarnessInputError):
         budget.check("nope", 1.0, 0)
@@ -55,6 +65,9 @@ class FakeEngine:
         self.chunks = []
 
     def generate(self, chunk):
+        raise AssertionError("the probe must use the metadata-only path")
+
+    def probe_generate(self, chunk):
         self.chunks.append([r.index for r in chunk])
         return [self.responses(r) for r in chunk]
 
@@ -63,15 +76,55 @@ def requests(n=20):
     return [engine.Request(2 * i, "Click the button.", b"png") for i in range(n)]
 
 
-def test_probe_keeps_no_output_text(tmp_path):
-    secret = "Thought: SECRET\nAction: click(point='<point>1 1</point>')"
-    fake = FakeEngine(lambda r: engine.Response(secret, "stop", 12, 0.5))
+def test_probe_uses_the_metadata_only_path_and_keeps_no_text(tmp_path):
+    fake = FakeEngine(lambda r: engine.ProbeResponse(12, 0.5))
     result = engine.probe("vllm", requests(), tmp_path / "p.jsonl", factory=lambda name, repo: fake)
-    assert result["loaded"] and result["responded"] == 20 and result["mean_s_per_request"] == pytest.approx(0.5)
+    assert result["state"] == "loaded" and result["responded"] == 20
+    assert result["mean_s_per_request"] == pytest.approx(0.5)
     assert fake.chunks == [list(range(0, 32, 2)), list(range(32, 40, 2))]  # chunks of 16, in page order
-    text = (tmp_path / "p.jsonl").read_text(encoding="utf-8")
-    assert "SECRET" not in text and "Action" not in text
     assert set(result["requests"][0]) == {"index", "responded", "output_tokens", "wall_s", "failure"}
+    assert not any(hasattr(engine.ProbeResponse, a) for a in ("text", "finish_reason"))
+    events = [json.loads(x).get("event") for x in (tmp_path / "p.jsonl").read_text().splitlines()]
+    assert events == [None, "initialised", "chunk", "chunk", "result"]
+
+
+class _NoText:
+    """A generated output whose text must never be read."""
+    finish_reason = "stop"
+
+    def __init__(self, n):
+        self.token_ids = list(range(n))
+
+    @property
+    def text(self):
+        raise AssertionError("the probe read output text")
+
+
+def test_the_vllm_probe_never_detokenizes_or_reads_text(monkeypatch):
+    seen = {}
+
+    class LLM:
+        def generate(self, prompts, sampling, use_tqdm):
+            seen["sampling"] = sampling
+            return [type("Out", (), {"outputs": [_NoText(7)]})() for _ in prompts]
+
+    b = object.__new__(engine.VllmBackend)
+    b.llm, b.sampling, b.probe_sampling = LLM(), "episode-sampling", "probe-sampling"
+    monkeypatch.setattr(b, "chat_prompt", lambda instruction: "prompt", raising=False)
+    monkeypatch.setattr(engine, "_image", lambda png: None)
+    got = b.probe_generate(requests(3))
+    assert seen["sampling"] == "probe-sampling" and [r.output_tokens for r in got] == [7, 7, 7]
+
+
+def test_the_transformers_probe_counts_ids_and_never_decodes():
+    class Processor:
+        def decode(self, *a, **k):
+            raise AssertionError("the probe decoded output tokens")
+
+    b = object.__new__(engine.TransformersBackend)
+    b.processor = Processor()
+    b._new_ids = lambda r: [1, 2, 3, 4]
+    assert [r.output_tokens for r in b.probe_generate(requests(2))] == [4, 4]
 
 
 def test_probe_init_failure_and_all_infrastructure_failures_mean_cannot_load(tmp_path):
@@ -79,18 +132,59 @@ def test_probe_init_failure_and_all_infrastructure_failures_mean_cannot_load(tmp
         raise RuntimeError("cannot load")
 
     r1 = engine.probe("vllm", requests(), tmp_path / "a.jsonl", factory=boom)
-    assert not r1["loaded"] and "initialisation raised" in r1["reason"]
-    fake = FakeEngine(lambda r: engine.Response(None, None, None, 1.0, "CUDA OOM"))
+    assert r1["state"] == "cannot_load" and "initialisation raised" in r1["reason"]
+    assert engine.read_probe(tmp_path / "a.jsonl")["state"] == "cannot_load"
+    fake = FakeEngine(lambda r: engine.ProbeResponse(None, 1.0, "CUDA OOM"))
     r2 = engine.probe("vllm", requests(), tmp_path / "b.jsonl", factory=lambda n, repo: fake)
-    assert not r2["loaded"] and "infrastructure" in r2["reason"]
-    slow = FakeEngine(lambda r: engine.Response("x", "stop", 1, 301.0))
-    assert not engine.probe("vllm", requests(), tmp_path / "c.jsonl", factory=lambda n, repo: slow)["loaded"]
+    assert r2["state"] == "cannot_load" and "infrastructure" in r2["reason"]
+    slow = FakeEngine(lambda r: engine.ProbeResponse(1, 301.0))
+    assert engine.probe("vllm", requests(), tmp_path / "c.jsonl", factory=lambda n, repo: slow)["state"] == "cannot_load"
+    empty = FakeEngine(lambda r: engine.ProbeResponse(None, 1.0))
+    assert engine.probe("vllm", requests(), tmp_path / "d.jsonl", factory=lambda n, repo: empty)["state"] == "cannot_load"
 
 
-def test_probe_file_with_only_a_header_reads_as_not_loaded(tmp_path):
+def test_a_header_only_probe_is_inconclusive_and_l1_refuses_it(tmp_path):
     path = tmp_path / "p.jsonl"
     path.write_text(json.dumps({"format": engine.PROBE_FORMAT, "backend": "vllm"}) + "\n", encoding="utf-8")
-    assert engine.read_probe(path)["loaded"] is False
+    assert engine.read_probe(path)["state"] == "inconclusive"
+    t = _write_probe(tmp_path / "t.jsonl", _probe("transformers", True, 1.0))
+    with pytest.raises(errors.HarnessInputError, match="inconclusive"):
+        engine.lock(path, t, 0.0, tmp_path / "l1.json")
+    assert not (tmp_path / "l1.json").exists()
+
+
+def test_an_interrupted_probe_after_vllm_responded_is_inconclusive_never_the_fallback(tmp_path):
+    # Codex PR #75 P2: 16 requests responded, then the next chunk raised; that must not read as "cannot load".
+    class Dies(FakeEngine):
+        def probe_generate(self, chunk):
+            if self.chunks:
+                raise KeyboardInterrupt
+            return super().probe_generate(chunk)
+
+    path = tmp_path / "v.jsonl"
+    with pytest.raises(KeyboardInterrupt):
+        engine.probe("vllm", requests(), path, factory=lambda n, repo: Dies(lambda r: engine.ProbeResponse(9, 0.5)))
+    v = engine.read_probe(path)
+    assert v["state"] == "inconclusive" and "16 requests finished" in v["reason"]
+    t = _write_probe(tmp_path / "t.jsonl", _probe("transformers", True, 1.0))
+    with pytest.raises(errors.HarnessInputError, match="inconclusive"):
+        engine.lock(path, t, 0.0, tmp_path / "l1.json")
+    with pytest.raises(errors.HarnessInputError, match="inconclusive"):
+        engine.decide(v, _probe("transformers", True, 1.0), 0.0)
+    assert engine.main(["probe-status", "--probe", str(path)]) == 0
+
+
+def test_a_tampered_or_cut_probe_is_inconclusive(tmp_path):
+    fake = FakeEngine(lambda r: engine.ProbeResponse(3, 0.5))
+    path = tmp_path / "p.jsonl"
+    engine.probe("vllm", requests(), path, factory=lambda n, repo: fake)
+    lines = path.read_text().splitlines()
+    (tmp_path / "drop.jsonl").write_text("\n".join(lines[:2] + lines[3:]) + "\n")  # a chunk removed
+    assert engine.read_probe(tmp_path / "drop.jsonl")["state"] == "inconclusive"
+    (tmp_path / "cut.jsonl").write_text("\n".join(lines[:3]) + "\n" + lines[3][:20])
+    assert engine.read_probe(tmp_path / "cut.jsonl")["state"] == "inconclusive"
+    with pytest.raises(errors.HarnessInputError, match="inconclusive"):
+        engine.lock(tmp_path / "cut.jsonl", None, 0.0, tmp_path / "l1.json")
 
 
 def test_probe_refuses_an_existing_file(tmp_path):
@@ -125,9 +219,12 @@ def test_l1_transformers_fits_or_stops():
 
 
 def _write_probe(path, probe):
-    head = {k: probe[k] for k in ("backend", "settings", "versions", "gpu")} | {"format": engine.PROBE_FORMAT}
-    result = {k: probe[k] for k in ("loaded", "mean_s_per_request", "reason")}
-    path.write_text(json.dumps(head) + "\n" + json.dumps(result) + "\n", encoding="utf-8")
+    """A complete probe file (written through ``engine.probe`` with a fake engine at the probe's rate)."""
+    if probe["loaded"]:
+        fake = FakeEngine(lambda r: engine.ProbeResponse(5, probe["mean_s_per_request"]))
+    else:
+        fake = FakeEngine(lambda r: engine.ProbeResponse(None, 1.0, "boom"))
+    engine.probe(probe["backend"], requests(), path, factory=lambda n, repo: fake)
     return path
 
 

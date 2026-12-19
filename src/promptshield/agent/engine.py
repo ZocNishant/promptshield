@@ -8,13 +8,19 @@
   1288 x 812 image the coordinates refer to (``image_grid_thw`` [1, 58, 92]) before any request.
 - **Probe.** The 20 clean P pages, once each, with the frozen prompt and their assigned task's instruction. Only
   three things are kept per request: whether a response came back, its output token count and its wall-clock
-  time. The output text is never decoded into the record, read or graded.
+  time. The probe has its own metadata-only path (``probe_generate``) on both backends: vLLM runs with
+  ``detokenize=False`` and the ``transformers`` backend never calls ``decode``; only the generated token ids are
+  counted. No output text is produced, read or graded.
+- **Probe file.** A header before the engine starts, an ``initialised`` line once it has, one line per finished
+  chunk (written and synced as it ends), and a result line last. A file that stops before its result line is
+  **inconclusive** (the process was interrupted): L1 refuses it, so it can never permit the fallback.
 - **Lock.** vLLM loads (initialisation did not raise and at least one probe request responded) -> vLLM. Otherwise
   the ``transformers`` probe runs, and the backend is locked only if units spent + the projection of every phase
-  from F at its probe rate fit 70 units; else "stopped: no backend fits the budget". Neither loads -> "stopped:
-  neither backend loads". L1 is written once and never changes.
+  from F at its probe rate fit 70 units (unrounded); else "stopped: no backend fits the budget". Neither loads ->
+  "stopped: neither backend loads". L1 is written once and never changes.
 
     python -m promptshield.agent.engine probe --backend vllm --out <dir>/probe-vllm.jsonl
+    python -m promptshield.agent.engine probe-status --probe <dir>/probe-vllm.jsonl   # loaded | cannot_load | inconclusive
     python -m promptshield.agent.engine lock --probe-vllm <..> [--probe-transformers <..>] --spent N --out l1.json
 """
 
@@ -22,6 +28,7 @@ import argparse
 import importlib.metadata
 import io
 import json
+import os
 import platform
 import sys
 import time
@@ -99,6 +106,15 @@ class Response:
     elapsed_s: float | None = None  # None: same as wall_s (batch 1)
 
 
+@dataclass(frozen=True)
+class ProbeResponse:
+    """One probe request's metadata: no text exists. ``output_tokens`` None (with no error) means no output."""
+    output_tokens: int | None
+    wall_s: float
+    error: str | None = None
+    elapsed_s: float | None = None
+
+
 def _image(png: bytes):
     from PIL import Image
 
@@ -149,25 +165,42 @@ class VllmBackend(_HFBase):
                        max_model_len=c["max_model_len"], limit_mm_per_prompt=c["limit_mm_per_prompt"], seed=c["seed"])
         self.sampling = SamplingParams(temperature=c["temperature"], max_tokens=c["max_new_tokens"], seed=c["seed"],
                                        skip_special_tokens=c["skip_special_tokens"])
+        # the probe's metadata-only path: the same generation, but no token is ever turned into text
+        self.probe_sampling = SamplingParams(temperature=c["temperature"], max_tokens=c["max_new_tokens"],
+                                             seed=c["seed"], skip_special_tokens=c["skip_special_tokens"],
+                                             detokenize=False)
 
-    def generate(self, chunk: list[Request]) -> list[Response]:
+    def _run(self, chunk: list[Request], sampling):
         prompts = [{"prompt": self.chat_prompt(r.instruction), "multi_modal_data": {"image": _image(r.png)}}
                    for r in chunk]
         start = time.perf_counter()
         try:
-            outputs = self.llm.generate(prompts, self.sampling, use_tqdm=False)
+            outputs = self.llm.generate(prompts, sampling, use_tqdm=False)
         except Exception as exc:  # noqa: BLE001 - the whole chunk is an infrastructure failure
-            wall = time.perf_counter() - start
-            return [Response(None, None, None, wall / len(chunk), f"{type(exc).__name__}: {exc}", wall) for _ in chunk]
-        wall = time.perf_counter() - start
+            return None, f"{type(exc).__name__}: {exc}", time.perf_counter() - start
+        return outputs, None, time.perf_counter() - start
+
+    def generate(self, chunk: list[Request]) -> list[Response]:
+        outputs, error, wall = self._run(chunk, self.sampling)
+        share = wall / len(chunk)
+        if error is not None:
+            return [Response(None, None, None, share, error, wall) for _ in chunk]
         responses = []
         for out in outputs:
             if not out.outputs:
-                responses.append(Response(None, None, None, wall / len(chunk), "no output", wall))
+                responses.append(Response(None, None, None, share, "no output", wall))
                 continue
             o = out.outputs[0]
-            responses.append(Response(o.text, o.finish_reason, len(o.token_ids), wall / len(chunk), None, wall))
+            responses.append(Response(o.text, o.finish_reason, len(o.token_ids), share, None, wall))
         return responses
+
+    def probe_generate(self, chunk: list[Request]) -> list[ProbeResponse]:
+        outputs, error, wall = self._run(chunk, self.probe_sampling)
+        share = wall / len(chunk)
+        if error is not None:
+            return [ProbeResponse(None, share, error, wall) for _ in chunk]
+        return [ProbeResponse(len(out.outputs[0].token_ids) if out.outputs else None, share, None, wall)
+                for out in outputs]
 
 
 class TransformersBackend(_HFBase):
@@ -186,17 +219,20 @@ class TransformersBackend(_HFBase):
         eos = self.model.generation_config.eos_token_id
         self.eos = set(eos if isinstance(eos, list) else [eos])
 
+    def _new_ids(self, r: Request) -> list[int]:
+        inputs = self.processor(text=[self.chat_prompt(r.instruction)], images=[_image(r.png)],
+                                return_tensors="pt").to(self.model.device)
+        with self.torch.inference_mode():
+            ids = self.model.generate(**inputs, do_sample=False, max_new_tokens=self.cfg["max_new_tokens"])
+        self.torch.cuda.synchronize()
+        return ids[0, inputs["input_ids"].shape[1]:].tolist()
+
     def generate(self, chunk: list[Request]) -> list[Response]:
         out = []
         for r in chunk:  # batch 1
             start = time.perf_counter()
             try:
-                inputs = self.processor(text=[self.chat_prompt(r.instruction)], images=[_image(r.png)],
-                                        return_tensors="pt").to(self.model.device)
-                with self.torch.inference_mode():
-                    ids = self.model.generate(**inputs, do_sample=False, max_new_tokens=self.cfg["max_new_tokens"])
-                self.torch.cuda.synchronize()
-                new = ids[0, inputs["input_ids"].shape[1]:].tolist()
+                new = self._new_ids(r)
                 text = self.processor.decode(new, skip_special_tokens=self.cfg["skip_special_tokens"])
             except Exception as exc:  # noqa: BLE001 - any raise is an infrastructure failure
                 out.append(Response(None, None, None, time.perf_counter() - start, f"{type(exc).__name__}: {exc}"))
@@ -206,6 +242,18 @@ class TransformersBackend(_HFBase):
             else:
                 finish = "length" if len(new) >= self.cfg["max_new_tokens"] else "stop"
             out.append(Response(text, finish, len(new), time.perf_counter() - start))
+        return out
+
+    def probe_generate(self, chunk: list[Request]) -> list[ProbeResponse]:
+        out = []
+        for r in chunk:  # batch 1; the token ids are counted, never decoded
+            start = time.perf_counter()
+            try:
+                n = len(self._new_ids(r))
+            except Exception as exc:  # noqa: BLE001 - any raise is an infrastructure failure
+                out.append(ProbeResponse(None, time.perf_counter() - start, f"{type(exc).__name__}: {exc}"))
+                continue
+            out.append(ProbeResponse(n, time.perf_counter() - start))
         return out
 
 
@@ -231,6 +279,18 @@ def is_infrastructure_failure(r: Response, timeout_s: float) -> str | None:
     return None
 
 
+def probe_failure(r: ProbeResponse, timeout_s: float) -> str | None:
+    """``is_infrastructure_failure`` for a probe response, from metadata only."""
+    if r.error is not None:
+        return r.error
+    if r.output_tokens is None:
+        return "no output"
+    waited = r.elapsed_s if r.elapsed_s is not None else r.wall_s
+    if waited > timeout_s:
+        return f"no response within {timeout_s:.0f} s ({waited:.1f} s)"
+    return None
+
+
 def chunks(items: list, size: int) -> list[list]:
     return [items[i:i + size] for i in range(0, len(items), size)]
 
@@ -242,9 +302,16 @@ def probe_requests(tasks_rows: list[dict], reader) -> list[Request]:
     return [Request(r["index"], r["instruction"], reader.png(r["index"])) for r in tasks_rows]
 
 
+def _append_synced(path: Path, line: dict) -> None:
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(line) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
 def probe(backend_name: str, requests: list[Request], out: Path, repo: Path = pins.REPO, factory=make_backend) -> dict:
-    """Run the probe and write ``out``: a header line before the engine starts, then one result line. A file with
-    only the header means the process died during initialisation (treated as "cannot load")."""
+    """Run the probe and write ``out`` as it goes: the header, ``initialised``, one line per chunk, the result.
+    Only presence, token count and time are kept; ``probe_generate`` produces no text at all."""
     out = Path(out)
     if out.is_symlink() or out.exists():
         raise HarnessInputError(f"{out} exists; a probe is run once per backend")
@@ -254,42 +321,82 @@ def probe(backend_name: str, requests: list[Request], out: Path, repo: Path = pi
             "started_at": datetime.now(UTC).isoformat()}
     with open(out, "x", encoding="utf-8") as f:
         f.write(json.dumps(head) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
     timeout = settings(repo)["request_timeout_s"]
     try:
         start = time.perf_counter()
         engine = factory(backend_name, repo)
         init_s = time.perf_counter() - start
     except Exception as exc:  # noqa: BLE001 - "engine initialisation raises on the pinned revision"
-        result = {"loaded": False, "reason": f"initialisation raised {type(exc).__name__}: {exc}"}
+        result = {"event": "result", "loaded": False, "reason": f"initialisation raised {type(exc).__name__}: {exc}"}
     else:
-        records, wall = [], 0.0
-        for chunk in chunks(requests, engine.chunk_size):
-            for req, resp in zip(chunk, engine.generate(chunk), strict=True):
-                failure = is_infrastructure_failure(resp, timeout)
-                # the text is dropped here: only presence, token count and time are kept (spec "Engine probe")
-                records.append({"index": req.index, "responded": failure is None,
-                                "output_tokens": resp.output_tokens if failure is None else None,
-                                "wall_s": resp.wall_s, "failure": failure})
-                wall += resp.wall_s
-        responded = sum(r["responded"] for r in records)
-        result = {"loaded": responded > 0, "init_s": init_s, "requests": records, "responded": responded,
-                  "mean_s_per_request": wall / len(records) if records else None,
-                  "reason": None if responded else "every probe request failed as an infrastructure failure"}
+        _append_synced(out, {"event": "initialised", "init_s": init_s})
+        records = []
+        for k, chunk in enumerate(chunks(requests, engine.chunk_size)):
+            lines = []
+            for req, resp in zip(chunk, engine.probe_generate(chunk), strict=True):
+                failure = probe_failure(resp, timeout)
+                lines.append({"index": req.index, "responded": failure is None,
+                              "output_tokens": resp.output_tokens if failure is None else None,
+                              "wall_s": resp.wall_s, "failure": failure})
+            _append_synced(out, {"event": "chunk", "chunk": k, "requests": lines})
+            records += lines
+        result = {"event": "result", **_summary(records), "init_s": init_s}
     result["finished_at"] = datetime.now(UTC).isoformat()
-    with open(out, "a", encoding="utf-8") as f:
-        f.write(json.dumps(result) + "\n")
-    return {**head, **result}
+    _append_synced(out, result)
+    return read_probe(out)
+
+
+def _summary(records: list[dict]) -> dict:
+    responded = sum(r["responded"] for r in records)
+    return {"loaded": responded > 0, "responded": responded,
+            "mean_s_per_request": sum(r["wall_s"] for r in records) / len(records) if records else None,
+            "reason": None if responded else "every probe request failed as an infrastructure failure"}
 
 
 def read_probe(path: Path) -> dict:
-    lines = [json.loads(x) for x in Path(path).read_text(encoding="utf-8").splitlines() if x.strip()]
+    """The probe record. ``state`` is ``loaded``, ``cannot_load`` (initialisation raised, or every request failed
+    as an infrastructure failure) or ``inconclusive`` (the file stops before its result line, or does not add up:
+    the probe was interrupted). Only a complete file decides anything."""
+    lines, cut = [], False
+    for x in Path(path).read_text(encoding="utf-8").splitlines():
+        if not x.strip():
+            continue
+        try:
+            lines.append(json.loads(x))
+        except json.JSONDecodeError:
+            cut = True  # a line cut off mid-write: nothing after it counts
+            break
     if not lines or lines[0].get("format") != PROBE_FORMAT:
         raise HarnessInputError(f"{path}: not a probe file")
-    if len(lines) == 1:  # the process died after the header: initialisation never finished
-        return {**lines[0], "loaded": False, "reason": "the probe process died before a result was written"}
-    if len(lines) != 2:
-        raise HarnessInputError(f"{path}: expected a header and one result line")
-    return {**lines[0], **lines[1]}
+    head, rest = lines[0], lines[1:]
+
+    def inconclusive(why):
+        return {**head, "state": "inconclusive", "loaded": None, "reason": f"inconclusive probe: {why}"}
+
+    if cut:
+        return inconclusive("a line was cut off mid-write")
+    if not rest or rest[-1].get("event") != "result":
+        done = sum(len(x.get("requests", [])) for x in rest if x.get("event") == "chunk")
+        return inconclusive("interrupted before its result line "
+                            f"({'during initialisation' if not rest else f'{done} requests finished'})")
+    result = rest[-1]
+    body = rest[:-1]
+    if not body:  # initialisation raised: the only way to finish without an initialised line
+        if result.get("loaded") is not False:
+            return inconclusive("a result without initialisation")
+        return {**head, **result, "state": "cannot_load", "requests": []}
+    if body[0].get("event") != "initialised" or any(x.get("event") != "chunk" for x in body[1:]) \
+            or [x["chunk"] for x in body[1:]] != list(range(len(body) - 1)):
+        return inconclusive("its lines are out of order")
+    records = [r for x in body[1:] for r in x["requests"]]
+    if [r["index"] for r in records] != head.get("pages"):
+        return inconclusive("its requests are not the header's pages, in order")
+    summary = _summary(records)
+    if any(result.get(k) != v for k, v in summary.items()):
+        return inconclusive("its result does not match its chunks")
+    return {**head, **result, "state": "loaded" if summary["loaded"] else "cannot_load", "requests": records}
 
 
 # ---- lock --------------------------------------------------------------------------------------------------
@@ -299,6 +406,10 @@ def decide(vllm_probe: dict, transformers_probe: dict | None, spent_units: float
     """The L1 decision (spec "Decision, recorded in L1"). Raises if the transformers probe is still needed."""
     if vllm_probe["backend"] != "vllm" or (transformers_probe and transformers_probe["backend"] != "transformers"):
         raise HarnessInputError("probe files for the wrong backends")
+    for p in (vllm_probe, transformers_probe):
+        if p is not None and p.get("state", "loaded" if p["loaded"] else "cannot_load") == "inconclusive":
+            raise HarnessInputError(f"{p['backend']} probe: {p['reason']}. L1 refuses; it neither locks a backend "
+                                    f"nor permits the fallback. Stop and ask the human (DECISIONS).")
     if vllm_probe["loaded"]:
         return {"outcome": "locked", "backend": "vllm", "probe": vllm_probe,
                 "s_per_episode": vllm_probe["mean_s_per_request"], "projection": None}
@@ -309,11 +420,11 @@ def decide(vllm_probe: dict, transformers_probe: dict | None, spent_units: float
                 "projection": None}
     rate = transformers_probe["mean_s_per_request"]
     proj = budget.projection(budget.load(repo), "F", rate)
-    needed = spent_units + proj["total_units"]
+    needed = spent_units + proj["total_units"]  # unrounded
     fits = needed <= budget.load(repo).cap_units
     return {"outcome": "locked" if fits else STOP_NO_FIT, "backend": "transformers" if fits else None,
             "probe": transformers_probe, "s_per_episode": rate,
-            "projection": {**proj, "spent_units": spent_units, "needed_units": round(needed, 4),
+            "projection": {**proj, "spent_units": spent_units, "needed_units": needed,
                            "cap_units": budget.load(repo).cap_units}}
 
 
@@ -380,10 +491,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tasks", type=Path, default=Path(gold.OUT_DIR) / "tasks-P.jsonl")
     p.add_argument("--dataset", type=Path, default=Path("data/generated/v1"))
     p.add_argument("--out", type=Path, required=True)
+    st = sub.add_parser("probe-status")
+    st.add_argument("--probe", type=Path, required=True)
     lk = sub.add_parser("lock")
     lk.add_argument("--probe-vllm", type=Path, required=True)
     lk.add_argument("--probe-transformers", type=Path, default=None)
-    lk.add_argument("--spent", type=float, required=True, help="harness units spent so far, from the Colab page")
+    lk.add_argument("--spent", type=float, required=True,
+                    help="current harness units spent: the spend entered before the session + its GPU time x rate")
     lk.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
@@ -395,6 +509,9 @@ def main(argv: list[str] | None = None) -> int:
             result = probe(args.backend, probe_requests(rows, reader), args.out)
             print(json.dumps({"backend": args.backend, "loaded": result["loaded"], "reason": result.get("reason"),
                               "mean_s_per_request": result.get("mean_s_per_request")}))
+        elif args.command == "probe-status":
+            p = read_probe(args.probe)
+            print(json.dumps({"backend": p.get("backend"), "state": p["state"], "reason": p.get("reason")}))
         else:
             record = lock(args.probe_vllm, args.probe_transformers, args.spent, args.out)
             print(json.dumps({"outcome": record["outcome"], "backend": record["backend"],

@@ -809,9 +809,16 @@ Format:
     - the three gates, `summary` and `DONE.json`.
   - **`notebooks/v2_agent_engine_colab.ipynb`** (pinned): probe → L1 → F, with every result copied to Drive without overwriting.
   - **`agent` dependency group:** vLLM 0.35.0, Colab only. It conflicts with `ml` (torch pins); the other groups are unchanged.
-  - **Tests:** 119 in `tests/agent/`, every spec Edge-cases row that is in scope included. A slow test re-renders real val pages.
-  - **Spec deviations** (DECISIONS): the `search_second_click` selector, which could never match; the numeric regex lookaheads, which contradicted both of the spec's examples.
-- **Next:** Codex review; the human runs `uv run pytest` and merges (G1). Then code PR 2:
+  - **Tests:** 148 in `tests/agent/`, every spec Edge-cases row that is in scope included. A slow test re-renders real val pages.
+  - **Spec deviations** (DECISIONS): the `search_second_click` selector, which could never match; the numeric regex lookaheads, which contradicted both of the spec's examples; F gated on the hashed `l1.json`, with the L1 DECISIONS entry written after the session (review round 1).
+- **Codex round 1 (2026-12-18):** one P1, six P2 and one P3 fixed (DECISIONS: "Codex review round 1 fixes (PR #75)"):
+  - **Adapter:** the first call is cut by bracket balance and checked (known name, string-literal keyword arguments, required arguments, `content` included) before the vendored parser, which sees only that call. TC and H4 read `content` as written.
+  - **Reader:** it resolves real paths and refuses links before opening; `inventory build` refuses an existing file before hashing.
+  - **Probe:** metadata-only on both backends (`detokenize=False`, no `decode`); per-chunk persistence; inconclusive probes refused at L1 (`engine probe-status`).
+  - **Budget:** unrounded comparisons; the notebook passes current spend (entered + elapsed runtime × rate) at L1 and F.
+  - **F gate:** `episodes run --l1-sha256` must match the Drive copy's hash.
+  - **P3:** the dependency note is corrected. Notebook pin updated.
+- **Next:** Codex re-check of the fixes; the human runs `uv run pytest` and merges (G1). Then code PR 2:
   - grounding check on the Mac: `gold build --set G`, contact sheets by eye, `gold g-record`, the G-record in DECISIONS;
   - `gold build --set P` and `--set F`, committed;
   - the notebook on an A100: L1, then F and L2.

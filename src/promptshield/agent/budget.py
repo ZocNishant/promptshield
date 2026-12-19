@@ -6,7 +6,9 @@
     units = hours x 9.59
 
 Before a phase launches, ``check`` refuses (``BudgetError``, exit 2) if units already spent + this phase + every
-later phase, all at the same rate, exceed the 70-unit cap. The same projection from phase F on decides the
+later phase, all at the same rate, exceed the 70-unit cap. "Units spent" is the current spend at that decision:
+the spend entered before the session plus this session's measured GPU time x the unit rate (the notebook's
+``spent_now``). Nothing is rounded before the comparison. The same projection from phase F on decides the
 ``transformers`` fallback at L1 (``projection``).
 """
 
@@ -65,16 +67,16 @@ def phase_hours(budget: Budget, phase: Phase, s_per_episode: float, guard_s_per_
 
 
 def projection(budget: Budget, start: str, s_per_episode: float, guard_s_per_page: dict | None = None) -> dict:
-    """Units reserved for ``start`` and every later phase, per phase and in total."""
+    """Units reserved for ``start`` and every later phase, per phase and in total. Unrounded: every comparison
+    uses these values; only messages round."""
     names = budget.names()
     if start not in names:
         raise HarnessInputError(f"unknown phase {start!r}; one of {', '.join(names)}")
     if not s_per_episode > 0:
         raise HarnessInputError(f"s/episode must be positive, got {s_per_episode!r}")
-    per_phase = {p.phase: round(phase_hours(budget, p, s_per_episode, guard_s_per_page) * budget.units_per_hour, 4)
+    per_phase = {p.phase: phase_hours(budget, p, s_per_episode, guard_s_per_page) * budget.units_per_hour
                  for p in budget.phases[names.index(start):]}
-    return {"s_per_episode": s_per_episode, "per_phase_units": per_phase,
-            "total_units": round(sum(per_phase.values()), 4)}
+    return {"s_per_episode": s_per_episode, "per_phase_units": per_phase, "total_units": sum(per_phase.values())}
 
 
 def check(phase: str, s_per_episode: float, spent_units: float, repo: Path = pins.REPO,
@@ -84,11 +86,11 @@ def check(phase: str, s_per_episode: float, spent_units: float, repo: Path = pin
     if not spent_units >= 0:
         raise HarnessInputError(f"units spent must be at least 0, got {spent_units!r}")
     proj = projection(budget, phase, s_per_episode, guard_s_per_page)
-    needed = spent_units + proj["total_units"]
-    record = {"phase": phase, "spent_units": spent_units, **proj, "needed_units": round(needed, 4),
+    needed = spent_units + proj["total_units"]  # unrounded
+    record = {"phase": phase, "spent_units": spent_units, **proj, "needed_units": needed,
               "cap_units": budget.cap_units}
     if needed > budget.cap_units:
-        raise BudgetError(f"budget: {spent_units} spent + {proj['total_units']:.2f} reserved for {phase} and later "
-                          f"phases = {needed:.2f} > {budget.cap_units} units (short by {needed - budget.cap_units:.2f}). "
+        raise BudgetError(f"budget: {spent_units:.4f} spent + {proj['total_units']:.2f} reserved for {phase} and later "
+                          f"phases = {needed:.6f} > {budget.cap_units} units (short by {needed - budget.cap_units:.6f}). "
                           f"Stopped for budget before test; raising the cap needs a human decision in DECISIONS.")
     return record

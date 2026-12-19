@@ -53,6 +53,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dataset", type=Path, default=Path("data/generated/v1"))
     args = parser.parse_args(argv)
     path = pins.REPO / pins.INVENTORY_FILE
+    if path.exists() or path.is_symlink():  # before the full-dataset fingerprint, which reads every file
+        print(f"error: {path} exists; the inventory is built once", file=sys.stderr)
+        return 2
     try:
         doc = build(args.dataset)
         with open(path, "x", encoding="utf-8") as f:
