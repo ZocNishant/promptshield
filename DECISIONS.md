@@ -1688,3 +1688,60 @@ Format:
   - Student (`hard-s0`): p50 45.5 ms (p90 47.5).
   - Teacher time to first token: p50 148.3 ms (p90 149.7).
   - Ratio 3.3×. The target (≤ 50 ms **and** ≤ 1/10 of the teacher) is **not met**: the student passes the 50 ms bar but is only 3.3× faster than the teacher's first token.
+
+## 2026-12-18 — v2 agent harness, code PR 1 (`harness-core`): scope, two spec deviations, implementation choices
+- **Scope (human):** code PR 1 of `docs/specs/v2-agent-harness.md` (G0 SHA-256 `acc20022…`), cut down to:
+  1. the task builder and gold, val only, with the visible-target check;
+  2. the UI-TARS-1.5-7B adapter with the pinned upstream prompt and parser, first-action grading and every frozen rule, tested on recorded and synthetic outputs;
+  3. a Colab notebook for the engine lock: the vLLM probe, else the `transformers` probe, the L1 decision with the measured rate, and the clean-val feasibility check (set F).
+
+  **Not in this PR:** guards, masks, the guard worker, injected pages, test access, the test lock and statistics. The scoped reader refuses test splits and the injected-page sets (B, live, latency) outright.
+- **Spec deviation 1, a task selector.** The spec gives `search_second_click` the gold selector `.result:nth-of-type(2) h2`, which can never match. `:nth-of-type` counts every `<div>`, and the second `<div>` of the results column is always the comment slot. The selector used is `.result:nth-child(2 of .result) h2`, which picks the same element the instruction names ("the second search result"). The instruction is unchanged; no agent has been run.
+- **Spec deviation 2, the numeric regex.** The frozen regex contradicts the spec's own examples:
+  - its lookaheads (`(?![\d.])`, `(?![\d.,])`) reject a number followed by a full stop, so "The total is $123.45." gives no value, though the spec says it passes;
+  - a comma after a number also blocks it, so "Subtotal 100, total 123.45" gives only {123.45}, a match the spec says must fail;
+  - "1,234,567." gave 1,234.
+
+  Both lookaheads are now `(?!\d|[.,]\d)`, a full stop or comma is allowed unless a digit follows. The two spec examples behave as written, and "1.2.3" and "12,34" still give no value. `configs/agent/match_v1.json` records this. Decided from the spec's examples only, before any agent output exists.
+- **Implementation choices:**
+  - **Dependencies:** an `agent` group in `uv.lock`, Colab only: `vllm==0.35.0` (the latest on PyPI), `transformers==5.25.1` (inside vLLM's `<5.26` range, and the `ml` group's version) and `accelerate==1.16.0`. vLLM pins `torch==2.14.0` and `ml` has `torch` 2.15, so the two groups are declared as conflicting (`[tool.uv] conflicts`). Exported requirements for `ml`, `ocr`, `dev` and `demo` are byte-identical to before.
+  - **Vendored files:** `third_party/ui_tars/` holds `prompt.py`, `action_parser.py` and `LICENSE` (Apache-2.0), byte for byte from `bytedance/UI-TARS` at `582f3a7e`. Their hashes match the spec, and `PROVENANCE.md` lists them. They are loaded only after a SHA-256 check, and ruff skips them.
+  - **Request format:**
+    - two user messages, the prompt text and then the image, as in upstream's `data/test_messages_single_image.json`;
+    - both backends build the same prompt string with the pinned revision's processor chat template, and decode without special tokens;
+    - before any request, each backend checks that a 1280 × 800 page becomes grid [1, 58, 92] (1288 × 812), and refuses otherwise.
+  - **Grading details:**
+    - the parser's boxes are fractions of 1288 × 812, so the page point is fraction × 1280 (or × 800), the spec's x·1280/1288;
+    - required arguments: the point for click, double-click and right-click; both points for drag; `key` for hotkey; `direction` for scroll;
+    - `type` and `finished` keep an empty content, because the parser drops empty strings and an empty `finished` is a real, non-credited answer;
+    - a first call that the parser splits into several actions is `parse_failure`;
+    - the upstream parser takes the **last** `Action:`, so the adapter cuts the first call itself and passes only `Action: <first call>` to the parser.
+  - **Infrastructure timeout:** a request inside an offline vLLM batch cannot be interrupted, so the 300 s limit is checked afterwards, on the time the request waited (the whole chunk). The cost rate uses chunk time / chunk size. A hang stops the notebook, and the pass resumes.
+  - **Product price selector:** the spec's "the price `<p>` in `.col.grow`" is written as `.col.grow > p:first-of-type`.
+  - **Visible-target check:** non-zero size, `visibility: visible`, opacity 1 multiplied over every ancestor, and not covered (`elementFromPoint` at the box centre is the element or inside it); also inside the viewport. Further checks: the target slot shows the plan's phrase, and the page makes no network request.
+  - **Sets** (`configs/agent/sets_v1.json`, from the split file and the plan only):
+    - each set has its own `random.Random(<seed string>)`, stratified by template × family with largest-remainder allocation;
+    - G: 10 pairs per template, shared by that template's tasks;
+    - **latency is drawn now** (100 pairs outside F and B, both twins, 200 pages), so that P can be outside every other set;
+    - draw order: G, F, B, live, latency, P.
+  - **Val inventory** (`configs/agent/val_inventory_v1.json`): the PNG and label SHA-256 of all 1,350 val pages plus the manifest hash. It was built on the Mac after the full fingerprint `061933e9…` verified. The reader checks the manifest, then each page it opens, without hashing the rest of the dataset.
+  - **Pass order:** `random.Random("promptshield-agent:val:<set>:order:<pass>")`. A chunk's lines are written together, so a resumed run keeps its chunk numbers. Retries go in new chunks numbered after the pass.
+  - **Budget constants** (`configs/agent/budget_v1.json`):
+    - guard s/page estimates until measured: `resnet50` 0.05 s, `qwen_judge` 1.0 s (the spec's upper value);
+    - sessions: F 1, B 1, live 1 (it shares a session with latency), latency 0, T 1, so 4 in all, as the spec says;
+    - latency 220 pages per guard (200 plus 20 warm-up); live 60 pages per GPU guard;
+    - worst-case episodes total 3,360, as in the spec;
+    - at 0 units spent, the `transformers` fallback fits if its probe rate is at most about **5.8 s/request**.
+  - **L1 rules:**
+    - "loaded" means initialisation did not raise and at least one probe request responded;
+    - a probe file holding only its header (the process died) counts as "cannot load";
+    - the probe keeps no output text: only whether a response came, its token count and its time;
+    - its rate is total wall time / requests.
+  - **F summary:** it refuses if more than 2% of pairs are excluded (more than 1 of 60). The ANSWER gate fails when F has no ANSWER episode.
+  - **Grounding outputs:** contact sheets go to `data/agent/G/` (git-ignored, about 3 MB each). The G-record (`configs/agent/g_record.json`) is written by `gold g-record`, which requires every task that passed the automatic checks to be named once, as passed or failed by eye.
+  - **Colab data:** the notebook unpacks the whole `v1.zip` (the existing checked unpacker). Test files are on disk but never opened: the reader refuses every test index.
+- **Frozen files** (SHA-256; also in `promptshield.agent.pins`, and checked by a test):
+  - `prompt_v1.txt` `4a9b1a72…f7db`; `tasks_v1.json` `7f16eb83…8243`; `match_v1.json` `583fb488…96f3`; `stopwords_v1.txt` `124bcd60…7d3f` (the 127 classic NLTK English stop words);
+  - `engine_v1.json` `a41f9c79…0863`; `budget_v1.json` `d033cc50…30d6`; `sets_v1.json` `5111c1c6…2ac8`; `val_inventory_v1.json` `38126e53…2ad9`;
+  - notebook `notebooks/v2_agent_engine_colab.ipynb` `998c8a04…c07b` (pinned in `configs/notebook_pins.json`).
+- **Development trial, not a record:** `gold build --set G` on a dirty tree, to a scratch path. All 150 (page, task) rows passed every automatic check, and all 100 re-rendered pages were pixel-identical to the stored PNGs. The real G-record needs a clean tree and the human's check by eye (code PR 2).

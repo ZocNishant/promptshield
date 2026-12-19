@@ -24,6 +24,13 @@ requires = ["uv_build>=0.13.5,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
+# v2 agent harness, Colab only (docs/specs/v2-agent-harness.md "Engine"): vLLM pins its own torch, so this group
+# conflicts with `ml` and carries the transformers fallback's versions too. Install with `uv sync --group agent`.
+agent = [
+    "accelerate==1.16.0",
+    "transformers==5.25.1",
+    "vllm==0.35.0",
+]
 api = [
     "openai>=3.63.0",
 ]
@@ -53,6 +60,9 @@ ocr = [
     "rapidocr>=3.10.0",
 ]
 
+[tool.uv]
+conflicts = [[{ group = "agent" }, { group = "ml" }]]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--import-mode=importlib"
@@ -67,6 +77,8 @@ markers = [
 line-length = 120
 extend-include = ["*.ipynb"]  # explicit: notebooks are linted, locally and in CI
 target-version = "py311"
+# vendored verbatim from bytedance/UI-TARS (third_party/ui_tars/PROVENANCE.md); hash-checked, never restyled
+extend-exclude = ["third_party/ui_tars"]
 
 [tool.ruff.lint.per-file-ignores]
 # vendored verbatim from efficient-kan (see its header); not restyled, so the code stays diffable against upstream

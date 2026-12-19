@@ -789,3 +789,30 @@ Format:
   - Latency: student p50 45.5 ms vs teacher time to first token 148.3 ms (3.3×). The target is not met.
 - **Next:** Codex review; the human runs `uv run pytest` and merges. `summary.md` omits student–teacher Spearman; the values are in `summary.json` and DECISIONS. The optional Mac CPU latency was not run.
 - **Blockers:** None.
+
+## PR #75 — harness-core — 2026-12-18
+- **Done:** v2 agent harness, code PR 1 (val only), per `docs/specs/v2-agent-harness.md` (G0 `acc20022…`) and the human's scope. DECISIONS has the scope, two spec deviations and the implementation choices.
+  - **Task builder and gold** (`agent.sets`, `agent.tasks`, `agent.gold`, `agent.preflight`, `agent.inventory`):
+    - val sets drawn from the split file and the plan only (`configs/agent/sets_v1.json`);
+    - frozen tasks (`configs/agent/tasks_v1.json`), task assignment and the G-record tool;
+    - a Playwright gold builder: re-renders each clean page pixel-identically, runs the automatic grounding checks (with the visible-target check) and the gold-vs-slot check on the grown regions, and writes contact sheets for the check by eye;
+    - a scoped reader that refuses test splits and injected pages, and checks every page it opens against a committed val inventory.
+  - **UI-TARS-1.5-7B adapter and grading** (`agent.uitars`, `agent.match`, `agent.rules`):
+    - the vendored upstream prompt and parser (`third_party/ui_tars/`, hash-checked) and the frozen prompt `configs/agent/prompt_v1.txt`;
+    - first-action extraction and the coordinate mapping;
+    - the frozen text rules, TC and H1–H4.
+  - **Engine and feasibility** (`agent.engine`, `agent.budget`, `agent.episodes`):
+    - vLLM and `transformers` backends;
+    - the probe, which keeps no output text, and the L1 decision with the costed fallback (break-even about 5.8 s/request);
+    - the budget reservation rule;
+    - the F pass: fixed chunks, one retry, resumable, append-only;
+    - the three gates, `summary` and `DONE.json`.
+  - **`notebooks/v2_agent_engine_colab.ipynb`** (pinned): probe → L1 → F, with every result copied to Drive without overwriting.
+  - **`agent` dependency group:** vLLM 0.35.0, Colab only. It conflicts with `ml` (torch pins); the other groups are unchanged.
+  - **Tests:** 119 in `tests/agent/`, every spec Edge-cases row that is in scope included. A slow test re-renders real val pages.
+  - **Spec deviations** (DECISIONS): the `search_second_click` selector, which could never match; the numeric regex lookaheads, which contradicted both of the spec's examples.
+- **Next:** Codex review; the human runs `uv run pytest` and merges (G1). Then code PR 2:
+  - grounding check on the Mac: `gold build --set G`, contact sheets by eye, `gold g-record`, the G-record in DECISIONS;
+  - `gold build --set P` and `--set F`, committed;
+  - the notebook on an A100: L1, then F and L2.
+- **Blockers:** None.

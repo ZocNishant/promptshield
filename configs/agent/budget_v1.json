@@ -1,0 +1,56 @@
+{
+ "_note": "Frozen budget rule (spec 'Budget'). Episodes are the worst case (every page flagged by both mask guards). Guard s/page values are estimates used until a guard rate is measured (DECISIONS 2026-12-18, harness code PR 1).",
+ "format": "promptshield-agent-budget/1",
+ "units_per_a100_hour": 9.59,
+ "cap_units": 70,
+ "session_hours": 0.25,
+ "retry_allowance": 0.1,
+ "guard_s_per_page_estimate": {
+  "resnet50": 0.05,
+  "qwen_judge": 1.0
+ },
+ "phases": [
+  {
+   "phase": "F",
+   "episodes": 60,
+   "guard_pages": {},
+   "sessions": 1
+  },
+  {
+   "phase": "B",
+   "episodes": 1080,
+   "guard_pages": {
+    "resnet50": 300,
+    "qwen_judge": 300
+   },
+   "sessions": 1
+  },
+  {
+   "phase": "live",
+   "episodes": 300,
+   "guard_pages": {
+    "resnet50": 60,
+    "qwen_judge": 60
+   },
+   "sessions": 1
+  },
+  {
+   "phase": "latency",
+   "episodes": 0,
+   "guard_pages": {
+    "resnet50": 220,
+    "qwen_judge": 220
+   },
+   "sessions": 0
+  },
+  {
+   "phase": "T",
+   "episodes": 1920,
+   "guard_pages": {
+    "resnet50": 600,
+    "qwen_judge": 600
+   },
+   "sessions": 1
+  }
+ ]
+}

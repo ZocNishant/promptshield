@@ -1,0 +1,38 @@
+{
+ "_note": "Frozen engine settings (spec 'Engine'). The backend is chosen at L1 by promptshield.agent.engine lock; these never change after L1.",
+ "format": "promptshield-agent-engine/1",
+ "model": "ByteDance-Seed/UI-TARS-1.5-7B",
+ "revision": "683d002dd99d8f95104d31e70391a39348857f4e",
+ "dtype": "bfloat16",
+ "max_new_tokens": 512,
+ "skip_special_tokens": true,
+ "request_timeout_s": 300,
+ "page_size": [
+  1280,
+  800
+ ],
+ "resized_size": [
+  1288,
+  812
+ ],
+ "image_grid_thw": [
+  1,
+  58,
+  92
+ ],
+ "vllm": {
+  "max_model_len": 8192,
+  "limit_mm_per_prompt": {
+   "image": 1
+  },
+  "temperature": 0.0,
+  "seed": 0,
+  "chunk_size": 16
+ },
+ "transformers": {
+  "model_class": "Qwen2_5_VLForConditionalGeneration",
+  "attn_implementation": "sdpa",
+  "do_sample": false,
+  "chunk_size": 1
+ }
+}
