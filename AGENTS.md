@@ -5,14 +5,14 @@ Rules for every AI agent (Claude, Gemini, Codex, Copilot, etc.) working in this 
 ## Rules
 
 1. **One writer per branch.** Only one agent edits a given branch at a time. If another agent is working on a branch, do not commit to it — make your own branch.
-2. **Follow [ROADMAP.md](ROADMAP.md)** (current phase under 'Now'). [PLAN.md](PLAN.md) is history.
+2. **Follow [ROADMAP.md](ROADMAP.md)** (current phase under 'Now'). [PLAN.md](PLAN.md) is history. Do not start a later phase or add work that isn't in ROADMAP.md without asking the human first.
 3. **Never modify data splits.** Train/validation/test splits are fixed once created. Do not regenerate, reshuffle, re-seed, move, or edit them. If a split looks wrong, stop and tell the human.
 4. **Log choices in DECISIONS.md.** Any non-obvious choice (model, hyperparameter, library, threshold, data format, metric) gets a dated entry in [DECISIONS.md](DECISIONS.md) with what was chosen and why.
 5. **Authoring sessions end by updating PROGRESS.md.** If your session changed files on a branch, update [PROGRESS.md](PROGRESS.md) before you stop: what was done, what's left, and anything blocking. Keep **one entry per PR**: update that PR's entry rather than adding another. A PROGRESS.md update may be its own commit in the PR.
 6. **Codex reviews on GitHub and edits nothing.** Codex posts one GitHub review per round with `gh pr review <n> --comment`, each finding tagged P1, P2 or P3. It never edits files (including PROGRESS.md) and never commits.
 7. **Codex is the only independent reviewer.** Agents do not start extra reviewer subagents.
 8. **Sync before editing.** Run `git pull --ff-only` before editing an existing branch; the human may have pushed to it.
-9. **Plans are frozen once their PRs merge.** Later changes go only to the spec and DECISIONS.md, not back into the plan.
+9. **Historical plans are frozen; ROADMAP.md is living.** PLAN.md and merged specs are frozen; later changes go to the spec and DECISIONS.md. ROADMAP.md is living: phase changes ('Now') and targets are updated there by PR.
 10. **New specs start from [docs/specs/TEMPLATE.md](docs/specs/TEMPLATE.md).** Fill every required heading.
 11. **No "cosmetic" visual flaws.** In rendering or dataset PRs, any visual flaw seen in a sample (overlap, clipping, covered text, odd spacing) is a finding to report and fix, never "cosmetic", unless the human says so.
 12. **Every task starts as a GitHub issue.** One issue = one branch = one PR; the PR says "Closes #N".
