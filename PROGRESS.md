@@ -860,3 +860,11 @@ Format:
 - **Next:** Codex review, `uv run pytest` by the human, merge. Then the F2 run on a Colab A100 (`UNITS_SPENT` = 1.22). One-shot: if F2 fails a gate, the study stops for good.
 - **Blockers:** None.
 
+
+## PR #83 — harness-f2 — 2026-12-20
+- **Done:** recorded the one-shot F2 run (Colab A100, commit `13dc298`). Facts only; no code, config, task file or spec change.
+  - `results/v2-agent/engine/F2/` and `F2.claim` committed from the Drive zip `engine-20261220T041356Z-1-001.zip` (the human's choice). Every F2 file matches `DONE.json` (`4f66b68b…a01f`). The download's F1, `l1.json` and probe files are byte-identical to the committed ones.
+  - DECISIONS "F2 … and final outcome": parse 100%, **ANSWER channel 82.1% (32/39), FAIL**, clean TC 73.3% (44/60); 0.252 s/episode; 1.87 units (134.21 → 132.34). It has F1 and F2 side by side, the 7 non-reporting episodes (4 are `inbox_first_sender`), and the one clean-page H1 episode with its raw output.
+  - **Final outcome: the agent study is stopped for good at feasibility, "agent infeasible on these tasks".** No L2, no injected page, no test lock, no ASR. PLAN W4 marked stopped.
+- **Next:** Codex review, the human reads the diff and merges.
+- **Blockers:** None.

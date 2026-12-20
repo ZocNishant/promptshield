@@ -53,5 +53,6 @@ v1 shipped lean versions of Steps 4–8 at a single seed. What is left of them i
   - **Dropped (2026-12-18, before any test score):** Stage B. Its design stays in the spec, unexecuted. Optional arms (`soft-shuffled`, `soft-pure`, T = 2) are not run. See DECISIONS.
 - [ ] **W2–3 — External eval.** Evaluate the localizer on an external benchmark with evidence boxes (candidate: "Beyond the Verdict", arXiv 2609.05535) and/or WAInjectBench.
 - [ ] **W4 — Agent demo.** Open-weights browser agent on a few pages, with and without PromptShield. Attack success rate + task completion; 2-min video. Spec: docs/specs/v2-agent-harness.md
+  - **Stopped for good (2026-12-20) at feasibility:** F1 and F2 (Amendment A1, one-shot) both failed the ANSWER-channel gate (75.0%, 82.1%; ≥ 95% needed). "Agent infeasible on these tasks." No injected page was run, so there is no attack-success or with/without-PromptShield result. See DECISIONS.
 - [ ] **W4 — Write-up.** v2 paper (arXiv), blog/LinkedIn post.
 - **Deferred.** Family-scaling study, 3 seeds (Step 5), 2b real backgrounds.
