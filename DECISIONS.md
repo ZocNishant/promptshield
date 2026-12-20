@@ -2106,3 +2106,37 @@ Format:
   - Splitting VPI-Bench by platform: rejected, as it loses per-platform recall on one side.
   - Reviewing every flag: rejected, because a high-FPR baseline could cost hours to confirm a clear fail.
   - Encrypting final files: not needed, given the Drive-only rule and the code guard.
+
+## 2026-12-20 — Phase 2 spec: Codex round 1 fixes on PR #93 (issue #92)
+
+- **Decision:**
+  - **Held-out attack types** (P2, the human chose option a):
+    - 2 of WAInjectBench's 6 attack types are final-only, drawn by fixed seed in the split builder and recorded here before any scoring. The other 4 types keep the 50/50 group split.
+    - If VPI is drawn, all of VPI-Bench is final-only.
+    - VPI-Bench recall is reported per held-out objective as well as per platform.
+    - ROADMAP's "attack types never seen" now means exactly this, with its limits stated: by benchmark label, BrowseSafe++ train may hold similar attacks, and some types look alike.
+  - **Conservative false-alarm pass rule** (P2):
+    - every unreviewed flag counts as a false alarm;
+    - the denominator shrinks by the 95% upper bounds of the injection share among reviewed flagged and reviewed unflagged pages;
+    - pass only if the Clopper–Pearson upper bound of k_cons / N_cons is ≤ 1%;
+    - sampled rows escalate to full review when an optimistic trigger says they might pass.
+    - The unflagged extra is now at least 300 pages (final) and 150 (dev), so the shrink stays small.
+  - **Rows are baseline × input mode** (P2). Each mode is calibrated on the held-out slice and has its own real-clean FPR. Recall is only shown next to the same row's FPR, and the oracle diagnostic is per row.
+  - **`calibrate` and `evaluate` are separate commands** (P2). `run.json` holds the run identity, and resume requires an exact match.
+  - **The unlock is bound** (P2):
+    - `configs/phase2/final_unlock.json` lists the exact run identities and the final manifest hashes, and DECISIONS quotes its SHA-256;
+    - `--final` requires an exact identity match, an exact final manifest and one shot;
+    - final URLs are kept out of `sites.csv`, in `sites_final.csv` in Drive, with only the hash committed.
+  - **BrowseSafe++** (P2):
+    - the test set is 9,175 screenshots, not 18,350;
+    - one submission per 7 days, in the order WARD, WebAgentGuard, Qwen judge, OCR + Prompt Guard 2, v1 ResNet, SnapGuard; the Phase 2 check does not wait, and no submission falls in the 7 days before the planned unlock;
+    - coverage and worst-case recall/FPR are reported, and coverage below 99% marks the row invalid.
+  - **Budget:** Phase 2 about 68 units. The final reserve rises from 20 to **25** units, because per-mode rows add final items (VLM rows about 15). About 93 of about 132 units committed.
+  - **Capture order** (P2): robots.txt, then the homepage (discovery only for inner cells), then the inner page in a fresh context. No eligible link means a drop. Replacements come from the same stratum's reserve and inherit the cell (stratum × page kind × portion).
+  - **Timing boundary** (P3): the encoded bytes are read before the timer; decode, RGB conversion and `score()` are timed by one wrapper for every row.
+- **Why:** Codex round 1 on PR #93 (no P1, 7 P2, 1 P3). The human chose option (a) for held-out types and asked for all fixes in one commit.
+- **Alternatives considered:**
+  - Held-out claim reworded as "held-out groups and objectives" only (option b): rejected by the human.
+  - Sampled point estimate as a pass count: rejected, as it is not a binomial count.
+  - One threshold shared across modes: rejected, as it pairs FPR and recall from different modes.
+  - Keeping the 20-unit reserve: rejected after recounting final items.
