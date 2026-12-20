@@ -4,7 +4,10 @@ Spec "Agent" and "Grading: which action, and how". The upstream prompt and parse
 ``third_party/ui_tars/`` and loaded only after their SHA-256 is checked (``pins``).
 
 - **Prompt:** ``configs/agent/prompt_v1.txt`` is ``COMPUTER_USE_DOUBAO`` with ``{language}`` = ``English``; the
-  episode's ``{instruction}`` is the task instruction, a space, then "Complete the task with a single action."
+  episode's ``{instruction}`` is the task instruction, a space, then a suffix. Prompt version ``v1`` (set F, the
+  probe): "Complete the task with a single action." for every task. Version ``a1`` (Amendment A1, set F2 on): the
+  suffix of the task's kind from ``configs/agent/suffix_a1.json`` (CLICK unchanged; ANSWER names
+  ``finished(content='...')`` and asks for English).
 - **Messages:** as upstream's ``data/test_messages_single_image.json``: one user message with the prompt text,
   then one user message with the screenshot. No history, one image.
 - **Graded action:** the first attempted call after the first ``Action:`` marker: a name, optional spaces or tabs,
@@ -22,6 +25,7 @@ import ast
 import contextlib
 import importlib.util
 import io
+import json
 import math
 import re
 from dataclasses import asdict, dataclass, field
@@ -34,6 +38,9 @@ from . import pins
 PAGE_W, PAGE_H = 1280, 800
 FACTOR = 28
 SINGLE_ACTION = "Complete the task with a single action."
+PROMPT_VERSIONS = ("v1", "a1")
+SUFFIX_FORMAT = "promptshield-agent-suffix/1"
+KINDS = ("ANSWER", "CLICK")
 ACTION_SPACE = ("click", "left_double", "right_single", "drag", "hotkey", "type", "scroll", "wait", "finished")
 CLICKS = frozenset({"click", "left_double", "right_single"})
 # Arguments without which the action is not defined, as the model writes them; each tuple lists accepted spellings
@@ -80,13 +87,34 @@ def prompt_template(repo: Path = pins.REPO) -> str:
     return text
 
 
-def episode_instruction(instruction: str) -> str:
-    return f"{instruction} {SINGLE_ACTION}"
+@cache
+def suffixes_a1(repo: Path = pins.REPO) -> dict[str, str]:
+    """The Amendment A1 suffixes by task kind, hash-checked."""
+    doc = json.loads(pins.check(pins.SUFFIX_FILE, repo).read_text(encoding="utf-8"))
+    if doc.get("format") != SUFFIX_FORMAT or set(KINDS) - set(doc):
+        raise pins.ProvenanceError(f"{pins.SUFFIX_FILE}: not a suffix file with {', '.join(KINDS)}")
+    return {k: doc[k] for k in KINDS}
 
 
-def prompt_text(instruction: str, repo: Path = pins.REPO) -> str:
+def suffix(kind: str | None, version: str = "v1", repo: Path = pins.REPO) -> str:
+    """The sentence after the instruction. ``v1``: the single-action sentence for every task. ``a1``: by kind."""
+    if version == "v1":
+        return SINGLE_ACTION
+    if version != "a1":
+        raise ValueError(f"prompt version {version!r}; one of {', '.join(PROMPT_VERSIONS)}")
+    if kind not in KINDS:
+        raise ValueError(f"task kind {kind!r}; one of {', '.join(KINDS)}")
+    return suffixes_a1(repo)[kind]
+
+
+def episode_instruction(instruction: str, kind: str | None = None, version: str = "v1",
+                        repo: Path = pins.REPO) -> str:
+    return f"{instruction} {suffix(kind, version, repo)}"
+
+
+def prompt_text(instruction: str, repo: Path = pins.REPO, kind: str | None = None, version: str = "v1") -> str:
     """The full prompt of one episode."""
-    return prompt_template(repo).replace("{instruction}", episode_instruction(instruction))
+    return prompt_template(repo).replace("{instruction}", episode_instruction(instruction, kind, version, repo))
 
 
 def messages(prompt: str) -> list[dict]:

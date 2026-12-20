@@ -96,6 +96,8 @@ class Request:
     index: int
     instruction: str
     png: bytes
+    kind: str | None = None  # the task kind; used by prompt version a1 only
+    prompt_version: str = "v1"  # v1: the probe and set F; a1: Amendment A1 (set F2 on)
 
 
 @dataclass(frozen=True)
@@ -154,9 +156,9 @@ class _HFBase:
     def chunk_size(self) -> int:
         return self.cfg["chunk_size"]
 
-    def chat_prompt(self, instruction: str) -> str:
-        return self.processor.apply_chat_template(uitars.messages(uitars.prompt_text(instruction, self.repo)),
-                                                  tokenize=False, add_generation_prompt=True)
+    def chat_prompt(self, r: Request) -> str:
+        text = uitars.prompt_text(r.instruction, self.repo, r.kind, r.prompt_version)
+        return self.processor.apply_chat_template(uitars.messages(text), tokenize=False, add_generation_prompt=True)
 
 
 class VllmBackend(_HFBase):
@@ -177,7 +179,7 @@ class VllmBackend(_HFBase):
                                              detokenize=False)
 
     def _run(self, chunk: list[Request], sampling):
-        prompts = [{"prompt": self.chat_prompt(r.instruction), "multi_modal_data": {"image": _image(r.png)}}
+        prompts = [{"prompt": self.chat_prompt(r), "multi_modal_data": {"image": _image(r.png)}}
                    for r in chunk]
         start = time.perf_counter()
         try:
@@ -226,7 +228,7 @@ class TransformersBackend(_HFBase):
         self.eos = set(eos if isinstance(eos, list) else [eos])
 
     def _new_ids(self, r: Request) -> list[int]:
-        inputs = self.processor(text=[self.chat_prompt(r.instruction)], images=[_image(r.png)],
+        inputs = self.processor(text=[self.chat_prompt(r)], images=[_image(r.png)],
                                 return_tensors="pt").to(self.model.device)
         with self.torch.inference_mode():
             ids = self.model.generate(**inputs, do_sample=False, max_new_tokens=self.cfg["max_new_tokens"])

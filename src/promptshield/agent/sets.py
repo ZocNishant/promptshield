@@ -15,10 +15,16 @@ allocation: each stratum gets ``floor(n * size / total)``; the leftover pairs go
 fractional parts, ties in sorted (template, family) order; within a stratum, ``rng.sample`` over sorted pair ids,
 strata visited in sorted order. DECISIONS 2026-12-18 (harness code PR 1).
 
+**F2** (Amendment A1, DECISIONS 2026-12-19): 60 val pairs, clean twins only, seed ``promptshield-agent:val:F2``,
+the same allocation rule, drawn from the val pairs outside **every** v1 set (G, F, B, live, latency, P). It is
+written to its own file, ``configs/agent/sets_a1.json``; ``sets_v1.json`` is unchanged.
+
 Image index convention (generator): the clean twin of pair p is image 2p, the injected twin 2p + 1.
 
     uv run python -m promptshield.agent.sets write   # once; refuses if the file exists
     uv run python -m promptshield.agent.sets check   # recompute and compare with the committed file
+    uv run python -m promptshield.agent.sets write-a1   # set F2, once; refuses if the file exists
+    uv run python -m promptshield.agent.sets check-a1
 """
 
 import argparse
@@ -52,7 +58,18 @@ SEEDS = {
 SIZES = {"G": 10, "F": 60, "B": 150, "live": 30, "latency": 100, "P": 20}  # G: per template; latency: pairs
 TWINS = {"G": ["clean"], "F": ["clean"], "B": ["clean", "injected"], "live": ["clean", "injected"],
          "latency": ["clean", "injected"], "P": ["clean"]}
-VAL_SETS = tuple(SEEDS)
+V1_SETS = tuple(SEEDS)
+FORMAT_A1 = "promptshield-agent-sets-a1/1"
+SEEDS_A1 = {"F2": "promptshield-agent:val:F2"}
+SIZES_A1 = {"F2": 60}
+TWINS_A1 = {"F2": ["clean"]}
+TWINS = {**TWINS, **TWINS_A1}
+VAL_SETS = (*V1_SETS, *SEEDS_A1)
+
+
+def file_of(name: str) -> str:
+    """The pinned sets file that holds set ``name``."""
+    return pins.SETS_A1_FILE if name in SEEDS_A1 else pins.SETS_FILE
 
 
 def clean_index(pair_id: int) -> int:
@@ -124,7 +141,34 @@ def draw(strata: dict[int, tuple[str, str]]) -> dict[str, list[int] | dict[str, 
 def build(repo: Path = pins.REPO) -> dict:
     sets = draw(val_strata(repo))
     return {"format": FORMAT, "split_file_sha256": V1_SPLIT_FILE_SHA256, "seeds": SEEDS, "sizes": SIZES,
-            "twins": TWINS, "sets": sets}
+            "twins": {k: TWINS[k] for k in V1_SETS}, "sets": sets}
+
+
+def v1_pairs(v1: dict) -> set[int]:
+    """Every pair id in any v1 val set (G's union over templates)."""
+    out: set[int] = set()
+    for s in v1.values():
+        out |= {p for ps in s.values() for p in ps} if isinstance(s, dict) else set(s)
+    return out
+
+
+def draw_a1(strata: dict[int, tuple[str, str]], v1: dict) -> dict[str, list[int]]:
+    """Set F2 from ``pair_id -> (template, family)``, outside every v1 val set."""
+    used = v1_pairs(v1)
+    pool = {p: s for p, s in strata.items() if p not in used}
+    return {"F2": stratified_sample(pool, SIZES_A1["F2"], random.Random(SEEDS_A1["F2"]))}
+
+
+def build_a1(repo: Path = pins.REPO) -> dict:
+    v1 = load(repo)["sets"]
+    split = json.loads((Path(repo) / SPLIT_FILE).read_text(encoding="utf-8"))
+    a1 = draw_a1(val_strata(repo), v1)
+    test_pairs = set(split["pair_ids"]["test_id"]) | set(split["pair_ids"]["test_ood"])
+    if set(a1["F2"]) & (test_pairs | v1_pairs(v1)):
+        raise HarnessInputError("set F2 meets a test pool or a v1 set: a bug; stop")
+    return {"format": FORMAT_A1, "split_file_sha256": V1_SPLIT_FILE_SHA256,
+            "v1_sets_sha256": pins.PINNED[pins.SETS_FILE], "excludes": list(V1_SETS), "seeds": SEEDS_A1,
+            "sizes": SIZES_A1, "twins": TWINS_A1, "sets": a1}
 
 
 def render(doc: dict) -> str:
@@ -140,11 +184,20 @@ def load(repo: Path = pins.REPO) -> dict:
     return doc
 
 
+@cache
+def load_a1(repo: Path = pins.REPO) -> dict:
+    """The committed Amendment A1 sets file (F2), hash-checked."""
+    doc = json.loads(pins.check(pins.SETS_A1_FILE, repo).read_text(encoding="utf-8"))
+    if doc.get("format") != FORMAT_A1 or doc.get("v1_sets_sha256") != pins.PINNED[pins.SETS_FILE]:
+        raise HarnessInputError(f"{pins.SETS_A1_FILE}: not an A1 sets file over the pinned v1 sets")
+    return doc
+
+
 def pairs(name: str, repo: Path = pins.REPO) -> list[int]:
     """The pair ids of one set, sorted (G: the union over templates)."""
     if name not in VAL_SETS:
         raise HarnessInputError(f"unknown set {name!r}; one of {', '.join(VAL_SETS)} (test sets come with the lock)")
-    s = load(repo)["sets"][name]
+    s = (load_a1(repo) if name in SEEDS_A1 else load(repo))["sets"][name]
     return sorted({p for ps in s.values() for p in ps}) if isinstance(s, dict) else list(s)
 
 
@@ -162,12 +215,15 @@ def pages(name: str, repo: Path = pins.REPO) -> list[int]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m promptshield.agent.sets", description=__doc__.split("\n")[0])
-    parser.add_argument("command", choices=["write", "check"])
+    parser.add_argument("command", choices=["write", "check", "write-a1", "check-a1"])
     args = parser.parse_args(argv)
-    path = pins.REPO / pins.SETS_FILE
+    a1 = args.command.endswith("-a1")
+    path = pins.REPO / (pins.SETS_A1_FILE if a1 else pins.SETS_FILE)
     try:
-        text = render(build())
-        if args.command == "write":
+        if args.command == "write-a1" and (path.exists() or path.is_symlink()):
+            raise FileExistsError(f"{path} exists; the F2 set is drawn once")
+        text = render(build_a1() if a1 else build())
+        if args.command.startswith("write"):
             with open(path, "x", encoding="utf-8") as f:  # never overwrite the frozen sets
                 f.write(text)
             print(f"wrote {path}")
