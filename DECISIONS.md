@@ -2140,3 +2140,26 @@ Format:
   - Sampled point estimate as a pass count: rejected, as it is not a binomial count.
   - One threshold shared across modes: rejected, as it pairs FPR and recall from different modes.
   - Keeping the 20-unit reserve: rejected after recounting final items.
+
+## 2026-12-20 — Phase 2 spec: Codex re-check fixes on PR #93 (issue #92)
+
+- **Decision:**
+  - **FPR pass rule: worst case, exact bound** (P2). Supersedes the round-1 conservative bound.
+    - Every unreviewed flag counts as a false alarm: k_wc = reviewed `clean` flags + unreviewed flags.
+    - Pass only if the exact one-sided 95% Clopper–Pearson upper bound of k_wc / N_kept is ≤ 1%. N_kept is the set after reviewed removals; the q_f / q_u denominator shrink is dropped.
+    - A row that fails only because of unreviewed flags (it would pass with reviewed `clean` flags alone) has every flag reviewed before pass/fail is decided.
+    - Sampled point estimates are reported as labelled estimates and are never a pass/fail input.
+    - Unreviewed unflagged pages count as clean in N_kept. This is a stated assumption, with the unflagged extra's injection share reported next to the bound.
+  - **Final unlock verified in the runner's own checkout** (P2).
+    - The final run uses a runner commit that already contains the merged `configs/phase2/final_unlock.json`, with a clean tree.
+    - The runner checks, at `HEAD` only: the file is committed, its SHA-256 matches the DECISIONS entry at `HEAD`, and the row's model, weights, thresholds and adapter-config hashes, revision and input mode, and the final manifest hash, are listed exactly. It never fetches or looks up later commits.
+    - The unlock file no longer lists a git commit (a commit cannot name itself); `run.json` records `HEAD`.
+  - **Capture: exact host** (P2).
+    - The host is the start URL's exact host. `robots.txt` of that host is checked before every navigation, redirect targets included.
+    - Inner links are eligible only on the same exact host.
+    - Any redirect to a different host is dropped as `cross-host redirect` and replaced within its cell.
+- **Why:** Codex re-check of `05ccadc` on PR #93 (3 P2). The round-1 bound mixed a worst-case numerator with an estimated denominator shrink, so it was not an exact bound; an unlock check that looks up later commits could accept code that was not reviewed; robots rules and redirects are per host, not per registered domain.
+- **Alternatives considered:**
+  - Keeping the q_f / q_u denominator shrink: dropped, as it puts an estimate inside the pass/fail bound.
+  - Treating `www.` and the bare domain as one host: rejected; the cost is a higher drop rate, absorbed by the reserve and reported per reason.
+- **Next:** the human reads the diff and merges; no further Codex round. Then the follow-up issues in the spec's order.

@@ -73,7 +73,7 @@ Inputs by benchmark:
 - **Speed:** ≤ 200 ms median per screenshot on one consumer GPU, and ≤ 1 s on a laptop CPU. Both include OCR and masking.
 - **False alarms:** ≤ 1% of real clean captures flagged; stretch goal 0.5%. (Changed 2026-12-20, issue #92.)
   - **Headline:** measured on the **locked final 2,000 pages** of the real clean set, once, at the end of Phase 3. Pass/fail uses a one-sided 95% upper bound, which must be ≤ 1%. With 2,000 fully reviewed pages, up to 12 false alarms pass; with 361 pages only 0 would. Phase 2 and Phase 3 steer on the 1,000 dev pages.
-  - Flagged pages get a blind human look before they count as false alarms. Where review is sampled, the bound counts every unreviewed flag as a false alarm, and shrinks the denominator for injections that may hide among unreviewed pages (Codex round 1, PR #93).
+  - Flagged pages get a blind human look before they count as false alarms. Pass/fail uses the exact Clopper–Pearson bound with every unreviewed flag counted as a false alarm; a row that fails only because of unreviewed flags has all its flags reviewed first. Sampled review gives labelled estimates only (Codex round 1 and re-check, PR #93).
   - **Secondary:** WAInjectBench's plain-view clean pages (split dev/final like the rest), CONDITIONAL with WAInjectBench.
   - Report BrowseSafe++ reconstructed controls separately, never pooled with real captures.
   - Measure the per-task false-alarm rate on clean agent trajectories.
