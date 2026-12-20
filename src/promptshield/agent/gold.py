@@ -18,7 +18,7 @@ Modes:
   writes one contact sheet per task (instruction, the 10 pages, ``R_gold`` outlined) to ``data/agent/G/``
   (git-ignored) for the check by eye.
 - ``g-record``: combines the automatic results with the human's by-eye verdicts into the G-record.
-- ``build --set P|F``: one row per page with its assigned task (needs the G-record). A failing page is excluded
+- ``build --set P|F|F2``: one row per page with its assigned task (needs the G-record). F2: Amendment A1. A failing page is excluded
   and listed; more than 2% failing stops the build (exit 2, nothing written).
 
 Only clean val pages exist in this PR (the reader refuses anything else).
@@ -177,7 +177,7 @@ def header(set_name: str, git, versions: dict, g_record: dict | None, extra: dic
     return {
         "format": ROWS_FORMAT, "set": set_name, "git_commit": git.commit, "git_dirty": git.dirty,
         "tasks_sha256": pins.PINNED[pins.TASKS_FILE], "match_sha256": pins.PINNED[pins.MATCH_FILE],
-        "sets_sha256": pins.PINNED[pins.SETS_FILE], "inventory_sha256": pins.PINNED[pins.INVENTORY_FILE],
+        "sets_sha256": pins.PINNED[sets.file_of(set_name)], "inventory_sha256": pins.PINNED[pins.INVENTORY_FILE],
         "g_record_sha256": g_record["_sha256"] if g_record else None, **versions, **extra,
     }
 

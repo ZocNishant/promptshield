@@ -1,7 +1,7 @@
 """One preflight before any page is read, and the split-scoped reader (spec "Sets, gates and the test lock").
 
 ``check(split, purpose, dataset)`` returns a ``ScopedReader`` that opens PNGs and labels only for the pages of
-``purpose`` and raises on any other index. In this PR only clean val purposes exist: ``G``, ``P`` and ``F``.
+``purpose`` and raises on any other index. Only clean val purposes exist before L2: ``G``, ``P``, ``F`` and ``F2`` (Amendment A1).
 
 - **Test splits are refused** (exit 2): the test lock and its preflight come in a later PR. No code here can
   open a test page.
@@ -23,7 +23,7 @@ from . import inventory, pins, sets
 from .errors import HarnessInputError
 
 TEST_SPLITS = ("test_id", "test_ood")
-PURPOSES = ("G", "P", "F")  # clean val only, until L2 (later PRs add B, live and latency)
+PURPOSES = ("G", "P", "F", "F2")  # clean val only, until L2 (later PRs add B, live and latency); F2: Amendment A1
 
 
 class PreflightError(HarnessInputError):

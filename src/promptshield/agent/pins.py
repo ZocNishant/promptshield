@@ -27,6 +27,8 @@ STOPWORDS_FILE = "configs/agent/stopwords_v1.txt"
 ENGINE_FILE = "configs/agent/engine_v1.json"
 BUDGET_FILE = "configs/agent/budget_v1.json"
 SETS_FILE = "configs/agent/sets_v1.json"
+SETS_A1_FILE = "configs/agent/sets_a1.json"  # set F2, Amendment A1
+SUFFIX_FILE = "configs/agent/suffix_a1.json"  # the A1 episode-instruction suffixes
 INVENTORY_FILE = "configs/agent/val_inventory_v1.json"
 G_RECORD_FILE = "configs/agent/g_record.json"  # written after the grounding check (code PR 2); not pinned here
 
@@ -39,6 +41,8 @@ CONFIGS = {
     BUDGET_FILE: "ee6646b63f8a4951a8a8fe506c0c9709c2f4222d5b06870caab66f5347eb195b",
     SETS_FILE: "5111c1c6c7aa0750d91ffd65fcb32f9ba6ee20ee3beffb1d0537068b04c22ac8",
     INVENTORY_FILE: "38126e531689458231980ca47ecf042475486b5390f72afa0816c47f7dc42ad9",
+    SUFFIX_FILE: "38d2640794d1990ce69e3a2d6bbb59d07c07327f44756d01d5a963de33ee1d74",
+    SETS_A1_FILE: "b920ef1738aac7cf8f6ced46e5ed1854e11f350b1313f57363e10efa9931c6f6",
 }
 
 PINNED = {**VENDORED, **CONFIGS}
