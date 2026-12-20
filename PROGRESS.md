@@ -890,7 +890,7 @@ Format:
 
 ## PR #91 — issue-90-phase1-decisions — 2026-12-20
 - **Done:** Recorded the Phase 1 decisions (issue #90).
-  - ROADMAP: new 'Decisions (Phase 1)' section covering evaluation sets, training data (BrowseSafe++ train allowed under CC BY 4.0 after the human read LICENSE.md on 2026-12-20; BrowseSafe-Bench render as secondary source; test-split rules), Phase 2 competitors and targets. The Goal now links to the targets. 'Now' says Phase 1 is done and Phase 2 is next.
+  - ROADMAP: new 'Decisions (Phase 1)' section covering evaluation sets, training data (BrowseSafe++ train allowed under CC BY 4.0 after the human read LICENSE.md on 2026-12-20; BrowseSafe-Bench render as secondary source; test-split rules). Codex round 1 on #91 (4 P2, 2 P3) fixed in one commit: WAInjectBench conditional with its basis recorded; 361 pages × 2 views, plain view used; BrowseSafe-Bench excluded from training for BrowseSafe++-evaluated runs; held-out recall on WAInjectBench + VPI-Bench and BrowseSafe++ aggregate only at a frozen threshold; native vs screenshot-only competitor inputs; Qwen3-VL-4B judge added; CC BY attribution details. Drafted a licence request for WAInjectBench, for the human to post., Phase 2 competitors and targets. The Goal now links to the targets. 'Now' says Phase 1 is done and Phase 2 is next.
   - DECISIONS: matching entry with a link to docs/landscape.md.
 - **Next:** Phase 2 issues (baselines on WAInjectBench, VPI-Bench renders, the BrowseSafe++ leaderboard).
-- **Blockers:** None.
+- **Blockers:** WAInjectBench results stay conditional until its authors add a licence.
