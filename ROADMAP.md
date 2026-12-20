@@ -32,7 +32,7 @@ Each phase ends with a check. We don't start the next phase until the check pass
 
 ## Now
 
-**Phase 0 — Workflow.**
+**Phase 1 — Landscape.** Draft: [docs/landscape.md](docs/landscape.md). Next: the human chooses benchmarks and competitors, and the speed and false-alarm targets are written here.
 
 ## How we work
 
