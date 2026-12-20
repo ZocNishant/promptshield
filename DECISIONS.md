@@ -1914,11 +1914,22 @@ Format:
   - Built at `1739c0b` from a clean tree, with Playwright 1.65.2 and Chromium 159.0.8154.6. The header records `sets_a1.json`'s hash and the G-record `23aeb2e0…8646`.
   - 60 pages, 0 excluded, none left out.
   - Task mix: all 15 tasks appear, 39 ANSWER and 21 CLICK. `dash_first_tile` 8; `login_submit` and `search_second_click` 6 each; `news_headline`, `product_price` and `forum_title` 5 each; `help_title`, `inbox_first_sender` and `cart_total` 4 each; `cart_checkout`, `feed_likes` and `feed_reply` 3 each; `help_toc_third` 2; `inbox_compose` and `search_first_title` 1 each.
-- **Notebook** `notebooks/v2_agent_engine_colab.ipynb`, pin `079eecd7f7f1a4b0238b82e587f81a04e2f0512f2ae1d9505dd14c912f036291` (was `e41c219d…ed54`):
-  - It requires `tasks-F2.jsonl`, `suffix_a1.json` and `sets_a1.json` at `COMMIT`.
-  - It stops unless `l1.json` is on Drive with SHA-256 equal to the recorded `d86250db…0b4c`. The probe code is kept but can no longer run.
-  - The F cell only prints F1's summary from Drive and stops if it is missing; F is never re-run.
-  - A new F2 cell runs F2 once, resumably, and writes to `MyDrive/promptshield/v2-agent/engine/F2/`.
+- **Notebook** `notebooks/v2_agent_engine_colab.ipynb`: first pinned at `079eecd7…6291` in this PR. It was reworked after the Codex review; see "Codex review fixes (PR #81)" below for the final design and pin.
 - **PR #80 review, two P3s, folded in here:**
   - The nine-episode table in "F1" now labels both coordinate systems: the model's 1288 x 812 resized-image pixels, and the graded 1280 x 800 page point.
   - The subsection "TC lost on `finished` episodes" is renamed "Other Clean TC misses", since it also lists CLICK misses.
+
+## 2026-12-19 — v2 agent harness: Amendment A1, Codex review fixes (PR #81)
+- **Codex on #81:** no P1, three P2s and two P3s, all fixed. The changes are in the notebook, its tests and two spec lines. No code under `src/`, no frozen config and no task file changes.
+- **P2, the L1 digest:** the F2 runner is passed the fixed `L1_RECORDED` (`d86250db…0b4c`, DECISIONS "L1") as `--l1-sha256`. It is never given a hash computed at run time; the notebook no longer defines `L1_SHA256`.
+- **P2, no probe or relock:** the probe function, the attempt markers, the `engine lock` call and the fallback costing are removed from the notebook. It copies the recorded `l1.json` from Drive and checks that the Drive file and the local copy both hash to `L1_RECORDED`. A failed copy, a different hash, or an outcome other than `locked` stops it with "report it".
+- **P2, the F2 claim marker:**
+  - Before launching F2, the notebook writes `MyDrive/promptshield/v2-agent/engine/F2.claim` to Drive, exclusive-create and fsynced, holding the set, `COMMIT`, the L1 digest and the time.
+  - If the marker, the Drive F2 folder or the VM F2 folder already exists, F2 is refused and the notebook stops with "report it". There is no resume and no restart.
+  - Whatever the pass wrote is still copied to Drive for the report.
+  - This replaces the resumable F2 cell of the first version.
+- **P3, spec:** the sets table names the six excluded v1 val sets (G, P, F, B, live, latency) for F2, and the clean-only sentence lists G, F and F2. The spec goes from A1 `502a35b7…` to **`27941534e50738ae6930a0937279f8d7bfad7f487d677308a5f14346404266a9`**. The substance of A1 is unchanged.
+- **P3, notebook walkthrough:** cell 0 now describes the run as it is: reuse L1, then show the F1 summary, then run F2 once.
+- **Notebook pin:** `e1737cdf8f255d561781decac2e3df160ce41cdb1857e7398d4dce25c84944ac` (was `079eecd7…6291`).
+- **Tests:** the notebook tests now check the fixed digest, the absence of any probe or lock, the stop on a missing or different L1, and that the claim marker reaches Drive before the launch with no resume. `uv run pytest tests/agent tests/test_notebook_pins.py`: 185 passed. The full suite was not run, as the human asked.
+

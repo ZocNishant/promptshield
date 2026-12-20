@@ -855,6 +855,7 @@ Format:
   - Set F2: 60 clean val pages, seed `promptshield-agent:val:F2`, outside every v1 val set and both test pools (`configs/agent/sets_a1.json`, pinned). `results/v2-agent/tasks-F2.jsonl` built from a clean tree: 0 excluded, all 15 tasks.
   - Code: prompt versions `v1` (set F) and `a1` (F2) through the request and the backends; F2 as a clean val purpose; F2 costed as phase F. Tests in `tests/agent/test_amendment_a1.py` and the notebook tests.
   - Notebook: F2 once, with the recorded L1 only (no new probe), F1 never re-run; pin updated.
+- **Codex round (2026-12-19):** three P2s and two P3s fixed (DECISIONS "Codex review fixes (PR #81)"). The F2 runner gets the fixed `L1_RECORDED` digest. The probe and relock branch is gone: the notebook stops unless the recorded L1 copies and verifies. An `F2.claim` marker goes to Drive before launch, and an existing marker stops the notebook (no resume). The spec names all six excluded sets and lists F2 as clean-only (now `27941534…`). The notebook walkthrough is updated (pin `e1737cdf…44ac`).
   - PR #80 P3s: both coordinate systems labelled in the F1 table; "Other Clean TC misses".
 - **Next:** Codex review, `uv run pytest` by the human, merge. Then the F2 run on a Colab A100 (`UNITS_SPENT` = 1.22). One-shot: if F2 fails a gate, the study stops for good.
 - **Blockers:** None.

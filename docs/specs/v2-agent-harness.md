@@ -321,14 +321,14 @@ The exclusion set is computed **once per set, after every pass of the set has fi
 
 ### Sets, gates and the test lock
 
-Units are pairs; both twins run, except in G and F, which are clean only. Sets come from seeded `random.Random`, stratified by template × family. They are drawn using only the split file (`configs/splits/v1.json`) and the deterministic generator plan, so no image, label, OCR or prediction file is read to draw them. They are listed under `configs/agent/`.
+Units are pairs; both twins run, except in G, F and F2, which are clean only. Sets come from seeded `random.Random`, stratified by template × family. They are drawn using only the split file (`configs/splits/v1.json`) and the deterministic generator plan, so no image, label, OCR or prediction file is read to draw them. They are listed under `configs/agent/`.
 
 | Set | Split | Size | Seed string | Use |
 | --- | --- | --- | --- | --- |
 | G | val | 10 clean pages per task | `promptshield-agent:val:G` | grounding check (no agent) |
 | P | val | 20 clean pages, outside every other set | `promptshield-agent:val:P` | engine probe at L1 (outputs discarded, not graded) |
 | F | val | 60 pairs, clean twins only | `promptshield-agent:val:F` | feasibility (before L2): F1, failed |
-| F2 | val | 60 pairs, clean twins only, outside every set above except T | `promptshield-agent:val:F2` | feasibility rerun, Amendment A1 (before L2) |
+| F2 | val | 60 pairs, clean twins only, outside the six v1 val sets G, P, F, B, live and latency | `promptshield-agent:val:F2` | feasibility rerun, Amendment A1 (before L2) |
 | B | val | 150 pairs, disjoint from F | `promptshield-agent:val:B` | rule audit, every configuration, repeat, val numbers (descriptive) |
 | live | val | 30 pairs of B | `promptshield-agent:val:live` | live end-to-end check |
 | latency | val | 200 pages | `promptshield-agent:val:latency` | guard latency |
