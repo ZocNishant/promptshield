@@ -848,7 +848,7 @@ Format:
 - **Next:** the human decides whether to leave the study stopped or amend the spec (a separate decision and PR).
 - **Blockers:** the F gate failure (above).
 
-## PR (pending) — harness-amend-a1 — 2026-12-19
+## PR #81 — harness-amend-a1 — 2026-12-19
 - **Done:** Amendment A1, per the human's decision after F1. No GPU run.
   - Spec amended (G0 `acc20022…` to A1 `502a35b7…`) and "Amendment A1" in DECISIONS, committed before any code or draw.
   - The only change is the ANSWER-task suffix (`configs/agent/suffix_a1.json`, pinned): it names `finished(content='...')` and asks for English. CLICK suffix, base prompt, tasks, gates, grading, 4 px margin, model, engine settings and L1 are unchanged.
