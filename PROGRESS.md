@@ -868,3 +868,16 @@ Format:
   - **Final outcome: the agent study is stopped for good at feasibility, "agent infeasible on these tasks".** No L2, no injected page, no test lock, no ASR. PLAN W4 marked stopped.
 - **Next:** Codex review, the human reads the diff and merges.
 - **Blockers:** None.
+
+## PR #85 — chore-roadmap — 2026-12-20
+- **Done:** Phase 0, task 1 (issue #84).
+  - Added `ROADMAP.md`, as the human supplied it.
+  - AGENTS.md:
+    - rule 2 now follows ROADMAP.md (current phase under "Now"), with PLAN.md as history; agents still ask before starting a later phase or adding work outside ROADMAP.md;
+    - rule 9 freezes PLAN.md and merged specs, while ROADMAP.md stays living and is updated by PR;
+    - new rule 12: one issue = one branch = one PR, and the PR says "Closes #N";
+    - branch names are now `issue-N-<short-name>`.
+  - Added `.github/ISSUE_TEMPLATE/task.md` (Goal, Done when, Out of scope).
+- **Codex round (2026-12-20):** P2 on rule 9 (it froze every plan, ROADMAP.md included) fixed. Rule 2's "ask first" sentence restored in ROADMAP terms.
+- **Next:** the human reads the diff and merges. Then the rest of Phase 0 per ROADMAP.md.
+- **Blockers:** None.
