@@ -829,3 +829,13 @@ Format:
   - `gold build --set P` and `--set F`, committed;
   - the notebook on an A100: L1, then F and L2.
 - **Blockers:** None.
+
+## PR #78 — harness-grounding — 2026-12-19
+- **Done:** v2 agent harness, code PR 2, first part (DECISIONS: "G-record (grounding check, set G), code PR 2").
+  - Grounding check on the Mac: `gold build --set G` from a clean tree at `6cad244`. All 150 rows pass the automatic checks; the human passed all 15 tasks by eye on the contact sheets (`data/agent/G/`, git-ignored).
+  - G-record `configs/agent/g_record.json` (`23aeb2e0…8646`): all 15 tasks survive, nothing dropped.
+  - `results/v2-agent/tasks-G.jsonl`, `tasks-P.jsonl` (20 pages) and `tasks-F.jsonl` (60 pages) committed, each built from a clean tree; 0 excluded.
+  - Rule-11 findings recorded, not fixed: the slot callout above `inbox_compose`'s target; the gold outline (the grown `R_gold`, 4 px) crossing nearby text on three sheets, which also means grading counts clicks within 4 px of the gold box.
+- **Next:** the notebook on an A100: probe on P, L1 (DECISIONS), then F and L2. Codex review, `uv run pytest` by the human, merge.
+- **Blockers:** None.
+
