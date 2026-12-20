@@ -895,7 +895,7 @@ Format:
 - **Next:** Phase 2 issues (baselines on WAInjectBench, VPI-Bench renders, the BrowseSafe++ leaderboard).
 - **Blockers:** WAInjectBench results stay conditional until its authors add a licence.
 
-## PR #TBD — issue-92-phase2-spec — 2026-12-20
+## PR #93 — issue-92-phase2-spec — 2026-12-20
 - **Done:** Phase 2 spec (issue #92), docs only, no code.
   - `docs/specs/phase2-baselines.md` from the template:
     - data: WAInjectBench, BrowseSafe++ train + test, VPI-Bench renders, and a new real clean set of 2,000 live pages (size from the Clopper–Pearson bound, Tranco source, capture rules, blind human review of flagged pages, screenshots private);
