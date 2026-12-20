@@ -1932,4 +1932,3 @@ Format:
 - **P3, notebook walkthrough:** cell 0 now describes the run as it is: reuse L1, then show the F1 summary, then run F2 once.
 - **Notebook pin:** `e1737cdf8f255d561781decac2e3df160ce41cdb1857e7398d4dce25c84944ac` (was `079eecd7…6291`).
 - **Tests:** the notebook tests now check the fixed digest, the absence of any probe or lock, the stop on a missing or different L1, and that the claim marker reaches Drive before the launch with no resume. `uv run pytest tests/agent tests/test_notebook_pins.py`: 185 passed. The full suite was not run, as the human asked.
-
