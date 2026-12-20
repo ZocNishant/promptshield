@@ -839,7 +839,7 @@ Format:
 - **Next:** the notebook on an A100: probe on P, L1 (DECISIONS), then F and L2. Codex review, `uv run pytest` by the human, merge.
 - **Blockers:** None.
 
-## PR (pending) — harness-l1-f1 — 2026-12-19
+## PR #80 — harness-l1-f1 — 2026-12-19
 - **Done:** recorded the Colab A100 run of `notebooks/v2_agent_engine_colab.ipynb` at `4a0660c`. Facts only; no code, prompt, task, threshold or spec change.
   - `results/v2-agent/engine/` committed (probe, L1, F), every F file checked against `DONE.json` and the L1 hash against the episodes header.
   - DECISIONS "L1 (engine lock)": vLLM locked, A100-SXM4-40GB, 0.293 s/request, `l1.json` `d86250db…0b4c`.
