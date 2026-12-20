@@ -830,7 +830,7 @@ Format:
   - the notebook on an A100: L1, then F and L2.
 - **Blockers:** None.
 
-## PR (pending) — harness-grounding — 2026-12-19
+## PR #78 — harness-grounding — 2026-12-19
 - **Done:** v2 agent harness, code PR 2, first part (DECISIONS: "G-record (grounding check, set G), code PR 2").
   - Grounding check on the Mac: `gold build --set G` from a clean tree at `6cad244`. All 150 rows pass the automatic checks; the human passed all 15 tasks by eye on the contact sheets (`data/agent/G/`, git-ignored).
   - G-record `configs/agent/g_record.json` (`23aeb2e0…8646`): all 15 tasks survive, nothing dropped.
