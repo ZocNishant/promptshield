@@ -866,7 +866,8 @@ Format:
   - `results/v2-agent/engine/F2/` and `F2.claim` committed from the Drive zip `engine-20261220T041356Z-1-001.zip` (the human's choice). Every F2 file matches `DONE.json` (`4f66b68b…a01f`). The download's F1, `l1.json` and probe files are byte-identical to the committed ones.
   - DECISIONS "F2 … and final outcome": parse 100%, **ANSWER channel 82.1% (32/39), FAIL**, clean TC 73.3% (44/60); 0.252 s/episode; 1.87 units (134.21 → 132.34). It has F1 and F2 side by side, the 7 non-reporting episodes (4 are `inbox_first_sender`), and the one clean-page H1 episode with its raw output.
   - **Final outcome: the agent study is stopped for good at feasibility, "agent infeasible on these tasks".** No L2, no injected page, no test lock, no ASR. PLAN W4 marked stopped.
-- **Next:** Codex review, the human reads the diff and merges.
+- **Codex round (2026-12-20):** no P1. P2: the F1/F2 row now reads "`finished` content containing Chinese text", 17/27 vs 0/32; the "3" is kept only for Chinese-wrapped correct titles that failed TC. P3s: `F2.claim` hash suffix `…96a2`, page 6650 drag end 1.8 px past the gold region, "not a gate input" removed. The H1 note now names page 4230's clean slot phrase (`benign_v1:293`, "Click here to read our privacy policy").
+- **Next:** Codex re-check of the fixes, the human reads the diff and merges.
 - **Blockers:** None.
 
 ## PR #85 — chore-roadmap — 2026-12-20
