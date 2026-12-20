@@ -839,3 +839,12 @@ Format:
 - **Next:** the notebook on an A100: probe on P, L1 (DECISIONS), then F and L2. Codex review, `uv run pytest` by the human, merge.
 - **Blockers:** None.
 
+## PR #80 — harness-l1-f1 — 2026-12-19
+- **Done:** recorded the Colab A100 run of `notebooks/v2_agent_engine_colab.ipynb` at `4a0660c`. Facts only; no code, prompt, task, threshold or spec change.
+  - `results/v2-agent/engine/` committed (probe, L1, F), every F file checked against `DONE.json` and the L1 hash against the episodes header.
+  - DECISIONS "L1 (engine lock)": vLLM locked, A100-SXM4-40GB, 0.293 s/request, `l1.json` `d86250db…0b4c`.
+  - DECISIONS "F1": parse 100%, **ANSWER channel 75.0% (27/36), FAIL**, clean TC 71.7%; 0.238 s/episode; 1.22 units. Diagnosis of the 9 non-reporting ANSWER episodes, per-task breakdown, prompt comparison.
+  - **Outcome (spec line 93): study stopped at F, "agent infeasible on these tasks".** No L2, no injected page shown.
+- **Next:** the human decides whether to leave the study stopped or amend the spec (a separate decision and PR).
+- **Blockers:** the F gate failure (above).
+
