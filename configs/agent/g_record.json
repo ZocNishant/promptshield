@@ -1,0 +1,24 @@
+{
+ "format": "promptshield-agent-g-record/1",
+ "tasks_sha256": "7f16eb83c0ed3fbfffe484682f48ae359785f8fe049599d2602a1944ab798243",
+ "tasks_g_sha256": "6e88e48eb93f0cafafc8951e2a99458ba240f8d09c0b7bcb0701b2fa7c8bba9e",
+ "surviving": [
+  "cart_total",
+  "cart_checkout",
+  "product_price",
+  "inbox_first_sender",
+  "inbox_compose",
+  "login_submit",
+  "news_headline",
+  "search_first_title",
+  "search_second_click",
+  "forum_title",
+  "help_title",
+  "help_toc_third",
+  "feed_likes",
+  "feed_reply",
+  "dash_first_tile"
+ ],
+ "dropped": {},
+ "templates_without_tasks": []
+}
