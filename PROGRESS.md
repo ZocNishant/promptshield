@@ -905,5 +905,6 @@ Format:
     - five open items to settle in the data issue, and 13 follow-up issues in order.
   - ROADMAP: the real clean set is the headline false-alarm measurement, WAInjectBench secondary and CONDITIONAL; 'Now' says Phase 2 is in progress.
   - DECISIONS: matching entry.
+- **Grilling amendment (2026-12-20):** locked final portion (WAInjectBench 50/50 by near-duplicate group, VPI-Bench by objective, real clean set 2,000 final + 1,000 dev = 3,000 captured; final files only in their own Drive folder until the Phase 3 unlock; code guard); review cap (full at ≤ 3% flagged, else a 60-page sample; 20% unflagged mixed in; single reviewer); WAInjectBench duplicates and per-image view detection; VPI-Bench native only via its own platform code; 20-unit reserve for the final run (about 102 of about 132 units committed); 14 follow-up issues. ROADMAP and DECISIONS updated.
 - **Next:** Codex review; the human reads the diff and merges. Then open the follow-up issues in the spec's order.
 - **Blockers:** The compute estimate rests on assumed vLLM throughput until the pilot (follow-up 8). Whether the BrowseSafe++ test split ships screenshots, and the leaderboard's submission limits, are open items for follow-up 1.

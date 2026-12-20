@@ -2077,3 +2077,32 @@ Format:
   - Full-page screenshots: rejected; an agent sees one viewport per step.
   - Dismissing cookie banners before capture: rejected; they are the benign UI most likely to cause false alarms.
   - Thresholds on the real clean set: rejected as the headline (it would tune on evaluation data); kept only as a labelled diagnostic.
+
+## 2026-12-20 — Phase 2 spec amendment: locked final portion, review cap, benchmark duplicates (issue #92, grilling)
+
+- **Decision** (the human, grilling session 2026-12-20):
+  - **Lock a final portion now**, before anything is scored. WAInjectBench (attacks and clean, 50/50 by near-duplicate group within each type), VPI-Bench (50/50 by attack objective, i.e. the id suffix, across all platforms) and the real clean set (2,000 final + 1,000 dev, so 3,000 captured) are split into dev and final.
+    - Phase 2 and Phase 3 use dev only. Final is opened once at the end of Phase 3, after a DECISIONS "final unlock" entry naming the model commit and thresholds hash. Every row is scored at its frozen threshold, and results are committed whatever they show.
+    - Our model goes to the BrowseSafe++ leaderboard once, at that point.
+    - Final-portion files live only in their own Drive folder and are never copied to Colab or working folders until the unlock (the human). Runners also refuse final ids and hashes in code.
+  - **Review load:**
+    - Expected 20–30% of clean pages flagged by at least one baseline, about 1.2 h of review for dev and 2.5 h for final without a cap.
+    - Cap: full review for a baseline flagging ≤ 3% of a set; above that, a seeded sample of min(60, flags), with the FPR labelled "estimated from a review sample". At most about 1.5 h per round.
+    - 20% extra unflagged pages are shuffled into the blind sheet.
+    - The human is the single reviewer; each `contains-injection` verdict needs a written reason.
+  - **WAInjectBench:** exact duplicates removed (about 154 among attack screenshots, 41 benign); near-duplicates grouped by perceptual hash or OCR'd injection text; plain vs Set-of-Mark identified per image, never by index. Its VPI screenshots follow the VPI-Bench split by matched objective; unmatched ones go to final.
+  - **VPI-Bench inputs:** WARD and WebAgentGuard rows count as native only if pages are served by VPI-Bench's own `web_platforms` code. Otherwise they are labelled "screenshot + task ablation".
+  - **Compute:** 20 units reserved for the final run. The Phase 2 estimate is about 82 units (about 102 with the reserve) of about 132.
+- **Why:**
+  - Phase 2 picks the approach on these sets and Phase 3 iterates on them, so without a lock the Phase 3 result would be optimistic.
+  - The headline needs 2,000 pages in final (with 1,000, only 4 false alarms could pass), hence 3,000 captured.
+  - The review cap is safe: a baseline above 3% passes ≤ 1% only if two-thirds of its flags are real injections, and a 60-page sample shows that.
+  - Unflagged pages in the sheet stop the reviewer from knowing every page was flagged, which would push toward removing pages.
+  - Facts from a read-only check of the repos on 2026-12-20: WAInjectBench has no grouping metadata and many duplicates, and the `i`/`i+361` view pairing did not hold on the pair checked. VPI-Bench cases share one background per platform, and pop-up text is reused across platforms.
+- **Alternatives considered:**
+  - No lock (Phase 3 numbers optimistic): rejected.
+  - Locking only the real clean set: rejected.
+  - Splitting 2,000 pages 1,000/1,000: rejected, as it weakens the headline.
+  - Splitting VPI-Bench by platform: rejected, as it loses per-platform recall on one side.
+  - Reviewing every flag: rejected, because a high-FPR baseline could cost hours to confirm a clear fail.
+  - Encrypting final files: not needed, given the Drive-only rule and the code guard.

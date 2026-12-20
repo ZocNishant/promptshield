@@ -38,8 +38,8 @@ Decided 2026-12-20 from [docs/landscape.md](docs/landscape.md). Logged in [DECIS
 - **[WAInjectBench](https://github.com/Norrrrrrr-lyn/WAInjectBench): CONDITIONAL.** Clean screenshots plus 6 attack types (VWA-adv, EIA, Pop-up, WASP, WebInject, VPI).
   - **Basis:** the repo has no licence file. We rely on the publisher's own [evaluation instructions](https://github.com/Norrrrrrr-lyn/WAInjectBench#-evaluation) and cite the [paper](https://arxiv.org/abs/2510.01354); the README has no citation section. We evaluate locally only and never redistribute the data or derived images.
   - **Conditional:** this use, and every FPR measured on it, is conditional until the authors add a licence. If they refuse, results on it are withdrawn.
-  - **Clean pages:** the 722 benign screenshots are **361 pages × 2 views**: plain, and with Set-of-Mark boxes (spot-checked: `1.png` plain, `362.png` Set-of-Mark). The **plain view** is used, so the count is 361 pages. These are captures of real web apps running in the VisualWebArena/WebArena sandboxes, not the live web. Since 2026-12-20 (issue #92) they give a **secondary** false-alarm rate; the headline one comes from the real clean set below.
-- **Real clean set (added 2026-12-20, issue #92):** about 2,000 live public pages, one per domain, sampled from the Tranco list and captured with Playwright. This is the **headline false-alarm measurement**. Only URLs, hashes and capture code go in the repo; the screenshots stay private. Every page a baseline flags gets a human look before it counts as a false alarm. Details in [docs/specs/phase2-baselines.md](docs/specs/phase2-baselines.md).
+  - **Clean pages:** the 722 benign screenshots mix plain and Set-of-Mark views in one folder, with 41 exact duplicates. The earlier "361 pages × 2 views, `i` and `i+361`" reading is unverified: the one pair checked showed different pages. The **plain view** is used, identified image by image, and counted after duplicates are removed (issue #92). These are captures of real web apps running in the VisualWebArena/WebArena sandboxes, not the live web. Since 2026-12-20 (issue #92) they give a **secondary** false-alarm rate; the headline one comes from the real clean set below.
+- **Real clean set (added 2026-12-20, issue #92):** 3,000 live public pages (2,000 locked final, 1,000 dev), one per domain, sampled from the Tranco list and captured with Playwright. This is the **headline false-alarm measurement**. Only URLs, hashes and capture code go in the repo; the screenshots stay private. Flagged pages get a blind human look before they count as false alarms, with a cap on the review load. Details in [docs/specs/phase2-baselines.md](docs/specs/phase2-baselines.md).
 - **[BrowseSafe++](https://huggingface.co/datasets/perplexity-ai/browsesafe-plus-plus) test split:** scored through the leaderboard only (see the test-split rules below).
 - **[VPI-Bench](https://huggingface.co/datasets/VPI-Bench/vpi-bench)** (CC-BY-4.0): pages rendered by us into screenshots.
 
@@ -72,11 +72,12 @@ Inputs by benchmark:
 **Targets**
 - **Speed:** ≤ 200 ms median per screenshot on one consumer GPU, and ≤ 1 s on a laptop CPU. Both include OCR and masking.
 - **False alarms:** ≤ 1% of real clean captures flagged; stretch goal 0.5%. (Changed 2026-12-20, issue #92.)
-  - **Headline:** measured on the real clean set of about 2,000 live pages. Pass/fail uses the one-sided 95% upper bound, which must be ≤ 1%. With 2,000 pages, up to 12 false alarms pass; with WAInjectBench's 361 pages only 0 would.
+  - **Headline:** measured on the **locked final 2,000 pages** of the real clean set, once, at the end of Phase 3. Pass/fail uses the one-sided 95% upper bound, which must be ≤ 1%. With 2,000 pages, up to 12 false alarms pass; with 361 pages only 0 would. Phase 2 and Phase 3 steer on the 1,000 dev pages.
   - Every flagged page gets a blind human look before it counts as a false alarm.
-  - **Secondary:** WAInjectBench's 361 plain-view clean pages, CONDITIONAL with WAInjectBench.
+  - **Secondary:** WAInjectBench's plain-view clean pages (split dev/final like the rest), CONDITIONAL with WAInjectBench.
   - Report BrowseSafe++ reconstructed controls separately, never pooled with real captures.
   - Measure the per-task false-alarm rate on clean agent trajectories.
+- **Locked final portion (2026-12-20, issue #92):** WAInjectBench, VPI-Bench and the real clean set are each split into dev and a locked final portion. Final files live only in their own Drive folder until the unlock at the end of Phase 3. Our model is submitted to the BrowseSafe++ leaderboard once, at that point. See [docs/specs/phase2-baselines.md](docs/specs/phase2-baselines.md).
 - **Detection:** recall at that operating point.
   - **Held-out-type recall** is measured on WAInjectBench and VPI-Bench, which carry attack-type labels.
   - **BrowseSafe++** gives aggregate recall and FPR only, at a threshold frozen before submission.
