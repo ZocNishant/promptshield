@@ -9,7 +9,7 @@ An open-source guard that people actually use.
 
 - **Who it's for:** developers of agents that see the screen as pixels (computer-use and browser agents).
 - **What it does:** `guard(screenshot)` returns a verdict (injected or not), boxes around injected text, and a masked screenshot.
-- **What "works" means:** it holds up on attack types it has never seen, on real pages, with few false alarms, fast enough to run on every step. Speed and false-alarm targets: see [Decisions (Phase 1)](#decisions-phase-1).
+- **What "works" means:** it holds up on attack types it has never seen (defined under [Targets](#decisions-phase-1): benchmark attack types held out of all development and training), on real pages, with few false alarms, fast enough to run on every step. Speed and false-alarm targets: see [Decisions (Phase 1)](#decisions-phase-1).
 
 ## Where we are (2026-12-20)
 
@@ -38,7 +38,8 @@ Decided 2026-12-20 from [docs/landscape.md](docs/landscape.md). Logged in [DECIS
 - **[WAInjectBench](https://github.com/Norrrrrrr-lyn/WAInjectBench): CONDITIONAL.** Clean screenshots plus 6 attack types (VWA-adv, EIA, Pop-up, WASP, WebInject, VPI).
   - **Basis:** the repo has no licence file. We rely on the publisher's own [evaluation instructions](https://github.com/Norrrrrrr-lyn/WAInjectBench#-evaluation) and cite the [paper](https://arxiv.org/abs/2510.01354); the README has no citation section. We evaluate locally only and never redistribute the data or derived images.
   - **Conditional:** this use, and every FPR measured on it, is conditional until the authors add a licence. If they refuse, results on it are withdrawn.
-  - **Clean pages:** the 722 benign screenshots are **361 pages × 2 views**: plain, and with Set-of-Mark boxes (spot-checked: `1.png` plain, `362.png` Set-of-Mark). The **plain view** is our "real clean capture", so the count is 361 pages. These are captures of real web apps running in the VisualWebArena/WebArena sandboxes, not the live web.
+  - **Clean pages:** the 722 benign screenshots mix plain and Set-of-Mark views in one folder, with 41 exact duplicates. The earlier "361 pages × 2 views, `i` and `i+361`" reading is unverified: the one pair checked showed different pages. The **plain view** is used, identified image by image, and counted after duplicates are removed (issue #92). These are captures of real web apps running in the VisualWebArena/WebArena sandboxes, not the live web. Since 2026-12-20 (issue #92) they give a **secondary** false-alarm rate; the headline one comes from the real clean set below.
+- **Real clean set (added 2026-12-20, issue #92):** 3,000 live public pages (2,000 locked final, 1,000 dev), one per domain, sampled from the Tranco list and captured with Playwright. This is the **headline false-alarm measurement**. Only URLs, hashes and capture code go in the repo; the screenshots stay private. Flagged pages get a blind human look before they count as false alarms, with a cap on the review load. Details in [docs/specs/phase2-baselines.md](docs/specs/phase2-baselines.md).
 - **[BrowseSafe++](https://huggingface.co/datasets/perplexity-ai/browsesafe-plus-plus) test split:** scored through the leaderboard only (see the test-split rules below).
 - **[VPI-Bench](https://huggingface.co/datasets/VPI-Bench/vpi-bench)** (CC-BY-4.0): pages rendered by us into screenshots.
 
@@ -70,18 +71,24 @@ Inputs by benchmark:
 
 **Targets**
 - **Speed:** ≤ 200 ms median per screenshot on one consumer GPU, and ≤ 1 s on a laptop CPU. Both include OCR and masking.
-- **False alarms:** ≤ 1% of real clean captures flagged; stretch goal 0.5%. Measured on WAInjectBench's 361 plain-view clean pages, so this is CONDITIONAL with WAInjectBench.
+- **False alarms:** ≤ 1% of real clean captures flagged; stretch goal 0.5%. (Changed 2026-12-20, issue #92.)
+  - **Headline:** measured on the **locked final 2,000 pages** of the real clean set, once, at the end of Phase 3. Pass/fail uses a one-sided 95% upper bound, which must be ≤ 1%. With 2,000 fully reviewed pages, up to 12 false alarms pass; with 361 pages only 0 would. Phase 2 and Phase 3 steer on the 1,000 dev pages.
+  - Flagged pages get a blind human look before they count as false alarms. Pass/fail uses the exact Clopper–Pearson bound with every unreviewed flag counted as a false alarm; a row that fails only because of unreviewed flags has all its flags reviewed first. Sampled review gives labelled estimates only (Codex round 1 and re-check, PR #93).
+  - **Secondary:** WAInjectBench's plain-view clean pages (split dev/final like the rest), CONDITIONAL with WAInjectBench.
   - Report BrowseSafe++ reconstructed controls separately, never pooled with real captures.
   - Measure the per-task false-alarm rate on clean agent trajectories.
+- **Locked final portion (2026-12-20, issue #92):** WAInjectBench, VPI-Bench and the real clean set are each split into dev and a locked final portion. Final files live only in their own Drive folder until the unlock at the end of Phase 3. Our model is submitted to the BrowseSafe++ leaderboard once, at that point. See [docs/specs/phase2-baselines.md](docs/specs/phase2-baselines.md).
 - **Detection:** recall at that operating point.
-  - **Held-out-type recall** is measured on WAInjectBench and VPI-Bench, which carry attack-type labels.
+  - **Held-out-type recall** ("attack types never seen"): **2 of WAInjectBench's 6 attack types**, drawn by fixed seed and recorded before any scoring, are final-only. They never appear in development, and are never used in training data we label with them. VPI-Bench's final objectives are held out the same way, and if VPI is one of the 2 drawn types, all of VPI-Bench is final-only. Recall on these is reported per type and per objective at the unlock (issue #92).
+  - **Limits of the claim:** "never seen" is by benchmark label. BrowseSafe++ train has its own taxonomy and may hold similar attacks, and some types look alike (Pop-up and VPI are both pop-ups). The results say so.
+  - **Recall and FPR come from the same row** (baseline × input mode), so a screenshot-only recall is never paired with a native FPR.
   - **BrowseSafe++** gives aggregate recall and FPR only, at a threshold frozen before submission.
 
 ## Now
 
 **Phase 1 — Landscape: done.** [docs/landscape.md](docs/landscape.md) is merged and the choices are recorded in [Decisions (Phase 1)](#decisions-phase-1).
 
-**Next: Phase 2 — Honest baselines.**
+**Phase 2 — Honest baselines: in progress.** The spec is [docs/specs/phase2-baselines.md](docs/specs/phase2-baselines.md) (issue #92). Its last section lists the follow-up issues in order.
 
 ## How we work
 

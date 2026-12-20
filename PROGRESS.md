@@ -894,3 +894,20 @@ Format:
   - DECISIONS: matching entry with a link to docs/landscape.md.
 - **Next:** Phase 2 issues (baselines on WAInjectBench, VPI-Bench renders, the BrowseSafe++ leaderboard).
 - **Blockers:** WAInjectBench results stay conditional until its authors add a licence.
+
+## PR #93 — issue-92-phase2-spec — 2026-12-20
+- **Done:** Phase 2 spec (issue #92), docs only, no code.
+  - `docs/specs/phase2-baselines.md` from the template:
+    - data: WAInjectBench, BrowseSafe++ train + test, VPI-Bench renders, and a new real clean set of 2,000 live pages (size from the Clopper–Pearson bound, Tranco source, capture rules, blind human review of flagged pages, screenshots private);
+    - thresholds from a frozen BrowseSafe++ train held-out slice;
+    - the `score()` interface and latency harness;
+    - six baselines, metrics, a compute estimate (about 88 of about 132 units) with a budget rule;
+    - five open items to settle in the data issue, and 13 follow-up issues in order.
+  - ROADMAP: the real clean set is the headline false-alarm measurement, WAInjectBench secondary and CONDITIONAL; 'Now' says Phase 2 is in progress.
+  - DECISIONS: matching entry.
+- **Grilling amendment (2026-12-20):** locked final portion (WAInjectBench 50/50 by near-duplicate group, VPI-Bench by objective, real clean set 2,000 final + 1,000 dev = 3,000 captured; final files only in their own Drive folder until the Phase 3 unlock; code guard); review cap (full at ≤ 3% flagged, else a 60-page sample; 20% unflagged mixed in; single reviewer); WAInjectBench duplicates and per-image view detection; VPI-Bench native only via its own platform code; 20-unit reserve for the final run (about 102 of about 132 units committed); 14 follow-up issues. ROADMAP and DECISIONS updated.
+- **Codex round 1 (2026-12-20, `f9f4a0a`):** no P1, 7 P2, 1 P3, all fixed in one commit: 2 of 6 WAInjectBench types final-only (seeded, recorded before scoring), VPI recall per held-out objective, ROADMAP "never seen" defined; conservative FPR pass rule (unreviewed flags count, denominator shrink, escalation, unflagged extra ≥ 300/150) and its test; rows = baseline × input mode with per-mode calibration and FPR; `calibrate` vs `evaluate`, resume on exact run identity; unlock bound to `final_unlock.json` (exact identities, exact final manifest, one shot), final URLs only in Drive; BrowseSafe++ 9,175 screenshots, one submission per 7 days, coverage and worst-case reporting, budget about 68 + 25 reserve (reserve raised from 20); capture order robots → homepage → inner page, no-link drop, replacements inherit the cell; one timing boundary.
+- **Codex re-check (2026-12-20, `05ccadc`):** 3 P2, fixed in one commit: FPR pass/fail is now the exact Clopper–Pearson bound with every unreviewed flag counted as a false alarm (denominator shrink dropped), full review before deciding a row that fails only on unreviewed flags, sampled estimates labelled and never pass/fail; the final run uses a runner commit that already contains the merged `final_unlock.json` and verifies it in its own checkout (hashes of model, thresholds, adapter config, manifest; no lookup of later commits); capture checks the exact host's `robots.txt` before every navigation, inner links same host only, any cross-host redirect dropped as `cross-host redirect` and replaced within its cell. DECISIONS entry added. No further Codex round.
+- **Next:** the human reads the diff and merges. Then open the follow-up issues in the spec's order.
+- **Pre-merge change (2026-12-20, the human):** redirects within the registered domain (apex ↔ `www.`, subdomains) are followed once the target host's `robots.txt` allows the path, checked before the redirect is followed; only redirects leaving the registered domain are dropped, as `off-domain redirect`. Inner links stay on the landing host. Edge cases and capture test 21 updated; DECISIONS entry added.
+- **Blockers:** The compute estimate rests on assumed vLLM throughput until the pilot (follow-up 8). Whether the BrowseSafe++ test split ships screenshots, and the leaderboard's submission limits, are open items for follow-up 1.

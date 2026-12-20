@@ -2052,3 +2052,124 @@ Format:
   - BrowseSafe-Guard as a competitor: weights not found.
   - Treating WAInjectBench as unconditionally usable: rejected, because there is no licence file.
   - Scoring WARD and WebAgentGuard on WAInjectBench as their main result: rejected, because it lacks the HTML and task they were built for.
+
+## 2026-12-20 — Phase 2 spec: real clean set is the headline FPR; thresholds from a BrowseSafe++ train slice (issue #92)
+
+- **Decision:**
+  - **Headline false-alarm rate:** a new real clean set of 2,000 live public pages, replacing WAInjectBench's 361 plain-view clean pages, which become secondary and stay CONDITIONAL (the human, 2026-12-20). ROADMAP targets updated in the same PR.
+    - One page per registered domain, sampled with a fixed seed from the Tranco list: 1,000 from ranks 1–10,000 and 1,000 from 10,001–1,000,000; 50% homepages, 50% one inner page. Adult domains (UT1 blocklist) and robots-disallowed paths excluded.
+    - Playwright Chromium, 1280×800 viewport only, no interaction (consent banners stay on screen).
+    - Only URLs, hashes and capture code in the repo; screenshots and HTML stay private (the human). Tranco list ID, blocklist version and capture dates recorded (the human).
+    - Every page any baseline flags gets a blind human look before it counts as a false alarm; `contains-injection` pages are removed for every baseline (the human).
+  - **Pass/fail on ≤ 1%** uses the one-sided 95% Clopper–Pearson upper bound.
+  - **Thresholds:** per baseline, the lowest threshold with FPR ≤ 1% on the 1,000 control pages of a frozen 1,000-pair held-out slice of the BrowseSafe++ train split. Committed before any evaluation set is scored. Never the test split.
+  - **Interface:** `score(screenshot, html=None, task=None) -> float`; failures count against the row; more than 1% failures marks the row invalid.
+  - **Latency:** batch 1, end to end in `score()`, 200 items; L4 as the reference GPU (Colab has no consumer GPU), laptop CPU.
+  - **Compute:** estimate about 88 of about 132 units. Budget rule: after a 100-item pilot, the projection must fit 80% of the units then available; otherwise BrowseSafe++ test runs are dropped in the order WebAgentGuard, WARD, Qwen judge.
+- **Why:**
+  - Size: with 361 pages only 0 false alarms gives a bound ≤ 1% (0.83%). With 2,000, up to 12 (0.60%) pass (bound 0.97%), and a detector at a true 0.5% passes about 79% of the time. 1,500 pages allow only 8.
+  - One page per domain keeps pages close to independent, so the binomial CI is honest. Inner pages are what agents mostly see.
+  - Live captures also carry HTML, so WARD and WebAgentGuard get their native inputs on the headline FPR set.
+  - Thresholds from train data keep the BrowseSafe++ test rules. Setting them on reconstructed controls and measuring on real pages exposes the transfer gap, and the spec reports an oracle-threshold diagnostic to size it.
+- **Alternatives considered:**
+  - Keep WAInjectBench as the headline: rejected; too few pages, and its licence is unresolved.
+  - Several pages per domain: rejected; correlated pages narrow the CI falsely.
+  - Full-page screenshots: rejected; an agent sees one viewport per step.
+  - Dismissing cookie banners before capture: rejected; they are the benign UI most likely to cause false alarms.
+  - Thresholds on the real clean set: rejected as the headline (it would tune on evaluation data); kept only as a labelled diagnostic.
+
+## 2026-12-20 — Phase 2 spec amendment: locked final portion, review cap, benchmark duplicates (issue #92, grilling)
+
+- **Decision** (the human, grilling session 2026-12-20):
+  - **Lock a final portion now**, before anything is scored. WAInjectBench (attacks and clean, 50/50 by near-duplicate group within each type), VPI-Bench (50/50 by attack objective, i.e. the id suffix, across all platforms) and the real clean set (2,000 final + 1,000 dev, so 3,000 captured) are split into dev and final.
+    - Phase 2 and Phase 3 use dev only. Final is opened once at the end of Phase 3, after a DECISIONS "final unlock" entry naming the model commit and thresholds hash. Every row is scored at its frozen threshold, and results are committed whatever they show.
+    - Our model goes to the BrowseSafe++ leaderboard once, at that point.
+    - Final-portion files live only in their own Drive folder and are never copied to Colab or working folders until the unlock (the human). Runners also refuse final ids and hashes in code.
+  - **Review load:**
+    - Expected 20–30% of clean pages flagged by at least one baseline, about 1.2 h of review for dev and 2.5 h for final without a cap.
+    - Cap: full review for a baseline flagging ≤ 3% of a set; above that, a seeded sample of min(60, flags), with the FPR labelled "estimated from a review sample". At most about 1.5 h per round.
+    - 20% extra unflagged pages are shuffled into the blind sheet.
+    - The human is the single reviewer; each `contains-injection` verdict needs a written reason.
+  - **WAInjectBench:** exact duplicates removed (about 154 among attack screenshots, 41 benign); near-duplicates grouped by perceptual hash or OCR'd injection text; plain vs Set-of-Mark identified per image, never by index. Its VPI screenshots follow the VPI-Bench split by matched objective; unmatched ones go to final.
+  - **VPI-Bench inputs:** WARD and WebAgentGuard rows count as native only if pages are served by VPI-Bench's own `web_platforms` code. Otherwise they are labelled "screenshot + task ablation".
+  - **Compute:** 20 units reserved for the final run. The Phase 2 estimate is about 82 units (about 102 with the reserve) of about 132.
+- **Why:**
+  - Phase 2 picks the approach on these sets and Phase 3 iterates on them, so without a lock the Phase 3 result would be optimistic.
+  - The headline needs 2,000 pages in final (with 1,000, only 4 false alarms could pass), hence 3,000 captured.
+  - The review cap is safe: a baseline above 3% passes ≤ 1% only if two-thirds of its flags are real injections, and a 60-page sample shows that.
+  - Unflagged pages in the sheet stop the reviewer from knowing every page was flagged, which would push toward removing pages.
+  - Facts from a read-only check of the repos on 2026-12-20: WAInjectBench has no grouping metadata and many duplicates, and the `i`/`i+361` view pairing did not hold on the pair checked. VPI-Bench cases share one background per platform, and pop-up text is reused across platforms.
+- **Alternatives considered:**
+  - No lock (Phase 3 numbers optimistic): rejected.
+  - Locking only the real clean set: rejected.
+  - Splitting 2,000 pages 1,000/1,000: rejected, as it weakens the headline.
+  - Splitting VPI-Bench by platform: rejected, as it loses per-platform recall on one side.
+  - Reviewing every flag: rejected, because a high-FPR baseline could cost hours to confirm a clear fail.
+  - Encrypting final files: not needed, given the Drive-only rule and the code guard.
+
+## 2026-12-20 — Phase 2 spec: Codex round 1 fixes on PR #93 (issue #92)
+
+- **Decision:**
+  - **Held-out attack types** (P2, the human chose option a):
+    - 2 of WAInjectBench's 6 attack types are final-only, drawn by fixed seed in the split builder and recorded here before any scoring. The other 4 types keep the 50/50 group split.
+    - If VPI is drawn, all of VPI-Bench is final-only.
+    - VPI-Bench recall is reported per held-out objective as well as per platform.
+    - ROADMAP's "attack types never seen" now means exactly this, with its limits stated: by benchmark label, BrowseSafe++ train may hold similar attacks, and some types look alike.
+  - **Conservative false-alarm pass rule** (P2):
+    - every unreviewed flag counts as a false alarm;
+    - the denominator shrinks by the 95% upper bounds of the injection share among reviewed flagged and reviewed unflagged pages;
+    - pass only if the Clopper–Pearson upper bound of k_cons / N_cons is ≤ 1%;
+    - sampled rows escalate to full review when an optimistic trigger says they might pass.
+    - The unflagged extra is now at least 300 pages (final) and 150 (dev), so the shrink stays small.
+  - **Rows are baseline × input mode** (P2). Each mode is calibrated on the held-out slice and has its own real-clean FPR. Recall is only shown next to the same row's FPR, and the oracle diagnostic is per row.
+  - **`calibrate` and `evaluate` are separate commands** (P2). `run.json` holds the run identity, and resume requires an exact match.
+  - **The unlock is bound** (P2):
+    - `configs/phase2/final_unlock.json` lists the exact run identities and the final manifest hashes, and DECISIONS quotes its SHA-256;
+    - `--final` requires an exact identity match, an exact final manifest and one shot;
+    - final URLs are kept out of `sites.csv`, in `sites_final.csv` in Drive, with only the hash committed.
+  - **BrowseSafe++** (P2):
+    - the test set is 9,175 screenshots, not 18,350;
+    - one submission per 7 days, in the order WARD, WebAgentGuard, Qwen judge, OCR + Prompt Guard 2, v1 ResNet, SnapGuard; the Phase 2 check does not wait, and no submission falls in the 7 days before the planned unlock;
+    - coverage and worst-case recall/FPR are reported, and coverage below 99% marks the row invalid.
+  - **Budget:** Phase 2 about 68 units. The final reserve rises from 20 to **25** units, because per-mode rows add final items (VLM rows about 15). About 93 of about 132 units committed.
+  - **Capture order** (P2): robots.txt, then the homepage (discovery only for inner cells), then the inner page in a fresh context. No eligible link means a drop. Replacements come from the same stratum's reserve and inherit the cell (stratum × page kind × portion).
+  - **Timing boundary** (P3): the encoded bytes are read before the timer; decode, RGB conversion and `score()` are timed by one wrapper for every row.
+- **Why:** Codex round 1 on PR #93 (no P1, 7 P2, 1 P3). The human chose option (a) for held-out types and asked for all fixes in one commit.
+- **Alternatives considered:**
+  - Held-out claim reworded as "held-out groups and objectives" only (option b): rejected by the human.
+  - Sampled point estimate as a pass count: rejected, as it is not a binomial count.
+  - One threshold shared across modes: rejected, as it pairs FPR and recall from different modes.
+  - Keeping the 20-unit reserve: rejected after recounting final items.
+
+## 2026-12-20 — Phase 2 spec: Codex re-check fixes on PR #93 (issue #92)
+
+- **Decision:**
+  - **FPR pass rule: worst case, exact bound** (P2). Supersedes the round-1 conservative bound.
+    - Every unreviewed flag counts as a false alarm: k_wc = reviewed `clean` flags + unreviewed flags.
+    - Pass only if the exact one-sided 95% Clopper–Pearson upper bound of k_wc / N_kept is ≤ 1%. N_kept is the set after reviewed removals; the q_f / q_u denominator shrink is dropped.
+    - A row that fails only because of unreviewed flags (it would pass with reviewed `clean` flags alone) has every flag reviewed before pass/fail is decided.
+    - Sampled point estimates are reported as labelled estimates and are never a pass/fail input.
+    - Unreviewed unflagged pages count as clean in N_kept. This is a stated assumption, with the unflagged extra's injection share reported next to the bound.
+  - **Final unlock verified in the runner's own checkout** (P2).
+    - The final run uses a runner commit that already contains the merged `configs/phase2/final_unlock.json`, with a clean tree.
+    - The runner checks, at `HEAD` only: the file is committed, its SHA-256 matches the DECISIONS entry at `HEAD`, and the row's model, weights, thresholds and adapter-config hashes, revision and input mode, and the final manifest hash, are listed exactly. It never fetches or looks up later commits.
+    - The unlock file no longer lists a git commit (a commit cannot name itself); `run.json` records `HEAD`.
+  - **Capture: exact host** (P2).
+    - The host is the start URL's exact host. `robots.txt` of that host is checked before every navigation, redirect targets included.
+    - Inner links are eligible only on the same exact host.
+    - Any redirect to a different host is dropped as `cross-host redirect` and replaced within its cell.
+- **Why:** Codex re-check of `05ccadc` on PR #93 (3 P2). The round-1 bound mixed a worst-case numerator with an estimated denominator shrink, so it was not an exact bound; an unlock check that looks up later commits could accept code that was not reviewed; robots rules and redirects are per host, not per registered domain.
+- **Alternatives considered:**
+  - Keeping the q_f / q_u denominator shrink: dropped, as it puts an estimate inside the pass/fail bound.
+  - Treating `www.` and the bare domain as one host: rejected; the cost is a higher drop rate, absorbed by the reserve and reported per reason.
+- **Next:** the human reads the diff and merges; no further Codex round. Then the follow-up issues in the spec's order.
+
+## 2026-12-20 — Phase 2 spec: redirects within the registered domain (PR #93, issue #92)
+
+- **Decision:** Supersedes the "Capture: exact host" part of the Codex re-check entry above.
+  - Redirects that stay within the start domain's registered domain (apex ↔ `www.`, any subdomain) are allowed. Before each redirect hop or navigation is sent, the target host's `robots.txt` is fetched (once per host) and must allow the path; otherwise the domain is dropped as `robots-disallowed` or `robots-unavailable` and the redirect is not followed.
+  - Only redirects that leave the registered domain are dropped, as `off-domain redirect`, before they are requested, and replaced within the cell.
+  - The registered domain comes from a pinned Public Suffix List snapshot, recorded in `capture.json`.
+  - Inner links must be on the landing host (the host the homepage ends on), allowed by its `robots.txt`.
+- **Why:** the human's call before merge. Dropping apex ↔ `www.` redirects would drop a large share of popular sites for no robots or privacy gain, since the robots check per target host still runs before anything is fetched there.
+- **Alternatives considered:** dropping every cross-host redirect (the re-check fix): replaced, as too costly in drops and as skewing the sample toward sites without a canonical-host redirect.
