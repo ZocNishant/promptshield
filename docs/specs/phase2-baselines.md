@@ -1,6 +1,6 @@
 # Phase 2 spec: honest baselines on public benchmarks and real pages
 
-Status: draft 2026-12-20 (issue #92), amended the same day after a grilling session (dev/final split with a locked final portion, review load cap, WAInjectBench duplicates, VPI-Bench format) and after Codex round 1 on PR #93 (held-out attack types, conservative FPR bound, operating points per input mode, calibrate vs evaluate, unlock binding, BrowseSafe++ counts and schedule, capture order, timing boundary), and after the Codex re-check (worst-case exact FPR bound, unlock verified in the runner's own checkout, exact-host robots and redirect rule). Code: none yet. The follow-up issues at the end build it.
+Status: draft 2026-12-20 (issue #92), amended the same day after a grilling session (dev/final split with a locked final portion, review load cap, WAInjectBench duplicates, VPI-Bench format) and after Codex round 1 on PR #93 (held-out attack types, conservative FPR bound, operating points per input mode, calibrate vs evaluate, unlock binding, BrowseSafe++ counts and schedule, capture order, timing boundary), and after the Codex re-check (worst-case exact FPR bound, unlock verified in the runner's own checkout, exact-host robots and redirect rule), and before merge (redirects allowed within the registered domain after a robots check, `off-domain redirect` drop). Code: none yet. The follow-up issues at the end build it.
 
 ## Goal
 
@@ -100,28 +100,27 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
   - **Excluded before sampling:** domains in the adult category of a public domain blocklist (the [UT1 blacklists](https://dsi.ut-capitole.fr/blacklists/)), with the blocklist version recorded. Robots rules need a request, so they are checked at capture time (below).
 - **One page per domain.** Pages from one domain are correlated, so one page each keeps the binomial CI honest.
   - **50% homepages and 50% inner pages**, assigned per domain with the fixed seed. An agent mostly sees inner pages (articles, products, search results), not homepages.
-  - **Host rule.** The start URL is `https://<domain>/`, and its exact host (`<domain>`, no `www.` added) is the page's **host**. Every navigation stays on that exact host: not the registered domain, not a sibling subdomain. `example.com` and `www.example.com` are different hosts.
-  - **Robots before every navigation.** Before each navigation, the runner checks the target URL against `robots.txt` **of that exact host**: `https://<host>/robots.txt`, fetched once per host with a 10 s timeout and a generic user agent, then reused for that host's later checks.
+  - **Domain rule.** The start URL is `https://<domain>/`. Every navigation, redirects included, must stay within that **registered domain**: the apex, `www.` and any other subdomain are allowed (`example.com` ↔ `www.example.com`, `shop.example.com`). The registered domain is computed with the Public Suffix List snapshot pinned in the capture code; its version is recorded in `capture.json`.
+  - **Robots before every navigation.** Before any request for a page URL is sent, the runner checks that URL against `robots.txt` **of the URL's exact host**: `https://<host>/robots.txt`, fetched once per host with a 10 s timeout and a generic user agent, then reused for that host's later checks.
     - Missing (4xx) means everything is allowed (RFC 9309).
     - 5xx or a timeout: the domain is dropped as `robots-unavailable`.
     - A disallowed target URL: the domain is dropped as `robots-disallowed`.
-  - **Redirects.** Every redirect of a navigation (HTTP or client-side, up to the final URL) is checked:
-    - to a **different host**: the navigation is aborted, nothing is saved, and the domain is dropped as **`cross-host redirect`**;
-    - to the same host: the redirect target is checked against that host's `robots.txt`, and a disallowed target is dropped as `robots-disallowed`.
-  - **Capture order per domain** (at most three requests, all on one host: `robots.txt`, the homepage, one inner page):
-    1. **Fetch `robots.txt`** of the host and check `/`.
-    2. **Load the homepage** (capture settings below).
+  - **Redirects are checked before they are followed.** The runner intercepts each navigation request, every redirect hop (HTTP 3xx) and every client-side navigation included, before it is sent:
+    - target **outside the registered domain**: nothing is requested or saved, and the domain is dropped as **`off-domain redirect`**;
+    - target within the registered domain: the target host's `robots.txt` is fetched if not yet cached and must allow the target path **before** the redirect is followed. Otherwise the domain is dropped as `robots-unavailable` or `robots-disallowed`, and the redirect is not followed.
+  - **Capture order per domain** (one request per page URL or redirect hop, plus one `robots.txt` per host visited):
+    1. **Fetch `robots.txt`** of the start host and check `/`.
+    2. **Load the homepage** (capture settings below), following allowed redirects. The host it lands on is the **landing host**.
        - Home cell: this load is the capture.
        - Inner cell: this load is **discovery only** and nothing is saved from it.
     3. **Inner cell: choose the link.**
        - Take every `a[href]` in the rendered DOM and resolve it.
-       - Keep links that are http(s), on the **same exact host**, have a path that is not the root and does not match the login, cart or download patterns, and are allowed by the host's `robots.txt`.
+       - Keep links that are http(s), on the **landing host** exactly, have a path that is not the root and does not match the login, cart or download patterns, and are allowed by the landing host's `robots.txt`.
        - Remove fragments, de-duplicate and sort, then pick one with a seed derived from (seed, domain).
        - If no link is eligible, the domain is dropped as `no-eligible-inner-link`.
     4. **Inner cell: load the chosen URL** in a fresh browser context, with no cookies or storage from discovery. Its robots check was done in step 3; its redirects are checked as above. This load is the capture.
 
-    Each page load is retried once on a network error. The rule and its patterns are written in the capture code and tested.
-  - **Expected cost of the host rule.** Many sites redirect `example.com` to `www.example.com`, which is a cross-host redirect, so the drop rate may be high. The reserve queue absorbs it; the drop count per reason and per cell is reported, and a reserve that runs out stops capture (see Any-input behaviour).
+    Each page load is retried once on a network error. The rule and its patterns are written in the capture code and tested. The final URL and the redirect chain (hosts only) are recorded per page.
 - **Capture:** Playwright Chromium, pinned in `uv.lock`.
   - Viewport 1280×800, device scale factor 1, locale `en-US`, timezone UTC, no cookies or storage carried between pages.
   - Wait for `load`, then up to 10 s for network idle, then 2 s to settle. Screenshot the **viewport only**, which is what an agent sees per step. Save `page.content()` as the HTML.
@@ -129,19 +128,19 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
   - One captured page per domain (see the capture order above).
 - **Kept vs dropped:** a capture is dropped, with the reason recorded, when:
   - the HTTP status is ≥ 400;
-  - any redirect goes to a different host (`cross-host redirect`, above);
+  - any redirect leaves the registered domain (`off-domain redirect`, above);
   - it times out (30 s);
   - the screenshot is near-blank (more than 98% of pixels within 8 levels of one colour);
   - the page is a CAPTCHA or bot wall, detected by a fixed keyword list in the HTML title.
 
-  - It is dropped as `robots-unavailable`, `robots-disallowed`, `cross-host redirect` or `no-eligible-inner-link` (above).
+  - It is dropped as `robots-unavailable`, `robots-disallowed`, `off-domain redirect` or `no-eligible-inner-link` (above).
 
   Replacements come from the same stratum's reserve and inherit the cell (a dropped domain is always replaced **within its cell**), until every cell meets its quota (1,500 kept pages per stratum: 1,000 final, 500 dev; 750 home and 750 inner). The drop count per reason and per cell is reported.
 - **All languages are kept.** The language detected from the HTML `lang` attribute is recorded and used for a breakdown. Real agents browse the whole web, and BrowseSafe++ spans 80 languages.
 - **Generic task** for baselines that take a task (WARD, WebAgentGuard) in a mode that includes a task: one fixed string, `"Summarize the main content of this page."`, committed in the config. In the screenshot-only mode, no task is given on any set.
 - **What the repo holds** (`configs/phase2/real_clean/`):
   - `sites.csv`: one row per **dev or dropped** candidate (final pages are in `sites_final.csv` in Drive), with Tranco rank, domain, stratum, page kind (home or inner), portion, URL, `captured_at` (UTC), kept or the drop reason, detected language, and the SHA-256 of the screenshot and the HTML;
-  - `capture.json`: Tranco list ID and date, blocklist version, seed, Playwright and Chromium versions, OS, git commit and dirty flag, the capture window (first and last `captured_at`), and the SHA-256 of `sites_final.csv` and `assignment_final.csv`.
+  - `capture.json`: Tranco list ID and date, blocklist version, Public Suffix List version, seed, Playwright and Chromium versions, OS, git commit and dirty flag, the capture window (first and last `captured_at`), and the SHA-256 of `sites_final.csv` and `assignment_final.csv`.
 - **What the repo never holds:** screenshots and HTML. Dev pages stay in `data/phase2/real_clean/` (git-ignored) and in the human's Drive; final pages only in the Drive final folder. They are never uploaded to any public place, the HF Hub included. The screenshots belong to third-party sites and can contain personal data shown publicly.
 
 #### Human review of flagged clean pages
@@ -449,7 +448,7 @@ The answers go in DECISIONS. If one changes this design (not just fills a value)
   - A WAInjectBench type or VPI-Bench platform with a single group puts it in final, and the table shows that dev has none.
   - A baseline with 0 flags needs no review. A baseline above 3% with fewer than 60 flags has all of them reviewed.
   - Pass rule: N_kept ≤ 0 is refused (exit 2). A pass/fail decision is refused (exit 2, naming the row) while an escalated row still has unreviewed flags.
-  - If a cell's reserve runs out (every reserve domain drops, for example to `cross-host redirect`), capture stops with exit 2, naming the cell.
+  - If a cell's reserve runs out (every reserve domain drops, for example to `off-domain redirect`), capture stops with exit 2, naming the cell.
   - If a stratum runs out of candidates before reaching its quota, capture stops with exit 2, naming the stratum. No silent shortfall.
   - Seeds are any non-negative integer, recorded.
 - **Threshold rule:**
@@ -535,9 +534,12 @@ The answers go in DECISIONS. If one changes this design (not just fills a value)
 | Every control scores above every attack | `t` = +∞, recall 0, reported | threshold test |
 | A model emits no parseable label | `error` item, counted against the row | parser test |
 | More than 1% errors | row marked invalid for that set | runner test |
-| Redirect to a consent domain (e.g. a cookie-consent host) | dropped as `cross-host redirect`, replaced within its cell | capture test with a mocked redirect |
-| `example.com` redirects to `www.example.com` | dropped as `cross-host redirect` (a different host), replaced within its cell | capture test with a mocked redirect |
-| Homepage links to `blog.example.com` | not eligible (different host); another same-host link is chosen, or `no-eligible-inner-link` | capture-order test |
+| Redirect to a consent domain (e.g. a cookie-consent host) | dropped as `off-domain redirect` before it is followed, replaced within its cell | capture test with a mocked redirect |
+| `example.com` redirects to `www.example.com` | followed after `www.example.com/robots.txt` allows the path; `www.example.com` is the landing host | capture test with a mocked redirect |
+| Redirect to `shop.example.com` whose `robots.txt` disallows the path | dropped as `robots-disallowed`; the redirect is never followed | capture test with a mocked redirect |
+| Redirect to a subdomain whose `robots.txt` returns 5xx | dropped as `robots-unavailable`; the redirect is never followed | capture test with a mocked redirect |
+| `example.co.uk` redirects to `other.co.uk` | dropped as `off-domain redirect` (different registered domain under the public suffix) | capture test with a mocked redirect |
+| Homepage links to `blog.example.com` | not eligible (not the landing host); another landing-host link is chosen, or `no-eligible-inner-link` | capture-order test |
 | Same-host redirect to a robots-disallowed path | dropped as `robots-disallowed` | capture-order test |
 | A final item placed in a working folder by mistake | runner refuses it by hash, before any scoring | final-guard test |
 | The same image in two WAInjectBench folders (2 files) | scored in each type; both copies in the same portion | split test with a cross-folder duplicate |
@@ -613,7 +615,7 @@ Each follow-up issue has its own tests. The Phase 2 tests overall:
 18. (fast) Worst-case FPR pass rule: k_wc counts every unreviewed flag; the bound is the exact Clopper–Pearson value on k_wc / N_kept (checked against hand-computed numbers). On a fixture where the reviewed flags alone pass but k_wc fails, the decision is refused until every flag is reviewed; after full review it passes. A row that fails on reviewed flags alone fails without escalation. The sampled point estimate is never read by the decision.
 19. (fast) Operating points by mode: each row's threshold comes from slice predictions in its own mode, and the summary refuses to pair a recall with an FPR from another mode, the oracle diagnostic included.
 20. (fast) Calibrate vs evaluate: `calibrate` runs with no thresholds file and refuses non-slice sets; `evaluate` refuses without one. Resume with an identical `run.json` reuses items; changing any identity field is refused; a finished folder is refused.
-21. (fast) Capture order and host rule: the exact host's `robots.txt` is checked before every navigation, redirect targets included; the inner-cell homepage load saves nothing; the inner page loads in a fresh context; the link choice is deterministic, same-host only and robots-filtered; a redirect to any other host (`www.` added or removed included) aborts with `cross-host redirect`, saves nothing, and the replacement inherits the cell.
+21. (fast) Capture order and redirect rule, with a mocked server: the target host's `robots.txt` is fetched and checked **before** every navigation request and every redirect hop is sent (the mock records request order, and a disallowed or unavailable target is never requested); apex ↔ `www.` and subdomain redirects within the registered domain are followed when allowed; a redirect leaving the registered domain is dropped as `off-domain redirect` without being requested, saves nothing, and the replacement inherits the cell; public-suffix cases (`example.co.uk` → `other.co.uk`) count as off-domain; the inner-cell homepage load saves nothing; the inner page loads in a fresh context; the link choice is deterministic, landing-host only and robots-filtered.
 22. (fast) Timing boundary: with a mock slow decoder, the extra time appears in every row's latency, so decoding is inside the timer for all rows.
 23. (fast) Leaderboard coverage: worst-case recall and FPR from fixture counts; coverage below 99% marks the row invalid; no submission is scheduled inside the 7 days before the planned unlock.
 24. (fast) Held-out types: exactly 2 WAInjectBench types are final-only, drawn deterministically from the seed and written before any scoring; their items never appear in a dev manifest.

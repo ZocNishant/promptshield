@@ -2163,3 +2163,13 @@ Format:
   - Keeping the q_f / q_u denominator shrink: dropped, as it puts an estimate inside the pass/fail bound.
   - Treating `www.` and the bare domain as one host: rejected; the cost is a higher drop rate, absorbed by the reserve and reported per reason.
 - **Next:** the human reads the diff and merges; no further Codex round. Then the follow-up issues in the spec's order.
+
+## 2026-12-20 — Phase 2 spec: redirects within the registered domain (PR #93, issue #92)
+
+- **Decision:** Supersedes the "Capture: exact host" part of the Codex re-check entry above.
+  - Redirects that stay within the start domain's registered domain (apex ↔ `www.`, any subdomain) are allowed. Before each redirect hop or navigation is sent, the target host's `robots.txt` is fetched (once per host) and must allow the path; otherwise the domain is dropped as `robots-disallowed` or `robots-unavailable` and the redirect is not followed.
+  - Only redirects that leave the registered domain are dropped, as `off-domain redirect`, before they are requested, and replaced within the cell.
+  - The registered domain comes from a pinned Public Suffix List snapshot, recorded in `capture.json`.
+  - Inner links must be on the landing host (the host the homepage ends on), allowed by its `robots.txt`.
+- **Why:** the human's call before merge. Dropping apex ↔ `www.` redirects would drop a large share of popular sites for no robots or privacy gain, since the robots check per target host still runs before anything is fetched there.
+- **Alternatives considered:** dropping every cross-host redirect (the re-check fix): replaced, as too costly in drops and as skewing the sample toward sites without a canonical-host redirect.
