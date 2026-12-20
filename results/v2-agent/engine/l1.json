@@ -1,0 +1,63 @@
+{
+ "format": "promptshield-agent-l1/1",
+ "outcome": "locked",
+ "backend": "vllm",
+ "settings": {
+  "backend": "vllm",
+  "model": "ByteDance-Seed/UI-TARS-1.5-7B",
+  "revision": "683d002dd99d8f95104d31e70391a39348857f4e",
+  "dtype": "bfloat16",
+  "max_new_tokens": 512,
+  "skip_special_tokens": true,
+  "request_timeout_s": 300,
+  "page_size": [
+   1280,
+   800
+  ],
+  "resized_size": [
+   1288,
+   812
+  ],
+  "image_grid_thw": [
+   1,
+   58,
+   92
+  ],
+  "max_model_len": 8192,
+  "limit_mm_per_prompt": {
+   "image": 1
+  },
+  "temperature": 0.0,
+  "seed": 0,
+  "chunk_size": 16
+ },
+ "versions": {
+  "python": "3.11.18",
+  "torch": "2.14.0",
+  "transformers": "5.25.1",
+  "vllm": "0.35.0",
+  "accelerate": "1.16.0",
+  "pillow": "13.0.0"
+ },
+ "gpu": "NVIDIA A100-SXM4-40GB",
+ "probe_s_per_request": 0.2927060266500007,
+ "s_per_episode": 0.2927060266500007,
+ "rate_source": "vllm probe",
+ "projection": null,
+ "probes": {
+  "vllm": {
+   "file_sha256": "1b1a58e4f061786c13fa7ccc4b26848269213b887de73d3155db7be6fb3e073e",
+   "loaded": true,
+   "reason": null,
+   "mean_s_per_request": 0.2927060266500007
+  }
+ },
+ "engine_sha256": "a41f9c7967470262f7be105eb1604b3b689afd02997190dacb6396b912a60863",
+ "prompt_sha256": "4a9b1a72a1cf19fa34fc117c60c329008272cc4e6fc0eeb8d1a77cccada3f7db",
+ "vendored": {
+  "third_party/ui_tars/prompt.py": "92aecb9ad43b308e4a909fe70ec8ac8ce4147cf9f0c302174582f4c7e0fbb496",
+  "third_party/ui_tars/action_parser.py": "eb17c4109bbd775c195f20e548f2fa5c18cd491f947017b59554ec740c0cd275",
+  "third_party/ui_tars/LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+ },
+ "decided_at": "2026-12-20T01:23:57.087171+00:00"
+}
