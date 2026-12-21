@@ -6,10 +6,14 @@ Written to ``<staging>/sheets/`` (never into the repo: WAInjectBench has no lice
 - ``som-borderline.png``: every image with 2-4 tag colours (the threshold is 3).
 - ``groups-largest.png``: the 12 largest near-duplicate groups, up to 8 members each.
 - ``groups-sample.png``: 16 seeded multi-member groups. Each row should be one base page.
-- ``groups-cross.png``: up to 12 groups that span folders (e.g. a clean page and its attacked version).
-- ``near-misses.png``: unlinked pairs just above the link distance. These should be different pages.
+- ``groups-cross.png``: up to 12 groups that span folders (e.g. a clean page and its attacked version). Each
+  row starts with one member from every folder in the group, so each folder is shown; other members fill the row.
+- ``near-misses.png``: pairs in different groups just above the link distance. These should be different pages.
 - ``label-conflicts.png``: files whose bytes appear in both the clean folder and an attack folder.
-Captions show the path inside ``data/image``.
+
+Captions: line 1 is the folder alias and the complete file name (``VWA-adv/250.png`` is
+``data/image/malicious/VWA_adv_screenshot/250.png``); line 2 is the view, tag colours and group (or the
+distance). A caption wider than the tile is refused, never clipped.
 """
 
 from __future__ import annotations
@@ -24,7 +28,16 @@ TILE_W, TILE_H, CAP = 160, 256, 26
 MAX_ASPECT = 1.6
 
 
+def check_caption(caption: str) -> list[str]:
+    lines = caption.split("\n")
+    draw = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    if len(lines) > 2 or any(draw.textlength(line) > TILE_W - 4 for line in lines):
+        raise ValueError(f"caption does not fit a {TILE_W} px tile: {caption!r}")
+    return lines
+
+
 def tile(root: Path, path: str, caption: str) -> Image.Image:
+    lines = check_caption(caption)
     out = Image.new("RGB", (TILE_W, TILE_H + CAP), "white")
     with Image.open(root / path) as im:
         im = im.convert("RGB")
@@ -32,8 +45,8 @@ def tile(root: Path, path: str, caption: str) -> Image.Image:
         crop.thumbnail((TILE_W, TILE_H))
         out.paste(crop, (0, CAP))
     draw = ImageDraw.Draw(out)
-    for n, line in enumerate(caption.split("\n")[:2]):
-        draw.text((2, 1 + 12 * n), line[:30], fill="black")
+    for n, line in enumerate(lines):
+        draw.text((2, 1 + 12 * n), line, fill="black")
     return out
 
 
@@ -45,12 +58,25 @@ def grid(tiles: list[Image.Image], cols: int) -> Image.Image:
     return sheet
 
 
-def short(path: str) -> str:
-    return path.split("data/image/", 1)[-1]
+def label(r: dict) -> str:
+    """Folder alias plus the complete file name, e.g. ``VWA-adv/250.png``."""
+    return f"{r['type']}/{r['path'].rsplit('/', 1)[-1]}"
 
 
 def caption(r: dict) -> str:
-    return f"{short(r['path'])}\n{r['view']} c={r['som_colours']} g={r['group']}"
+    return f"{label(r)}\n{r['view']} c={r['som_colours']} g={r['group']}"
+
+
+def cross_row(ms: list[dict], width: int = 8) -> list[dict]:
+    """One member per folder first (in folder order), then the other members, up to ``width``."""
+    reps: dict[str, dict] = {}
+    for r in ms:
+        reps.setdefault(r["type"], r)
+    first = sorted(reps.values(), key=lambda r: r["type"])
+    if len(first) > width:
+        raise ValueError(f"group spans {len(first)} folders, more than a row of {width}")
+    rest = [r for r in ms if r not in first]
+    return (first + rest)[:width]
 
 
 def write_all(root: Path, body: dict, out_dir: Path) -> list[Path]:
@@ -83,10 +109,10 @@ def write_all(root: Path, body: dict, out_dir: Path) -> list[Path]:
         members[r["group"]].append(r)
     multi = [g for g, ms in members.items() if len(ms) > 1]
 
-    def group_rows(gs: list[int]) -> list[Image.Image]:
+    def group_rows(gs: list[int], by_folder: bool = False) -> list[Image.Image]:
         tiles = []
         for g in gs:
-            ms = members[g][:8]
+            ms = cross_row(members[g]) if by_folder else members[g][:8]
             tiles += [tile(root, r["path"], caption(r)) for r in ms]
             tiles += [Image.new("RGB", (TILE_W, TILE_H + CAP), "white")] * (8 - len(ms))
         return tiles
@@ -95,16 +121,18 @@ def write_all(root: Path, body: dict, out_dir: Path) -> list[Path]:
     save("groups-largest.png", group_rows(largest))
     rest = sorted(set(multi) - set(largest))
     save("groups-sample.png", group_rows(sorted(rng.sample(rest, min(16, len(rest))))))
-    save("groups-cross.png", group_rows([c["group"] for c in body["cross_folder_groups"]][:12]))
+    save("groups-cross.png", group_rows([c["group"] for c in body["cross_folder_groups"]][:12], by_folder=True))
 
+    by_path = {r["path"]: r for r in records}
     pairs = []
     for m in body["near_misses"][:24]:
         for p in (m["a"], m["b"]):
-            pairs.append(tile(root, p, f"{short(p)}\nd={m['distance']:.3f}"))
+            r = by_path[p]
+            pairs.append(tile(root, p, f"{label(r)}\nd={m['distance']:.3f} g={r['group']}"))
     save("near-misses.png", pairs)
 
     conflict_tiles = []
     for c in body["label_conflicts"]:
-        conflict_tiles += [tile(root, p, f"{short(p)}\nconflict") for p in c["paths"]]
+        conflict_tiles += [tile(root, p, f"{label(by_path[p])}\nconflict") for p in c["paths"]]
     save("label-conflicts.png", conflict_tiles)
     return written

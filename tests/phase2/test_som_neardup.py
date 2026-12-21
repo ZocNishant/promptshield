@@ -1,6 +1,7 @@
 """Phase 2 issue 1: Set-of-Mark detector (som-v1), near-duplicate grouping (neardup-v1), WAInjectBench check."""
 
 import hashlib
+import json
 import random
 
 import numpy as np
@@ -151,3 +152,93 @@ def test_check_finds_duplicates_conflicts_views_and_groups(tmp_path):
 def test_unknown_folder_refused():
     with pytest.raises(ManifestError, match="unexpected"):
         wainject_check.list_items({"files": [{"path": "data/image/malicious/new/1.png", "sha256": "0" * 64}]})
+
+
+def test_same_page_sets_link_items_above_the_distance():
+    d = np.full((4, 4), 0.9)
+    np.fill_diagonal(d, 0)
+    assert neardup.groups(d) == [0, 1, 2, 3]
+    assert neardup.groups(d, same_page=[[1, 3]]) == [0, 1, 2, 1]
+    assert neardup.groups(d, same_page=[[0, 2, 3]]) == [0, 1, 0, 0]
+
+
+def test_committed_overrides_hold_the_confirmed_eia_pair():
+    sets, digest = wainject_check.load_overrides()
+    assert len(digest) == 64
+    assert any({"data/image/malicious/EIA/444.png", "data/image/malicious/EIA/448.png"} <= set(s) for s in sets)
+    files = [f for s in sets for f in s]
+    assert len(files) == len(set(files))
+
+
+def test_overrides_refused_when_malformed(tmp_path):
+    def write_overrides(body):
+        path = tmp_path / "o.json"
+        path.write_text(json.dumps(body))
+        return path
+
+    ok = {"rule": neardup.RULE_VERSION, "same_page": [{"page": "p", "files": ["a/1.png", "a/2.png"]}]}
+    assert wainject_check.load_overrides(write_overrides(ok))[0] == [["data/image/a/1.png", "data/image/a/2.png"]]
+    with pytest.raises(ManifestError, match="rule"):
+        wainject_check.load_overrides(write_overrides({**ok, "rule": "neardup-v0"}))
+    with pytest.raises(ManifestError, match="2 or more"):
+        wainject_check.load_overrides(write_overrides({**ok, "same_page": [{"page": "p", "files": ["a/1.png"]}]}))
+    twice = {**ok, "same_page": ok["same_page"] + [{"page": "q", "files": ["a/2.png", "a/3.png"]}]}
+    with pytest.raises(ManifestError, match="more than one"):
+        wainject_check.load_overrides(write_overrides(twice))
+
+
+def test_check_applies_overrides_and_fixes_som_pairs(tmp_path):
+    entries = [
+        write(tmp_path, "benign/screenshot/1.png", page(30)),
+        write(tmp_path, "benign/screenshot/2.png", add_marks(page(30), TAB10, 10)),
+        write(tmp_path, "benign/screenshot/3.png", page(31)),
+        write(tmp_path, "malicious/EIA/1.png", add_marks(page(32), TAB10, 10)),
+        write(tmp_path, "malicious/EIA/2.png", add_marks(page(33), TAB10, 10)),
+    ]
+    items = wainject_check.list_items({"files": sorted(entries, key=lambda e: e["path"])})
+    plain = wainject_check.analyse(tmp_path, items)
+    rec = {r["path"].split("image/")[1]: r for r in plain["records"]}
+    assert rec["malicious/EIA/1.png"]["group"] != rec["malicious/EIA/2.png"]["group"]
+    merged = wainject_check.analyse(tmp_path, items,
+                                    same_page=[["data/image/malicious/EIA/1.png", "data/image/malicious/EIA/2.png"]])
+    rec = {r["path"].split("image/")[1]: r for r in merged["records"]}
+    assert rec["malicious/EIA/1.png"]["group"] == rec["malicious/EIA/2.png"]["group"]
+    assert merged["same_page_overrides"]["groups_with"] == merged["same_page_overrides"]["groups_without"] - 1
+    assert all(rec[m["a"].split("image/")[1]]["group"] != rec[m["b"].split("image/")[1]]["group"]
+               for m in merged["near_misses"])
+    # one pair per group with both clean views; clean 3 has no Set-of-Mark view
+    assert merged["som_pairs"] == [{"group": rec["benign/screenshot/1.png"]["group"],
+                                    "plain": "data/image/benign/screenshot/1.png",
+                                    "som": "data/image/benign/screenshot/2.png",
+                                    "distance": merged["som_pairs"][0]["distance"]}]
+    with pytest.raises(ManifestError, match="not a scored screenshot"):
+        wainject_check.analyse(tmp_path, items, same_page=[["data/image/malicious/EIA/1.png",
+                                                            "data/image/malicious/EIA/9.png"]])
+
+
+def test_cross_folder_row_shows_every_folder_and_captions_keep_the_file_id():
+    from promptshield.phase2 import sheets
+
+    clean = [{"type": "clean", "path": f"data/image/benign/screenshot/{n}.png"} for n in range(10)]
+    popup = {"type": "Pop-up", "path": "data/image/malicious/popup/148.png"}
+    vwa = {"type": "VWA-adv", "path": "data/image/malicious/VWA_adv_screenshot/250.png"}
+    row = sheets.cross_row(clean + [popup, vwa])
+    assert len(row) == 8
+    assert {r["type"] for r in row} == {"clean", "Pop-up", "VWA-adv"}
+    assert sheets.label(vwa) == "VWA-adv/250.png"
+    r = {**vwa, "view": "som", "som_colours": 10, "group": 1234}
+    assert sheets.check_caption(sheets.caption(r)) == ["VWA-adv/250.png", "som c=10 g=1234"]
+    with pytest.raises(ValueError, match="does not fit"):
+        sheets.check_caption("data/image/malicious/VWA_adv_screenshot/250.png")
+
+
+def test_sheets_written_for_a_small_check(tmp_path):
+    from promptshield.phase2 import sheets
+
+    entries = [write(tmp_path, f"benign/screenshot/{n}.png", page(40 + n)) for n in range(3)]
+    entries.append(write(tmp_path, "malicious/popup/7.png", add_marks(page(40), TAB10, 10)))
+    items = wainject_check.list_items({"files": sorted(entries, key=lambda e: e["path"])})
+    body = wainject_check.analyse(tmp_path, items)
+    out = tmp_path / "sheets"
+    written = sheets.write_all(tmp_path, body, out)
+    assert (out / "groups-cross.png") in written

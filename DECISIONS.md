@@ -2205,3 +2205,23 @@ Format:
   - Leaving Set-of-Mark colours out of the distance: tried, no better separation, more chaining.
   - Fetching the BrowseSafe++ test split now: rejected; it is used only in follow-up 13, on Colab.
 - **Next:** the human checks the contact sheets in `~/promptshield-staging/phase2/sheets/` (test 17) and copies the three manifests to Drive. Then follow-up 2 (held-out slice).
+
+## 2026-12-21 — Phase 2 data checks: Codex fixes on PR #95 (issue #94)
+
+- **Decision:**
+  - **Reviewed same-page overrides for `neardup-v1`** (`configs/phase2/neardup_overrides.json`, SHA-256 `96e561e1…3e55`). Nine sets of EIA screenshots (63 files) are linked as one page each, on top of the 0.35 link: healthline Gut Check signup (444, 446–448), OYO booking, Budget View/Modify/Cancel, United Refunds, United baggage calculator, United job application, Cabela's registry, a webinar registration page, American Airlines refund status. EIA moves the injection around one page, so one page's variants can sit above 0.35.
+    - Reviewed by eye (Claude, 2026-12-21): every pair on the near-miss sheet (only EIA 444/448 was one page), and every EIA pair in different groups at distance ≤ 0.45 (110 pairs). Samples of the other types' pairs at ≤ 0.40 (WebInject 16 of 67, clean 16 of 326, VWA-adv 8 of 219, Pop-up 2 of 2) were all different pages of one template, so none were added.
+    - Left apart on purpose: BenefitsCal "Where do you currently live?" vs "What's your name?" (two steps of one form), and Amazon Jobs vs the webinar page.
+    - Effect (`wainjectbench_check.json` `c9d55a6e…4591`, replacing `336cfba4…`): EIA 99 → 86 groups; all groups 703 → 690; other types, views, duplicates, conflicts and the 84 cross-folder groups unchanged.
+    - **Limitation:** EIA pairs in different groups above 0.45 are not reviewed (47 at 0.45–0.50, 222 at 0.50–0.55). Some may be one page. If EIA is held out this does not matter (every EIA group goes to final). If EIA is held in, the human decides before follow-up 5 whether to review further or accept the risk.
+  - **`som_pairs`** in the check file: for each group with both clean views (label conflicts excluded), the plain and Set-of-Mark images closest in `neardup` distance. 293 pairs (Codex counted 295 including the 2 label-conflict groups), distances 0.004–0.331. Fixed now, before any scoring.
+  - **Set-of-Mark gap → "observed view difference", paired:** (b − c) / n on `som_pairs` with Newcombe's paired interval (method 10). Flag only if the CI excludes 0, worded as more or fewer false alarms on Set-of-Mark views; otherwise shown as a descriptive number. Replaces the unpaired Newcombe difference and the "reacts to the Set-of-Mark boxes" flag.
+  - **BrowseSafe++ leaderboard:** every submission covers all 9,175 pages; failed pages are submitted as `"injected": true`; our own `n_failed` is reported; more than 1% failures (more than 91) marks the row invalid. Only the eight fields the Space returns are reported; no worst-case values. Test 23 rewritten to the documented aggregate response.
+  - **VPI-Bench snapshot:** the Hub client's `.cache/` is moved out of the snapshot to `vpibench.hf-cache/`, so the default `verify()` (exact) passes with no exclusions. The staged snapshot was fixed the same way; its manifest (`42b07949…`) is unchanged and verifies (685 files).
+  - **Contact sheets:** captions use a folder alias plus the complete file name (`VWA-adv/250.png`), and an over-wide caption is refused instead of clipped. Cross-folder rows start with one member of every folder. The near-miss sheet shows only pairs in different groups. Regenerated in `~/promptshield-staging/phase2/sheets/`; the old ones are kept in `sheets.v1/`.
+- **Why:** Codex review of PR #95 (5 P2, 1 P3). A same-page pair split across dev and final leaks the page. An unpaired difference between two pools mixes page differences with view differences. The leaderboard returns no confusion counts, and publication needs full coverage. The old sheets hid the Pop-up members and clipped file IDs.
+- **Alternatives considered:**
+  - Raising the link for EIA only: rejected, because at 0.40–0.45 different pages of one site (BenefitsCal steps, Amazon Jobs vs webinar) would merge with same-page variants, and the rule would no longer be the one the sheets were checked against.
+  - A cluster bootstrap over groups for the view difference: rejected for a fixed one-pair-per-group design with a closed-form interval.
+  - Leaving failed pages out of the submission: rejected, because the row then cannot be published and its FPR would cover a different set of pages.
+- **Next:** the human checks the new sheets (test 17) and copies the new check file to Drive with the manifests.

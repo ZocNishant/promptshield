@@ -163,3 +163,41 @@ def test_hub_check_detects_mismatch(tmp_path):
         fetch.check_against_hub(root, local, hub)
     with pytest.raises(ManifestError, match="differ"):
         fetch.check_against_hub(root, local, hub[1:])
+
+
+def test_vpibench_fetch_keeps_hub_cache_out_of_the_verified_root(tmp_path, monkeypatch):
+    """Codex P2 on PR #95: default verify() must accept a fresh snapshot and still refuse unrelated extras."""
+    import sys
+    import types
+
+    def fake_snapshot_download(repo_id, repo_type, revision, local_dir):
+        make_tree(Path(local_dir))
+        meta = Path(local_dir) / ".cache" / "huggingface"
+        (meta / "download").mkdir(parents=True)
+        (meta / "download" / "b.txt.metadata").write_text("etag\n")
+        (meta / ".gitignore").write_text("*\n")
+
+    upstream = tmp_path / "upstream"
+    make_tree(upstream)
+    hub = [{"path": e["path"], "size": e["size"], "sha256": e["sha256"], "git_blob": None} for e in scan(upstream)]
+    monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(snapshot_download=fake_snapshot_download))
+    monkeypatch.setattr(fetch, "hub_tree", lambda src: hub)
+    staging = tmp_path / "staging"
+    src = {"repo_id": "x/y", "repo_type": "dataset", "revision": "0" * 40}
+    fetch.fetch_vpibench(staging, src)
+    root = staging / "vpibench"
+    assert not (root / ".cache").exists()
+    assert (staging / "vpibench.hf-cache" / "huggingface" / ".gitignore").is_file()
+    body = read_manifest(staging / "vpibench.manifest.json")
+    assert verify(root, body) == 3  # default: exact
+    (root / ".cache").mkdir()
+    (root / ".cache" / "stray").write_text("x")
+    with pytest.raises(ManifestError, match="not in the manifest"):
+        verify(root, body)
+    (root / ".cache" / "stray").unlink()
+    (root / ".cache").rmdir()
+    (root / "extra.txt").write_text("x")
+    with pytest.raises(ManifestError, match="not in the manifest"):
+        verify(root, body)
+    with pytest.raises(ManifestError, match="overwrite"):
+        fetch.fetch_vpibench(staging, src)

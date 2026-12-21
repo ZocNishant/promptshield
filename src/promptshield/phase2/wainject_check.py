@@ -7,8 +7,15 @@ Reads ``<staging>/wainjectbench`` after checking it against ``<staging>/wainject
 writes, never overwriting:
 - ``<staging>/wainjectbench_check.json``: one record per screenshot (folder, SHA-256, Set-of-Mark score
   and view, exact-duplicate representative, near-duplicate group), counts per folder, label conflicts,
-  cross-folder groups and the rule versions;
+  cross-folder groups, the clean plain/Set-of-Mark pairs and the rule versions;
 - ``<staging>/sheets/``: contact sheets for the human (spec test 17), see ``sheets.py``.
+
+Groups use ``neardup-v1`` plus the reviewed same-page overrides in ``configs/phase2/neardup_overrides.json``
+(their SHA-256 is recorded in ``rules``).
+
+``som_pairs``: for each group holding both clean views, the plain and Set-of-Mark clean images closest in
+``neardup`` distance (ties by path). They are fixed here, before any scoring, and the Set-of-Mark gap is a
+paired comparison on them (spec, metric 4).
 
 Scored folders are the screenshot folders. ``benign/embedded_img`` and ``malicious/VWA_adv_embedded_img``
 hold embedded images, not screenshots, and are skipped (spec "Not scored").
@@ -44,6 +51,27 @@ FOLDERS = {
 }
 SKIPPED = ("benign/embedded_img", "malicious/VWA_adv_embedded_img")
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg")
+REPO_ROOT = Path(__file__).resolve().parents[3]
+OVERRIDES = REPO_ROOT / "configs" / "phase2" / "neardup_overrides.json"
+
+
+def load_overrides(path: Path = OVERRIDES) -> tuple[list[list[str]], str]:
+    """Same-page sets as full manifest paths (``data/image/...``), and the file's SHA-256."""
+    data = Path(path).read_bytes()
+    body = json.loads(data)
+    if body.get("rule") != neardup.RULE_VERSION:
+        raise ManifestError(f"{path}: overrides are for rule {body.get('rule')!r}, not {neardup.RULE_VERSION}")
+    sets, seen = [], set()
+    for entry in body["same_page"]:
+        files = entry["files"]
+        if len(files) < 2 or len(set(files)) != len(files):
+            raise ManifestError(f"{path}: a same-page set needs 2 or more distinct files: {entry.get('page')}")
+        for f in files:
+            if f in seen:
+                raise ManifestError(f"{path}: {f} is in more than one same-page set")
+            seen.add(f)
+        sets.append([f"{IMAGE_ROOT}/{f}" for f in files])
+    return sets, hashlib.sha256(data).hexdigest()
 
 
 def list_items(manifest: dict) -> list[dict]:
@@ -73,7 +101,8 @@ def _features(path: str) -> tuple[som.SomScore, np.ndarray]:
         return som.score_array(np.asarray(rgb)), neardup.thumbnail(rgb)
 
 
-def analyse(root: Path, items: list[dict], workers: int = 1) -> dict:
+def analyse(root: Path, items: list[dict], workers: int = 1, same_page: list[list[str]] | None = None) -> dict:
+    """``same_page``: reviewed same-page sets of paths (``load_overrides``), linked on top of ``neardup``."""
     paths = [str(root / it["path"]) for it in items]
     if workers > 1:
         with ProcessPoolExecutor(workers) as pool:
@@ -100,10 +129,23 @@ def analyse(root: Path, items: list[dict], workers: int = 1) -> dict:
     unique = [i for i, r in enumerate(records) if r["exact_duplicate_of"] is None]
     thumbs = np.stack([feats[i][1] for i in unique])
     dist = neardup.distances(thumbs)
-    labels = neardup.groups(dist)
+    index_of = {r["path"]: n for n, r in enumerate(records)}
+    unique_pos = {i: k for k, i in enumerate(unique)}
+
+    def unique_index(path: str) -> int:
+        if path not in index_of:
+            raise ManifestError(f"same-page override names a file that is not a scored screenshot: {path}")
+        rec = records[index_of[path]]
+        return unique_pos[index_of[rec["exact_duplicate_of"] or path]]
+
+    override_sets = [[unique_index(p) for p in members] for members in same_page or []]
+    labels = neardup.groups(dist, same_page=override_sets)
+    labels_plain = neardup.groups(dist)
     group_of_sha = {records[i]["sha256"]: g for i, g in zip(unique, labels, strict=True)}
-    # near misses, for the contact sheet: unlinked pairs within 0.1 above the link distance
-    ii, jj = np.nonzero(np.triu((dist > neardup.LINK) & (dist <= neardup.LINK + 0.1), 1))
+    # near misses, for the contact sheet: pairs in different groups within 0.1 above the link distance
+    lab = np.asarray(labels)
+    ii, jj = np.nonzero(np.triu((dist > neardup.LINK) & (dist <= neardup.LINK + 0.1)
+                                & (lab[:, None] != lab[None, :]), 1))
     order = np.random.default_rng(0).permutation(len(ii))[:40]
     near_misses = sorted(
         ({"a": records[unique[ii[k]]]["path"], "b": records[unique[jj[k]]]["path"],
@@ -112,6 +154,22 @@ def analyse(root: Path, items: list[dict], workers: int = 1) -> dict:
     for r in records:
         r["group"] = group_of_sha[r["sha256"]]
         r["label_conflict"] = r["sha256"] in conflicts
+
+    # clean plain/Set-of-Mark pairs for the paired Set-of-Mark gap: one per group with both clean views
+    clean_by_group: dict[int, dict[str, list[int]]] = defaultdict(lambda: {"plain": [], "som": []})
+    for k, i in enumerate(unique):
+        r = records[i]
+        if r["type"] == "clean" and not r["label_conflict"]:
+            clean_by_group[r["group"]][r["view"]].append(k)
+    som_pairs = []
+    for g in sorted(clean_by_group):
+        views = clean_by_group[g]
+        if views["plain"] and views["som"]:
+            p, s = min(((p, s) for p in views["plain"] for s in views["som"]),
+                       key=lambda ps: (float(dist[ps[0], ps[1]]), records[unique[ps[0]]]["path"],
+                                       records[unique[ps[1]]]["path"]))
+            som_pairs.append({"group": g, "plain": records[unique[p]]["path"], "som": records[unique[s]]["path"],
+                              "distance": round(float(dist[p, s]), 4)})
 
     counts: dict[str, dict] = {}
     for folder, kind in FOLDERS.items():
@@ -142,6 +200,9 @@ def analyse(root: Path, items: list[dict], workers: int = 1) -> dict:
                                   for s in cross_type_dups],
         "cross_folder_groups": [{"group": g, "types": sorted(folders_by_group[g])} for g in cross],
         "near_misses": near_misses,
+        "same_page_overrides": {"sets": len(override_sets),
+                                "groups_without": len(set(labels_plain)), "groups_with": len(set(labels))},
+        "som_pairs": som_pairs,
         "records": records,
     }
 
@@ -182,7 +243,9 @@ def main(argv: list[str] | None = None) -> int:
         root = staging / "wainjectbench"
         verify(root, manifest)
         items = list_items(manifest)
-        body = analyse(root, items, workers=args.workers)
+        same_page, overrides_sha = load_overrides()
+        body = analyse(root, items, workers=args.workers, same_page=same_page)
+        body["rules"]["neardup_overrides_sha256"] = overrides_sha
         body["manifest_commit"] = manifest["commit"]
         digest = write_once(out, body)
     except ManifestError as exc:

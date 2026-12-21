@@ -19,6 +19,10 @@ toward merging: a merged group only makes the split coarser, while a missed link
 sides. Some same-page pairs above 0.35 stay unlinked; this is reported as a limitation. Leaving the
 Set-of-Mark colours out of the distance was tried and did not separate the two cases better.
 
+5. **Reviewed same-page overrides** (``configs/phase2/neardup_overrides.json``): sets of images a human
+   confirmed to be one page are linked as well, before the components are taken. EIA moves the injection around
+   one page, so its same-page variants often sit above ``LINK`` (DECISIONS 2026-12-21).
+
 The OCR'd-injection-text rule the spec offered as an alternative is not used: WAInjectBench reuses
 injection templates across unrelated sites, so equal text would merge different pages into type-wide
 groups (DECISIONS).
@@ -26,6 +30,7 @@ groups (DECISIONS).
 
 from __future__ import annotations
 
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -67,8 +72,13 @@ def distances(thumbs: np.ndarray) -> np.ndarray:
     return out
 
 
-def groups(dist: np.ndarray, link: float = LINK) -> list[int]:
-    """Group label per item: connected components of ``dist <= link``, numbered by first member."""
-    _, labels = connected_components(csr_matrix(dist <= link), directed=False)
+def groups(dist: np.ndarray, link: float = LINK, same_page: list[list[int]] | None = None) -> list[int]:
+    """Group label per item: connected components of ``dist <= link`` plus the ``same_page`` index sets
+    (each set is linked as a chain), numbered by first member."""
+    adj = np.asarray(dist) <= link
+    for members in same_page or []:
+        for a, b in pairwise(members):
+            adj[a, b] = adj[b, a] = True
+    _, labels = connected_components(csr_matrix(adj), directed=False)
     renumber: dict[int, int] = {}
     return [renumber.setdefault(int(lab), len(renumber)) for lab in labels]

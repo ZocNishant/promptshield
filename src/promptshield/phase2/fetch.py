@@ -12,7 +12,9 @@ moves dev items to ``data/phase2/`` and final items to Drive, and the human dele
 - ``wainjectbench``: sparse git clone of ``data/image/`` at the pinned commit; every file's git blob id
   is checked against the commit's tree; writes ``wainjectbench.manifest.json``.
 - ``vpibench``: Hub snapshot at the pinned revision; every file is checked against the Hub's hashes
-  (LFS SHA-256, else the git blob id); writes ``vpibench.manifest.json``.
+  (LFS SHA-256, else the git blob id); writes ``vpibench.manifest.json``. The Hub client's download
+  bookkeeping (``.cache/``) is moved out of the snapshot to ``vpibench.hf-cache/``, so the data root holds
+  only dataset files and ``manifest.verify`` needs no exclusions.
 - ``browsesafepp-manifest``: no bulk download (about 97 GB; DECISIONS 2026-12-20). Writes
   ``browsesafepp.manifest.json`` from the Hub's per-file metadata. Later issues fetch only the files
   they use and check them with ``manifest.verify(..., only=...)``.
@@ -25,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -132,15 +135,26 @@ def check_against_hub(root: Path, local: list[dict], hub: list[dict]) -> None:
             raise ManifestError(f"git blob mismatch against the Hub: {path}")
 
 
+def move_hf_cache(dest: Path, cache: Path) -> None:
+    """Move the Hub client's ``.cache/`` out of a snapshot, so the snapshot holds only dataset files."""
+    meta = dest / ".cache"
+    if meta.is_symlink():
+        raise ManifestError(f"symlink refused: {meta}")
+    if meta.exists():
+        os.rename(meta, cache)
+
+
 def fetch_vpibench(staging: Path, src: dict) -> str:
     from huggingface_hub import snapshot_download
 
     dest, out = staging / "vpibench", staging / "vpibench.manifest.json"
-    refuse_existing(dest, out)
+    cache = staging / "vpibench.hf-cache"
+    refuse_existing(dest, out, cache)
     staging.mkdir(parents=True, exist_ok=True)
     hub = hub_tree(src)
     snapshot_download(src["repo_id"], repo_type=src["repo_type"], revision=src["revision"], local_dir=dest)
-    entries = [e for e in scan(dest) if not e["path"].startswith(".cache/")]
+    move_hf_cache(dest, cache)
+    entries = scan(dest)
     check_against_hub(dest, entries, hub)
     header = {"source": "vpibench", "repo_id": src["repo_id"], "revision": src["revision"], "prefixes": None,
               "fetched_at": now()}
