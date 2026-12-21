@@ -1,0 +1,8 @@
+{
+  "_note": "SHA-256 of the follow-up 1 outputs (issue #94). The files live outside the repo (staging, then Drive: promptshield-phase2-manifests/). Later issues check a manifest against this hash before trusting it.",
+  "wainjectbench.manifest.json": {"sha256": "45dcda9e538081217e4ff9a93d6dc0e333b7645f88414766c3b9655a9f8028c5", "n_files": 2970, "total_bytes": 2182676348},
+  "vpibench.manifest.json": {"sha256": "42b07949b0a0c9dfdc3e4aa27048e5a849b20e406a3fd39958448354ed3b1691", "n_files": 685, "total_bytes": 8054052},
+  "browsesafepp.manifest.json": {"sha256": "996fa0fd3dbbcf37c8acbd01b2dff7612f2d35bb5d54dd2b63b7254eb8ed150f", "n_files": 68214, "total_bytes": 97580958150},
+  "wainjectbench_check.json": {"sha256": "336cfba4dfc5951db0294561609953d9d72057caa3e6ca16c9a53c082997fdc4", "rules": {"som": "som-v1", "neardup": "neardup-v1"}},
+  "browsesafepp/meta_summary.json": {"sha256": "60cc8948c46d77e6cce317c522f1f46e6c5b9e19adebaea8399344948148c38f"}
+}

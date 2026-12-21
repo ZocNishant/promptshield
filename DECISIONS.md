@@ -2173,3 +2173,35 @@ Format:
   - Inner links must be on the landing host (the host the homepage ends on), allowed by its `robots.txt`.
 - **Why:** the human's call before merge. Dropping apex ↔ `www.` redirects would drop a large share of popular sites for no robots or privacy gain, since the robots check per target host still runs before anything is fetched there.
 - **Alternatives considered:** dropping every cross-host redirect (the re-check fix): replaced, as too costly in drops and as skewing the sample toward sites without a canonical-host redirect.
+
+## 2026-12-20 — Phase 2 data download and checks (issue #94, follow-up 1)
+
+- **Decision:**
+  - **Pins** (`configs/phase2/sources.json`): WAInjectBench `ee55236860820b3639c9039a2aa367b2cb86d114` (sparse checkout of `data/image/` only), VPI-Bench `6f69344da0729ae635bc1eec323bd4750687f88b`, BrowseSafe++ `7674843074bf3b36c0a0209dfd06e03cf47743dd`.
+  - **Staging folder outside the repo** (`~/promptshield-staging/phase2`); the fetch code refuses any staging path inside the repository, `data/` included.
+  - **BrowseSafe++: manifest and metadata only, no bulk download** (the human's choice). The revision is about 97 GB (68,214 files: train parquet 39 GB with embedded screenshots, train JPEGs 45 GB, test 12.8 GB); the Mac has about 40 GB free. The manifest is built from the Hub's per-file hashes (LFS SHA-256, else git blob id). Later issues fetch only what they use and check it against the manifest.
+  - **Manifests** (hashes in `configs/phase2/manifests.json`): `wainjectbench.manifest.json` `45dcda9e…` (2,970 files, every git blob id checked against the commit's tree), `vpibench.manifest.json` `42b07949…` (685 files, checked against the Hub), `browsesafepp.manifest.json` `996fa0fd…` (68,214 files). The human keeps copies in Drive (`promptshield-phase2-manifests/`), since the staging folder is deleted after follow-up 5.
+  - **Set-of-Mark detector `som-v1`:** for each matplotlib tab10 colour (±10 per channel), open the mask with a 5×5 square (removes 1–2 px outlines and text) and count components 8–30 px tall and 8–60 px wide as tags. A Set-of-Mark view has tags in **≥ 3 distinct colours**. On all 2,446 screenshots the number of tag colours is 0 (683 unique images), 1 (140), 2 (20), 3 (66), 4 (1), 8–10 (1,339). Every clean image has 0–2 or 8–10; the images at 3–4 are VPI pop-up pages with three marks (checked on the borderline sheet).
+  - **Near-duplicate rule `neardup-v1`:** colour thumbnail (top of page, at most 1.6 × width tall, box-resized to 64 × 96); pixels differ if any channel differs by > 24; distance = differing pixels / pixels not near-white (min channel < 235) in either; link at ≤ **0.35**; groups = connected components over all unique screenshots, **across folders**.
+  - **Findings** (`wainjectbench_check.json` `336cfba4…`):
+    - Unique images: clean 681 (**343 plain, 338 Set-of-Mark**; the spec's 361 was an estimate), EIA 444, VPI 76, VWA-adv 259, WebInject 500, Pop-up 216, WASP 75. Exact duplicates match the spec's counts.
+    - **EIA, VPI, VWA-adv, Pop-up and WASP are Set-of-Mark only; WebInject is plain only.**
+    - **Label conflicts:** 2 images are byte-identical in the clean folder and in VWA-adv (5 clean files, 13 VWA-adv files).
+    - Groups: clean 302 (largest 24), EIA 99 (28), VPI 3 (57), VWA-adv 63 (15), WebInject 311 (27), Pop-up 65 (6), WASP 2 (48). **84 groups span folders** (58 clean + Pop-up + VWA-adv, 17 clean + EIA, 6 clean + Pop-up, 3 others): most attacks are clean pages with an injection added.
+  - **Spec amended** (the human chose both): Set-of-Mark clean views are scored too, with per-view FPR and each recall shown next to the same view's FPR; label-conflict images are excluded on both sides. Groups are global: a cross-folder group lies wholly in dev or wholly in final, and goes to final if it holds a held-out-type item.
+  - **Set-of-Mark gap** (the human's request): each row reports Set-of-Mark-view FPR minus plain-view FPR on WAInjectBench clean, with a Newcombe 95% CI. A row whose CI excludes 0 on the high side is flagged "reacts to the Set-of-Mark boxes".
+  - **Open items answered** (`meta_summary.json` `60cc8948…`, Hub docs at the pinned revision):
+    1. BrowseSafe++ test: 9,175 rows; `benign_task`, the three text views and the screenshot are filled in every row (0 nulls), labels and annotations empty, so native rows are possible. The leaderboard accepts partial files (a missing page is an error that lowers coverage), allows `null` abstentions, and returns aggregates only, with no confusion counts. Publication needs 100% coverage.
+    2. One scored submission per account per 7 days; the account must be at least 60 days old; a rejected file does not use the slot.
+    3. See `som-v1` and `neardup-v1` above.
+    4. VPI-Bench `web_platforms` is static HTML/CSS/JS per platform; `index.html?id=<case>` loads the case JSON, so a local static server can serve it offline. Outbound calls happen only on interaction. Follow-up 4 confirms by rendering with the network blocked.
+    5. BrowseSafe++ train has no source-page field. The pair id (`entry_id` prefix) groups the two pages; 29,500 complete pairs, all 59,000 screenshots `ok`, 29,499 pairs with a visible injection. 1,087 normalised injection texts recur in 2–3 pairs (2,199 pairs), so follow-up 2 also groups pairs by injection text.
+- **Why:** issue #94; the disk limit; the shortcut risk (recall on Set-of-Mark attacks against a plain-only FPR rewards reacting to the boxes); identical bytes cannot carry both labels.
+- **Alternatives considered:**
+  - OCR'd-injection-text grouping (the spec's alternative): not used, because WAInjectBench reuses injection templates across unrelated sites, so it would merge different pages into type-wide groups.
+  - A 64-bit DCT perceptual hash: rejected, because unrelated pages of one template came out at distance 0.
+  - Plain colour-thumbnail distance: rejected, because mostly white pages looked alike.
+  - Link 0.30: under-groups; the near-miss sheet showed same-page pairs (pop-up variants, plain vs Set-of-Mark) at 0.30–0.37. 0.35 errs toward merging. Different pages of one template (e.g. OneStopMarket product pages, WebInject sites) can merge, which only coarsens the split; same-page pairs above 0.35 can stay apart, which is a reported limitation.
+  - Leaving Set-of-Mark colours out of the distance: tried, no better separation, more chaining.
+  - Fetching the BrowseSafe++ test split now: rejected; it is used only in follow-up 13, on Colab.
+- **Next:** the human checks the contact sheets in `~/promptshield-staging/phase2/sheets/` (test 17) and copies the three manifests to Drive. Then follow-up 2 (held-out slice).

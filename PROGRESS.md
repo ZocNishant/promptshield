@@ -911,3 +911,14 @@ Format:
 - **Next:** the human reads the diff and merges. Then open the follow-up issues in the spec's order.
 - **Pre-merge change (2026-12-20, the human):** redirects within the registered domain (apex ↔ `www.`, subdomains) are followed once the target host's `robots.txt` allows the path, checked before the redirect is followed; only redirects leaving the registered domain are dropped, as `off-domain redirect`. Inner links stay on the landing host. Edge cases and capture test 21 updated; DECISIONS entry added.
 - **Blockers:** The compute estimate rests on assumed vLLM throughput until the pilot (follow-up 8). Whether the BrowseSafe++ test split ships screenshots, and the leaderboard's submission limits, are open items for follow-up 1.
+
+## PR #TBD — issue-94-phase2-data — 2026-12-20
+- **Done:** Phase 2 follow-up 1 (issue #94): data download and checks.
+  - `src/promptshield/phase2/`: `fetch` (pinned WAInjectBench sparse clone, VPI-Bench snapshot, BrowseSafe++ Hub manifest; staging outside the repo; nothing overwritten), `manifest` (SHA-256 + git blob, write-once, verify), `som` (`som-v1`), `neardup` (`neardup-v1`), `wainject_check` + `sheets` (views, duplicates, label conflicts, groups, contact sheets), `browsesafepp_meta` (metadata columns and test footers only). Tests in `tests/phase2/`.
+  - `configs/phase2/sources.json` (pins), `configs/phase2/manifests.json` (output hashes).
+  - Data in `~/promptshield-staging/phase2` (outside the repo): WAInjectBench 2,970 files, VPI-Bench 685 files, BrowseSafe++ manifest (68,214 files, no download; the human chose this because of the 97 GB size), checks and sheets.
+  - Findings: 5 of 6 WAInjectBench attack types are Set-of-Mark views only and WebInject is plain only; clean has 343 plain and 338 Set-of-Mark unique images; 2 images are labelled both clean and VWA-adv; 84 near-duplicate groups span folders.
+  - Spec amended (the human's choices): Set-of-Mark clean scored with per-view FPR and a per-row Set-of-Mark gap flag; label conflicts excluded; global groups; BrowseSafe++ manifest-only; all open items answered. ROADMAP secondary-FPR line and DECISIONS updated.
+- **Next:** the human checks the contact sheets (test 17), copies the three manifests to Drive, runs `uv run pytest`; Codex review; merge. Then follow-up 2.
+- **Blockers:** none. The near-duplicate rule is a pixel heuristic: the sheets show some over-merging of template pages (safe) and possible same-page pairs left apart above 0.35 (a stated limitation).
+
