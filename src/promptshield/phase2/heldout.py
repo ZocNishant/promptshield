@@ -380,16 +380,23 @@ def fetch(dest: Path, staging: Path, download: Downloader | None = None, slice_p
         work.mkdir()
         rows = build_folder(work, slice_body, manifest, meta_rows, download, log=log)
         html = capture_html_matches(rows, read_jsonl(work / INDEX_FILES[0]))
-        names = data_files(work)
+        # Hash the prepared (checked) folder before copying: the destination is verified against these
+        # entries, so a bad copy can never become the baseline for later checks.
+        entries = [e for e in scan(work) if e["path"] != OWN_MANIFEST]
         dest.mkdir()
-        for rel in names:
-            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(work / rel, dest / rel)
+        try:
+            for e in entries:
+                (dest / e["path"]).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(work / e["path"], dest / e["path"])
+            verify(dest, {"files": entries, "prefixes": None})
+        except BaseException:
+            shutil.rmtree(dest)  # created by this call (check_dest refused an existing folder)
+            raise
     header = {"source": "browsesafepp_heldout_v1", "repo_id": manifest["repo_id"], "revision": manifest["revision"],
               "slice_sha256": sha256_file(slice_path), "upstream_manifest_sha256": manifest_sha,
               "rows_from": train_parquets(manifest), "rows_columns": "every parquet column except 'screenshot'",
               "content_html_vs_captured_html": html, "prefixes": None, "written_at": now()}
-    digest = write_manifest(dest / OWN_MANIFEST, header, scan(dest))
+    digest = write_manifest(dest / OWN_MANIFEST, header, entries)
     n = verify_dest(dest, manifest, digest)
     log(f"{n} files in {dest} verified against {OWN_MANIFEST} and the upstream manifest")
     return digest
@@ -419,7 +426,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{OWN_MANIFEST} sha256 {digest}")
         else:
             upstream = read_manifest(args.manifest.expanduser()) if args.manifest else None
-            n = verify_dest(args.dest.expanduser(), upstream, committed_hash(f"{DEST_NAME}/{OWN_MANIFEST}"))
+            expected = committed_hash(f"{DEST_NAME}/{OWN_MANIFEST}")
+            if not expected:
+                raise ManifestError(f"no committed hash for {DEST_NAME}/{OWN_MANIFEST} in {MANIFESTS}; "
+                                    "refusing to trust the folder's own MANIFEST.json")
+            n = verify_dest(args.dest.expanduser(), upstream, expected)
             print(f"{n} files verified")
     except ManifestError as exc:
         print(f"error: {exc}", file=sys.stderr)

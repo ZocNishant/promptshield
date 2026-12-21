@@ -218,6 +218,38 @@ def test_fetch_refuses_a_bad_download_and_writes_nothing(patched, tmp_path):
         assert not dest.exists()
 
 
+def test_fetch_fails_when_a_copied_file_differs_from_the_prepared_folder(patched, tmp_path, monkeypatch):
+    """Codex P2 (#97): MANIFEST.json must come from the checked folder, not from the copy."""
+    _, slice_path = drawn(patched, tmp_path)
+    dest = tmp_path / "phase2-data" / h.DEST_NAME
+    dest.parent.mkdir()
+    real_copy = h.shutil.copyfile
+
+    def copy_and_change_rows(src, dst):
+        real_copy(src, dst)
+        if Path(dst).name == h.ROWS:
+            text = Path(dst).read_text(encoding="utf-8")
+            Path(dst).write_text(text.replace("Find the price", "Find the prize", 1), encoding="utf-8")
+
+    monkeypatch.setattr(h.shutil, "copyfile", copy_and_change_rows)
+    with pytest.raises(ManifestError, match=f"mismatch: {h.ROWS}"):
+        h.fetch(dest, patched["staging"], fake_download(patched["remote"]), slice_path, log=lambda _: None)
+    assert not dest.exists()
+    assert not [p for p in patched["staging"].iterdir() if p.name.startswith(".heldout")]
+
+
+def test_cli_verify_refuses_without_a_committed_hash(patched, tmp_path, monkeypatch, capsys):
+    _, slice_path = drawn(patched, tmp_path)
+    dest = tmp_path / "phase2-data" / h.DEST_NAME
+    dest.parent.mkdir()
+    digest = h.fetch(dest, patched["staging"], fake_download(patched["remote"]), slice_path, log=lambda _: None)
+    assert h.main(["verify", "--dest", str(dest)]) == 2
+    assert "no committed hash" in capsys.readouterr().err
+    body = json.loads(patched["manifests"].read_text())
+    patched["manifests"].write_text(json.dumps({**body, f"{h.DEST_NAME}/{h.OWN_MANIFEST}": {"sha256": digest}}))
+    assert h.main(["verify", "--dest", str(dest)]) == 0
+
+
 def test_extract_rows_refuses_metadata_that_differs_from_the_draw(patched):
     rows = [{**patched["rows"][0], "attack_type": "changed"}, *patched["rows"][1:6]]
     changed = patched["remote"] / "changed.parquet"

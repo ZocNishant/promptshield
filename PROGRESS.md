@@ -932,5 +932,6 @@ Format:
   - **Fetched** into `~/promptshield-data/browsesafepp_heldout/` (local; the synced Drive folder timed out on every read): 2,003 files, 1.77 GB; 21 parquets verified; `MANIFEST.json` SHA-256 `f5364eb8…1742`, recorded in `configs/phase2/manifests.json`. `heldout verify` passed against it.
   - Finding: 866 of 1,000 attack pages' `content_html` differs from the captured HTML (controls all match), far above the first sample's 18%. Recorded in the spec and DECISIONS; follow-up issue #98 (linked from the spec) must be answered before any native-mode scoring.
   - Spec (Validation) amended: the rule as built, the local-then-Drive location (the human's choice), the no-final-data rule for `phase2-data/`, and the captured-vs-released HTML finding. DECISIONS entry added.
+- **Codex round 1** (e255b3e: 0 P1, 1 P2, 2 P3), all fixed: fetch builds `MANIFEST.json` from the prepared folder and verifies the copy against it (regression test); existing bundle proven by a re-fetch from fresh downloads, byte-identical, hash unchanged; CLI `verify` refuses without a committed hash (test); `08727` upstream capture defects recorded in DECISIONS.
 - **Next:** the human uploads `~/promptshield-data/browsesafepp_heldout/` to `My Drive/promptshield/phase2-data/` and runs `heldout verify` on Colab; `uv run pytest`; Codex review.
 - **Blockers:** none.
