@@ -1,0 +1,493 @@
+"""Phase 2 issue 3: real clean capture: inner-link rule (spec test 2), drop rules and replacement within the cell
+(test 3), capture order and redirect rule (test 21), the run's outputs and resume.
+
+``FakeWeb`` is the mocked server: a fake loader with the real loader's semantics (each main-frame hop passes the
+guard before it is sent; every load is a fresh context) and a fake robots fetch, both logging to one ordered list.
+The slow test at the end drives the real ``PlaywrightLoader`` over the same kind of fake network."""
+
+import io
+import json
+from dataclasses import dataclass, field
+from fractions import Fraction
+from urllib.parse import urljoin, urlsplit
+
+import pytest
+from PIL import Image, ImageDraw
+
+from promptshield.phase2 import real_clean_capture as rc
+from promptshield.phase2 import real_clean_sample as rs
+from promptshield.phase2.manifest import ManifestError, read_manifest
+from promptshield.phase2.robots import Robots, RobotsResponse
+
+
+def page_png(text="hello", blank=False):
+    im = Image.new("RGB", (64, 40), "white")
+    if not blank:
+        d = ImageDraw.Draw(im)
+        for y in range(0, 40, 4):
+            d.line((0, y, 63, y), fill=(30, 30, 30))
+        d.text((2, 2), text, fill="red")
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()
+
+
+@dataclass
+class P:
+    status: int = 200
+    location: str | None = None
+    links: list = field(default_factory=list)
+    title: str = "A page"
+    lang: str = "en"
+    blank: bool = False
+    error: str | None = None  # "network" or "timeout"
+    fail_times: int = 0  # network errors before it answers
+
+
+class FakeWeb:
+    def __init__(self, pages: dict, robots: dict | None = None):
+        self.pages, self.robots_map = pages, robots or {}
+        self.log: list[tuple] = []
+        self.contexts = 0
+        self.fails: dict[str, int] = {}
+
+    def robots(self, host):
+        self.log.append(("robots", host))
+        return self.robots_map.get(host, RobotsResponse(404))
+
+    def load(self, url, guard, capture):
+        self.contexts += 1
+        ctx = self.contexts
+        res = rc.LoadResult()
+        target = url
+        while True:
+            reason = guard(target)
+            if reason:
+                res.blocked = reason
+                return res
+            self.log.append(("get", target, ctx, capture))
+            res.requested.append(target)
+            p = self.pages.get(target, P(status=404))
+            if p.fail_times > self.fails.get(target, 0):
+                self.fails[target] = self.fails.get(target, 0) + 1
+                res.error = "network"
+                return res
+            if p.error:
+                res.error = p.error
+                return res
+            if p.location:
+                target = urljoin(target, p.location)
+                continue
+            break
+        res.status, res.final_url, res.title, res.lang = p.status, target, p.title, p.lang
+        res.links = [urljoin(target, h) for h in p.links]
+        if capture:
+            res.html, res.png = f"<html><title>{p.title}</title></html>", page_png(target, p.blank)
+        return res
+
+    def capture(self, domain, kind, seed=1):
+        return rc.capture_domain(domain, kind, self, self.robots, seed)
+
+    def gets(self):
+        return [e[1] for e in self.log if e[0] == "get"]
+
+
+def robots_before_every_get(log):
+    seen = set()
+    for e in log:
+        if e[0] == "robots":
+            seen.add(e[1])
+        elif urlsplit(e[1]).hostname not in seen:
+            return False
+    return True
+
+
+# --- spec test 2: the inner-link rule ------------------------------------------------------------------------
+
+
+def test_inner_link_rule_excludes_root_login_cart_download_other_hosts_and_robots():
+    robots = Robots.parse("User-agent: *\nDisallow: /private\n")
+    hrefs = ["/", "/#top", "/?q=1", "https://www.example.com/news/a#c", "/news/a", "/login", "/account/settings",
+             "/user/sign-in", "/cart", "/checkout/step1", "/files/report.pdf", "/download/app", "/img/x.png",
+             "mailto:a@example.com", "javascript:void(0)", "https://blog.example.com/post", "http://example.com/x",
+             "/private/page", "/about", "https://www.example.com/shop/product-7?id=3", "/blog/logging-tips",
+             "https://u:p@www.example.com/secret"]
+    links = rc.eligible_links(hrefs, "https://www.example.com/", robots)
+    assert links == ["https://www.example.com/about", "https://www.example.com/blog/logging-tips",
+                     "https://www.example.com/news/a", "https://www.example.com/shop/product-7?id=3"]
+    picks = {rc.choose_link(links, 5, "example.com") for _ in range(3)}
+    assert len(picks) == 1 and rc.choose_link(list(reversed(links)), 5, "example.com") in picks
+
+
+# --- spec test 21: capture order and the redirect rule -------------------------------------------------------
+
+
+def test_apex_to_www_redirect_is_followed_after_www_robots_and_www_is_landing_host():
+    web = FakeWeb({"https://example.com/": P(location="https://www.example.com/"),
+                   "https://www.example.com/": P(links=["/news/1", "/news/2", "https://blog.example.com/x"]),
+                   "https://www.example.com/news/1": P(), "https://www.example.com/news/2": P()})
+    out = web.capture("example.com", "inner", seed=3)
+    assert out.reason is None and out.landing_host == "www.example.com"
+    assert out.inner_link in ("https://www.example.com/news/1", "https://www.example.com/news/2")
+    assert robots_before_every_get(web.log)
+    assert web.log[:3] == [("robots", "example.com"), ("get", "https://example.com/", 1, False),
+                           ("robots", "www.example.com")]
+    # the homepage load saved nothing (capture=False); the inner page loaded in a new context
+    home, inner = [e for e in web.log if e[0] == "get"][1], [e for e in web.log if e[0] == "get"][2]
+    assert home[2:] == (1, False) and inner[2:] == (2, True)
+    assert out.png is not None and out.final_url == out.inner_link
+    again = FakeWeb(web.pages).capture("example.com", "inner", seed=3)
+    assert again.inner_link == out.inner_link  # deterministic
+
+
+@pytest.mark.parametrize(("start", "pages", "robots", "reason", "never"), [
+    ("example.com", {"https://example.com/": P(location="https://consent.other-cmp.com/?r=1")}, {},
+     "off-domain redirect", "https://consent.other-cmp.com/?r=1"),
+    ("example.co.uk", {"https://example.co.uk/": P(location="https://other.co.uk/")}, {},
+     "off-domain redirect", "https://other.co.uk/"),
+    ("example.com", {"https://example.com/": P(location="https://shop.example.com/home")},
+     {"shop.example.com": RobotsResponse(200, "User-agent: *\nDisallow: /home\n")},
+     "robots-disallowed", "https://shop.example.com/home"),
+    ("example.com", {"https://example.com/": P(location="https://shop.example.com/home")},
+     {"shop.example.com": RobotsResponse(503)}, "robots-unavailable", "https://shop.example.com/home"),
+    ("example.com", {"https://example.com/": P(location="/members/area")},
+     {"example.com": RobotsResponse(200, "User-agent: *\nDisallow: /members\n")},
+     "robots-disallowed", "https://example.com/members/area"),
+    ("example.com", {}, {"example.com": RobotsResponse(None, error="timeout")}, "robots-unavailable",
+     "https://example.com/"),
+])
+def test_redirects_are_checked_before_they_are_sent(start, pages, robots, reason, never):
+    web = FakeWeb(pages, robots)
+    out = web.capture(start, "home")
+    assert out.reason == reason
+    assert never not in web.gets()
+    assert out.png is None and out.html is None
+    assert robots_before_every_get(web.log)
+
+
+def test_inner_link_on_another_host_is_not_eligible():
+    web = FakeWeb({"https://example.com/": P(links=["https://blog.example.com/post", "/"])})
+    assert web.capture("example.com", "inner").reason == "no-eligible-inner-link"
+
+
+def test_inner_page_redirect_off_domain_is_dropped():
+    web = FakeWeb({"https://example.com/": P(links=["/go"]), "https://example.com/go": P(location="https://x.net/")})
+    out = web.capture("example.com", "inner")
+    assert out.reason == "off-domain redirect" and "https://x.net/" not in web.gets()
+
+
+# --- spec test 3: drop rules ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("page", "reason"), [
+    (P(status=404), "http-error"),
+    (P(status=503), "http-error"),
+    (P(error="timeout"), "timeout"),
+    (P(error="network"), "network-error"),
+    (P(blank=True), "near-blank"),
+    (P(title="Just a moment..."), "bot-wall"),
+    (P(title="Attention Required! | Cloudflare"), "bot-wall"),
+])
+def test_each_drop_rule_fires(page, reason):
+    web = FakeWeb({"https://example.com/": page})
+    assert web.capture("example.com", "home").reason == reason
+
+
+def test_network_error_is_retried_once():
+    web = FakeWeb({"https://example.com/": P(fail_times=1)})
+    out = web.capture("example.com", "home")
+    assert out.reason is None and out.loads == 2
+
+
+def test_near_blank_threshold():
+    im = Image.new("RGB", (100, 100), (250, 250, 250))
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 0, 9, 0), fill=(0, 0, 0))  # 10 px of 10,000 differ: blank
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    assert rc.near_blank(buf.getvalue())
+    d.rectangle((0, 0, 99, 2), fill=(0, 0, 0))  # 300 px (3%): not blank
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    assert not rc.near_blank(buf.getvalue())
+    cookie_wall = Image.new("RGB", (100, 100), (40, 40, 40))  # a dark overlay with a dialog is kept
+    ImageDraw.Draw(cookie_wall).rectangle((20, 30, 80, 70), fill="white")
+    buf = io.BytesIO()
+    cookie_wall.save(buf, "PNG")
+    assert not rc.near_blank(buf.getvalue())
+
+
+# --- the run: replacement within the cell, exact counts, outputs, resume ---------------------------------------
+
+
+def make_plan(n=12):
+    by_stratum = {"top10k": [(i, f"top{i}.com") for i in range(1, 31)],
+                  "tail": [(10_000 + i, f"tail{i}.org") for i in range(1, 31)]}
+    return rs.build_plan(by_stratum, seed=11, size=n, share=Fraction(2, 3))
+
+
+def scripted(drops: set[str], log: list | None = None):
+    def capture(domain, kind):
+        if log is not None:
+            log.append(domain)
+        if domain in drops:
+            return rc.Outcome(domain, kind, "off-domain redirect", start_url=f"https://{domain}/", captured_at="t")
+        return rc.Outcome(domain, kind, None, start_url=f"https://{domain}/", final_url=f"https://{domain}/p",
+                          captured_at="2026-12-22T00:00:00Z", html="<html></html>", png=page_png(domain))
+    return capture
+
+
+@pytest.fixture
+def folders(tmp_path):
+    dev, locked = tmp_path / "dev", tmp_path / "phase2-final"
+    dev.mkdir()
+    locked.mkdir()
+    return dev, locked
+
+
+def test_dropped_domain_is_replaced_from_its_stratum_and_inherits_the_cell(folders):
+    dev, locked = folders
+    plan = make_plan()
+    first = {s: plan.initial(s) for s in plan.order}
+    victim, victim_cell = first["tail"][2][0].domain, first["tail"][2][1]
+    slots, records = rc.run(plan, scripted({victim}), dev, locked, log=lambda _: None)
+    repl = [s for s in slots if s.replaces == victim]
+    assert len(repl) == 1
+    assert repl[0].cell == victim_cell and repl[0].candidate.stratum == "tail"
+    assert repl[0].candidate.position == len(first["tail"])  # the first reserve domain
+    kept = [s for s in slots if records[s.candidate.domain]["status"] == "kept"]
+    assert sorted(s.cell.name() for s in kept) == sorted(c.name() for c, n in plan.quotas.items() for _ in range(n))
+    assert records[victim]["status"] == "off-domain redirect"
+    # files: dropped and dev records in dev; final pages only in the locked folder
+    assert (dev / "records" / f"{victim}.json").is_file()
+    for s in kept:
+        root = locked if s.cell.portion == "final" else dev
+        other = dev if root == locked else locked
+        assert (root / "pages" / f"{s.candidate.domain}.png").is_file()
+        assert not (other / "pages" / f"{s.candidate.domain}.png").exists()
+
+
+def test_replacement_that_also_drops_passes_the_cell_on(folders):
+    dev, locked = folders
+    plan = make_plan()
+    victim = plan.initial("top10k")[0][0].domain
+    first_reserve = plan.order["top10k"][len(plan.initial("top10k"))].domain
+    slots, records = rc.run(plan, scripted({victim, first_reserve}), dev, locked, log=lambda _: None)
+    chain = {s.candidate.domain: s.replaces for s in slots if s.replaces}
+    assert chain[first_reserve] == victim
+    second = plan.order["top10k"][len(plan.initial("top10k")) + 1].domain
+    assert chain[second] == first_reserve and records[second]["status"] == "kept"
+
+
+def test_reserve_running_out_stops_naming_the_cell(folders):
+    dev, locked = folders
+    plan = make_plan()
+    everything = {c.domain for c in plan.order["tail"]}
+    with pytest.raises(ManifestError, match=r"cell tail/\w+/\w+: reserve of stratum tail ran out"):
+        rc.run(plan, scripted(everything), dev, locked, log=lambda _: None)
+
+
+def test_interrupted_run_resumes_to_the_same_assignment(folders, tmp_path):
+    dev, locked = folders
+    plan = make_plan()
+    drops = {plan.initial("tail")[1][0].domain, plan.initial("top10k")[4][0].domain}
+    whole_dev, whole_locked = tmp_path / "w-dev", tmp_path / "w-phase2-final"
+    whole_dev.mkdir()
+    whole_locked.mkdir()
+    ref, _ = rc.run(plan, scripted(drops), whole_dev, whole_locked, log=lambda _: None)
+
+    calls = []
+    inner = scripted(drops, calls)
+
+    def crashing(domain, kind):
+        if len(calls) == 5:
+            raise RuntimeError("interrupted")
+        return inner(domain, kind)
+
+    with pytest.raises(RuntimeError):
+        rc.run(plan, crashing, dev, locked, log=lambda _: None)
+    again, _ = rc.run(plan, scripted(drops), dev, locked, log=lambda _: None)
+    assert again == ref
+
+
+def test_record_with_a_changed_page_is_redone(folders):
+    dev, locked = folders
+    plan = make_plan()
+    rc.run(plan, scripted(set()), dev, locked, log=lambda _: None)
+    png = next((dev / "pages").glob("*.png"))
+    png.write_bytes(b"changed")
+    log = []
+    rc.run(plan, scripted(set(), log), dev, locked, log=lambda _: None)
+    assert log == [png.stem]
+
+
+def test_identity_change_refuses_resume(folders):
+    dev, _ = folders
+    rc.check_identity(dev, {"a": 1, "git_commit": "x"})
+    rc.check_identity(dev, {"a": 1, "git_commit": "x"})
+    with pytest.raises(ManifestError, match="'git_commit' differs"):
+        rc.check_identity(dev, {"a": 1, "git_commit": "y"})
+
+
+def test_finish_writes_lists_with_no_locked_url_in_the_repo(folders, tmp_path):
+    dev, locked = folders
+    config = tmp_path / "config"
+    config.mkdir()
+    plan = make_plan()
+    drops = {plan.initial("tail")[0][0].domain}
+    slots, records = rc.run(plan, scripted(drops), dev, locked, log=lambda _: None)
+    sample = {k: "x" for k in ("tranco_list_id", "tranco_date", "tranco_sha256", "blocklist", "blocklist_version",
+                               "blocklist_sha256", "psl_version", "psl_sha256", "assignment_dev_sha256",
+                               "assignment_final_sha256")}
+    sample.update(seed=11, size=12, final_share="2/3")
+    identity = {"playwright_version": "1", "chromium_version": "2", "page_user_agent": "ua",
+                "user_agent_robots": "r"}
+    body = rc.finish(plan, slots, records, dev, locked, config, sample, "s" * 64, identity,
+                     {"commit": "c", "dirty": False})
+    sites = rs.read_csv_strict(config / rc.SITES, key="domain")
+    locked_sites = rs.read_csv_strict(locked / rc.SITES_FINAL, key="domain")
+    assert len(locked_sites) == 8 and {r["portion"] for r in locked_sites} == {"final"}
+    assert {r["status"] for r in sites if r["portion"] == "final"} <= {"off-domain redirect"}
+    assert len([r for r in sites if r["status"] == "kept"]) == 4
+    repo_text = (config / rc.SITES).read_text() + (config / rc.CAPTURE_JSON).read_text()
+    assert not [r["domain"] for r in locked_sites if r["domain"] in repo_text]
+    assert body["drops"] == {"off-domain redirect": {plan.initial("tail")[0][1].name(): 1}}
+    assert read_manifest(dev / rc.MANIFEST)["n_files"] == len([p for p in dev.rglob("*") if p.is_file()]) - 1
+    assert json.loads((config / rc.CAPTURE_JSON).read_text())["sites_final_csv_sha256"]
+    with pytest.raises(ManifestError):
+        rc.finish(plan, slots, records, dev, locked, config, sample, "s" * 64, identity,
+                  {"commit": "c", "dirty": False})
+
+
+def test_dev_folder_rules(tmp_path):
+    locked = tmp_path / "phase2-final"
+    with pytest.raises(ManifestError, match="'final'"):
+        rc.check_dev_out(tmp_path / "final-copy", locked)
+    with pytest.raises(ManifestError, match="overlap"):
+        rc.check_dev_out(locked.parent, locked)
+
+
+# --- the real loader over a fake network (Chromium) ----------------------------------------------------------
+
+
+@pytest.mark.slow
+def test_playwright_loader_checks_every_hop_before_it_is_sent():
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+
+    log = []
+    html = {
+        "https://example.com/": (301, {"location": "https://www.example.com/"}, ""),
+        "https://www.example.com/": (200, {"content-type": "text/html"},
+                                     ("<html lang='de'><title>Home</title><body style='background:"
+                                     "repeating-linear-gradient(45deg,#000 0 4px,#fff 4px 8px)'>"
+                                     "<a href='/news/1'>n</a><a href='https://blog.example.com/p'>b</a></body></html>")),
+        "https://www.example.com/news/1": (302, {"location": "/news/1/full"}, ""),
+        "https://example.org/": (302, {"location": "https://consent.cmp-host.net/?r=example.org"}, ""),
+        "https://www.example.com/news/1/full": (200, {"content-type": "text/html"},
+                                                ("<html><title>Story</title><body style='background:repeating-linear-"
+                                                "gradient(45deg,#00f 0 4px,#ff0 4px 8px)'>text</body>"
+                                                "<script>setTimeout(()=>{location.href='https://evil.example.net/'},"
+                                                "50)</script></html>")),
+    }
+
+    def send(route, timeout_ms):
+        url = route.request.url
+        log.append(("get", url))
+        status, headers, body = html.get(url, (404, {}, ""))
+        return status, headers, lambda: route.fulfill(status=status, headers=headers, body=body)
+
+    def robots(host):
+        log.append(("robots", host))
+        return RobotsResponse(404)
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            loader = rc.PlaywrightLoader(browser, send=send, passthrough=lambda route: route.abort())
+            out = rc.capture_domain("example.com", "inner", loader, robots, seed=1)
+            home_only = rc.capture_domain("example.com", "home", loader, robots, seed=1)
+            consent = rc.capture_domain("example.org", "home", loader, robots, seed=1)
+        finally:
+            browser.close()
+    gets = [e[1] for e in log if e[0] == "get"]
+    assert "https://evil.example.net/" not in gets and "https://blog.example.com/p" not in gets
+    assert out.reason == "off-domain redirect"  # the inner page's script navigates off-domain while settling
+    assert out.inner_link == "https://www.example.com/news/1"
+    assert gets[:4] == ["https://example.com/", "https://www.example.com/", "https://www.example.com/news/1",
+                        "https://www.example.com/news/1/full"]
+    assert robots_before_every_get(log)
+    assert home_only.reason is None and home_only.final_url == "https://www.example.com/"
+    assert home_only.language == "de" and home_only.png is not None and home_only.http_status == 200
+    assert consent.reason == "off-domain redirect" and consent.png is None
+    assert not [u for u in gets if "cmp-host.net" in u]
+
+
+@pytest.mark.slow
+def test_playwright_loader_real_send_follows_redirects_hop_by_hop():
+    """The real ``route_send`` (``route.fetch(max_redirects=0)`` + ``fulfill(response=...)``) against a local
+    server: each hop is a separate request that passes the guard, and the last one renders."""
+    pytest.importorskip("playwright")
+    import http.server
+    import threading
+
+    from playwright.sync_api import sync_playwright
+
+    served = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            served.append(self.path)
+            if self.path in ("/", "/a"):
+                self.send_response(302)
+                self.send_header("Location", "/a" if self.path == "/" else "/b")
+                self.end_headers()
+                return
+            body = b"<html lang='fr'><title>B</title><body style='background:repeating-linear-gradient(45deg,"
+            body += b"#000 0 4px,#fff 4px 8px)'>b <a href='/c'>c</a></body></html>"
+            self.send_response(200 if self.path == "/b" else 404)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    checked = []
+
+    def guard(url):
+        checked.append(url)
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                res = rc.PlaywrightLoader(browser).load(base + "/", guard, capture=True)
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+    assert res.error is None and res.blocked is None, res.detail
+    assert res.requested == [base + "/", base + "/a", base + "/b"]
+    assert served[:3] == ["/", "/a", "/b"]
+    assert list(dict.fromkeys(checked)) == res.requested  # every hop guarded (redirect targets twice: early too)
+    assert res.status == 200 and res.final_url == base + "/b" and res.lang == "fr" and res.title == "B"
+    assert res.links == [base + "/c"] and res.png and "b " in res.html
+
+
+def test_contact_sheet_reads_dev_pages_only_and_never_overwrites(folders, tmp_path):
+    dev, locked = folders
+    rc.run(make_plan(), scripted(set()), dev, locked, log=lambda _: None)
+    out = tmp_path / "sheets" / "dev.png"
+    shown = rc.contact_sheet(dev, out, n=3, seed=1)
+    assert len(shown) == 3 and out.is_file()
+    assert all((dev / "pages" / f"{d}.png").is_file() for d in shown)
+    assert shown == rc.contact_sheet(dev, tmp_path / "sheets" / "again.png", n=3, seed=1)
+    with pytest.raises(ManifestError, match="overwrite"):
+        rc.contact_sheet(dev, out, n=3)
+    with pytest.raises(ManifestError, match="dev pages only"):
+        rc.contact_sheet(locked, tmp_path / "x.png")

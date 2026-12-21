@@ -142,6 +142,13 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
   - `sites.csv`: one row per **dev or dropped** candidate (final pages are in `sites_final.csv` in Drive), with Tranco rank, domain, stratum, page kind (home or inner), portion, URL, `captured_at` (UTC), kept or the drop reason, detected language, and the SHA-256 of the screenshot and the HTML;
   - `capture.json`: Tranco list ID and date, blocklist version, Public Suffix List version, seed, Playwright and Chromium versions, OS, git commit and dirty flag, the capture window (first and last `captured_at`), and the SHA-256 of `sites_final.csv` and `assignment_final.csv`.
 - **What the repo never holds:** screenshots and HTML. Dev pages stay in `data/phase2/real_clean/` (git-ignored) and in the human's Drive; final pages only in the Drive final folder. They are never uploaded to any public place, the HF Hub included. The screenshots belong to third-party sites and can contain personal data shown publicly.
+- **As built** (amended in follow-up 3, issue #99; details and reasons in DECISIONS 2026-12-21):
+  - **Code:** `real_clean_sample.py` (sample, cells, assignment), `real_clean_capture.py` (capture order, drops, run, contact sheet), `psl.py` (vendored Public Suffix List snapshot, ICANN + private sections, hash-checked), `robots.py` (RFC 9309; only the `*` groups apply).
+  - **Extra repo file:** `configs/phase2/real_clean/sample.json` holds the inputs, their hashes, the counts and both assignment files' SHA-256. The reserve is recomputed at capture time, and the capture refuses to start unless the recomputed assignment matches.
+  - **Each redirect hop:** the runner sends each main-frame request itself and never hands a 3xx to the browser. Chromium follows a fulfilled 3xx without routing the next hop, so the runner navigates to the checked target instead.
+  - **Drop reasons:** the spec's list plus `network-error` (after the one retry) and `bot-wall` (the CAPTCHA or bot-wall rule). On an inner cell's discovery load, only the request-level rules apply.
+  - **Folders:** the final folder must be outside the repo and have "final" in its path; the dev folder must not.
+  - **Resumable** in waves: a resumed run reaches the same assignment as an uninterrupted one.
 
 #### Human review of flagged clean pages
 

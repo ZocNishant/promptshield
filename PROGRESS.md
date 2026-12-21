@@ -935,3 +935,14 @@ Format:
 - **Codex round 1** (e255b3e: 0 P1, 1 P2, 2 P3), all fixed: fetch builds `MANIFEST.json` from the prepared folder and verifies the copy against it (regression test); existing bundle proven by a re-fetch from fresh downloads, byte-identical, hash unchanged; CLI `verify` refuses without a committed hash (test); `08727` upstream capture defects recorded in DECISIONS.
 - **Next:** the human uploads `~/promptshield-data/browsesafepp_heldout/` to `My Drive/promptshield/phase2-data/` and runs `heldout verify` on Colab; `uv run pytest`; Codex review.
 - **Blockers:** none.
+
+## PR (pending) — issue-99-real-clean-capture — 2026-12-21
+- **Done:** Phase 2 follow-up 3 (issue #99): real clean set, site list and capture code. Code and tests only; nothing sampled or captured.
+  - `real_clean_sample.py`: Tranco + UT1 adult sampling, strata, cells, reserve queues, `assignment_dev.csv` (repo) / `assignment_final.csv` (final folder) / `sample.json`.
+  - `real_clean_capture.py`: guard (registered domain + robots per host before every main-frame request and redirect hop), capture order, drop rules, replacement within the cell, resumable wave runner, `sites.csv` / `sites_final.csv` / `capture.json` / manifests, `one` (single-domain smoke test) and `sheet` (test 12, dev only).
+  - `psl.py` + vendored `public_suffix_list.dat` (pinned, hash-checked); `robots.py` (RFC 9309).
+  - Tests 1, 2, 3, 21 and the "no final URL in `sites.csv`/`assignment_dev.csv`" part of 15: `test_real_clean_sample.py`, `test_real_clean_capture.py`, `test_psl_robots.py`. Two slow tests drive real Chromium over a fake network and a local server.
+  - Finding: Chromium follows a fulfilled 3xx without routing the next hop, so the runner follows redirects itself (DECISIONS).
+  - Spec (Real clean set) amended with the as-built notes; DECISIONS entry added.
+- **Next:** `uv run pytest`; Codex review; merge. Then the human downloads the Tranco list and UT1 `adult.tar.gz`, runs `real_clean_sample`, then `real_clean_capture run`, then `sheet` and the contact-sheet check (test 12), and commits `sample.json`, `assignment_dev.csv`, `sites.csv`, `capture.json` by PR.
+- **Blockers:** none.
