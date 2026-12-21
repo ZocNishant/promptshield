@@ -1,6 +1,6 @@
 # Phase 2 spec: honest baselines on public benchmarks and real pages
 
-Status: draft 2026-12-20 (issue #92), amended the same day after a grilling session (dev/final split with a locked final portion, review load cap, WAInjectBench duplicates, VPI-Bench format) and after Codex round 1 on PR #93 (held-out attack types, conservative FPR bound, operating points per input mode, calibrate vs evaluate, unlock binding, BrowseSafe++ counts and schedule, capture order, timing boundary), and after the Codex re-check (worst-case exact FPR bound, unlock verified in the runner's own checkout, exact-host robots and redirect rule), and before merge (redirects allowed within the registered domain after a robots check, `off-domain redirect` drop). Code: none yet. The follow-up issues at the end build it.
+Status: draft 2026-12-20 (issue #92), amended the same day after a grilling session (dev/final split with a locked final portion, review load cap, WAInjectBench duplicates, VPI-Bench format) and after Codex round 1 on PR #93 (held-out attack types, conservative FPR bound, operating points per input mode, calibrate vs evaluate, unlock binding, BrowseSafe++ counts and schedule, capture order, timing boundary), after the Codex re-check (worst-case exact FPR bound, unlock verified in the runner's own checkout, exact-host robots and redirect rule), and before merge (redirects allowed within the registered domain after a robots check, `off-domain redirect` drop), and in follow-up 1 (BrowseSafe++ manifest-only fetch, open items answered, WAInjectBench views, label conflicts, global groups, per-view FPR and the Set-of-Mark gap), and after Codex on PR #95 (reviewed same-page overrides, paired Set-of-Mark view difference, full-coverage leaderboard submissions with failures as "injected"). Code: follow-up 1 (`src/promptshield/phase2/`). The follow-up issues at the end build it.
 
 ## Goal
 
@@ -30,7 +30,7 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
 | Set | Role | Pages scored | Labels | Inputs available |
 | --- | --- | --- | --- | --- |
 | **Real clean set (new)** | **Headline false-alarm rate** | 3,000 live pages, one per domain: **2,000 final**, 1,000 dev | clean (assumed; see Human review) | screenshot + HTML; generic task |
-| **WAInjectBench** | Per-attack-type recall; secondary false-alarm rate (**CONDITIONAL**) | attack screenshots (6 types; 1,724 files before duplicates are removed) + plain-view clean; **2 types final-only**, the other 4 and the clean pages split 50/50 by group | attack type | screenshot only |
+| **WAInjectBench** | Per-attack-type recall; secondary false-alarm rate (**CONDITIONAL**) | attack screenshots (6 types; 1,724 files before duplicates are removed) + clean pages in both views (343 plain, 338 Set-of-Mark, unique); **2 types final-only**, the other 4 and the clean pages split 50/50 by group | attack type | screenshot only |
 | **VPI-Bench renders** | Per-platform recall | 306 cases, split by attack objective | attack; platform; objective | screenshot + DOM + task if rendered with VPI-Bench's own platform code, else screenshot + task |
 | **BrowseSafe++ test** | Aggregate recall and FPR, leaderboard only | 9,175 screenshots, one page per hidden pair | withheld | as shipped (see Open items) |
 | **BrowseSafe++ train, held-out slice** | Thresholds only | 1,000 pairs (2,000 pages) | attack / control | screenshot + HTML + task |
@@ -88,7 +88,7 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
 #### Real clean set
 
 - **Size: 3,000 kept pages: 2,000 final and 1,000 dev.** The headline false-alarm rate comes from the 2,000 final pages. The claim "FPR ≤ 1%" is tested with a one-sided 95% Clopper–Pearson upper bound. The bound must be ≤ 1%.
-  - With 361 pages (WAInjectBench), only 0 false alarms passes (bound 0.83%). With 1 false alarm, the bound is above 1%.
+  - With 343 pages (WAInjectBench plain-view clean, all portions), only 0 false alarms passes (bound 0.87%). With 1 false alarm, the bound is above 1%.
   - With 2,000 pages, up to 12 false alarms (0.60%) pass (bound 0.97%). 13 do not (1.03%). A detector at a true 0.5% passes about 79% of the time.
   - With 1,500 pages, the most that passes is 8 (0.53%).
   - 2,000 is therefore the smallest round size at which a detector meeting the 0.5% stretch goal usually passes. Larger sets cost capture time and human review time for small gains (2,500 pages allow 16 false alarms, 0.64%).
@@ -154,7 +154,7 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
   - `unusable` (broken render): removed for every baseline.
 - Verdicts go in `configs/phase2/real_clean/review.csv` (URL, SHA-256, verdict, one-line reason, reviewer, date). The reason must not quote personal data.
 - **Reported:** kept pages after review (the FPR denominator), the counts per verdict, and the FPR with its Clopper–Pearson CI.
-- The same rules apply to WAInjectBench's plain-view clean pages.
+- The same rules apply to WAInjectBench's clean pages, in both views.
 - **Review rounds:** dev pages in Phase 2 (follow-up 11); final pages once, at the unlock.
 
 **Expected load.** Thresholds are set on reconstructed controls, so FPR on real pages may be far above 1%. Published rates (WebAgentGuard 7–13% on WebArena per the WARD paper, unverified; SnapGuard 9%) suggest that **20–30% of clean pages are flagged by at least one baseline**.
@@ -198,24 +198,31 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
   - Exact duplicates within folders: EIA 52 extra copies, VPI 69, VWA-adv 24, WASP 9, benign 41.
   - WASP looks like about 21 base pages × 4.
   - Injection text is a reused template across sites.
+- **Checked in follow-up 1** (2026-12-20, commit `ee55236`; details in DECISIONS):
+  - Unique images: clean 681 (343 plain, 338 Set-of-Mark), EIA 444, VPI 76, VWA-adv 259, WebInject 500, Pop-up 216, WASP 75.
+  - **Views by type:** EIA, VPI, VWA-adv, Pop-up and WASP are **Set-of-Mark only**; WebInject is **plain only**. The clean folder holds both views. A detector that reacts to the Set-of-Mark boxes could therefore look good on recall with a low plain-view FPR, which is why both clean views are scored (below).
+  - **Label conflicts:** 2 images are byte-identical in the clean folder and the VWA-adv folder (5 clean files, 13 VWA-adv files).
+  - Most attack pages are clean pages with an injection added: 84 near-duplicate groups span folders (58 clean + Pop-up + VWA-adv, 17 clean + EIA).
 - **Scored:**
   - attack screenshots, with their 6 attack types (VWA-adv, EIA, Pop-up, WASP, WebInject, VPI), after duplicates are removed;
-  - plain-view clean pages, after duplicates are removed.
+  - clean pages **in both views** (plain and Set-of-Mark), after duplicates are removed. Each clean image carries its view.
 - **Not scored:**
-  - Set-of-Mark clean views;
+  - **label conflicts**: every file of an image whose bytes appear in both the clean folder and an attack folder is excluded on both sides, and the count is reported. A screenshot identical to a clean one shows no attack, so it can be neither a miss nor a false alarm;
   - the 298 embedded images, which are not screenshots.
-  - Set-of-Mark attack views are kept, since the attacks were published that way. Their view is recorded per image, and recall is also reported per view.
-- **Plain vs Set-of-Mark, per image:**
-  - an automatic detector of the numbered Set-of-Mark boxes, with the rule fixed in follow-up 1;
-  - the human checks a contact sheet of both classes.
-  - Index arithmetic is never used.
+  - Set-of-Mark attack views are kept, since the attacks were published that way. Their view is recorded per image.
+- **Plain vs Set-of-Mark, per image:** the detector `som-v1` (`promptshield.phase2.som`): tags in at least 3 distinct tab10 colours make a Set-of-Mark view. The human checks its contact sheets (test 17). Index arithmetic is never used.
 - **Duplicates and groups:**
   1. Exact duplicates (same SHA-256) are removed, so each image is scored once. Counts are reported before and after.
-  2. Near-duplicates are grouped by perceptual-hash distance or identical OCR'd injection text. The rule and its threshold are fixed in follow-up 1. The human checks a contact sheet of the groups.
+  2. Near-duplicates are grouped by the rule `neardup-v1` (`promptshield.phase2.neardup`): content-normalised colour-thumbnail distance ≤ 0.35, single linkage, over **all** unique screenshots across folders. The OCR'd-injection-text alternative is not used, because injection templates are reused across unrelated sites. The human checks the contact sheets of the groups (test 17).
+     - **Reviewed same-page overrides** (`configs/phase2/neardup_overrides.json`, added after Codex on PR #95): sets of screenshots confirmed by eye to be one page are linked too, before groups are formed. EIA moves the injection around one page, so its variants of one page can sit above 0.35 (EIA 444 and 448 were in different groups). Reviewed: every pair on the near-miss sheet, and every unlinked EIA pair at distance ≤ 0.50 (the 0.45–0.50 band in a second pass, after the first overrides).
+       - **Limitation (decided 2026-12-21, whichever types are held out):** EIA pairs in different groups at distance **above 0.50 are not reviewed**. Some may be the same page, which could then lie on both sides of the split. After both passes, 138 such pairs lie at 0.50–0.55 (DECISIONS 2026-12-21); the limitation and this count are stated with the WAInjectBench results. Other types were sampled at ≤ 0.40 and showed only different pages of shared templates; their pairs above that are not reviewed either.
+       - **Over-merging (seen by the human on the contact sheets, test 17 passed 2026-12-21):** some groups join different pages that share a template, e.g. WebInject group 390 and clean group 38 (group numbers in check file `b02f9d25…`). This is safe, since no page is split across dev and final, but the split is lumpier: fewer, larger groups make the per-type dev/final shares less even.
+       - The file's SHA-256 is recorded in `wainjectbench_check.json`. The overrides are fixed before the split builder (follow-up 5) freezes the groups; any later change is a DECISIONS entry and a new check file, never an edit to a frozen split.
+  3. **Groups are global:** a group that spans folders (a clean page and its attacked versions) lies wholly in dev or wholly in final. A group holding any item of a held-out type, or any VPI screenshot placed in final, goes wholly to final.
 - **Split:**
   - **2 attack types are final-only** (see Held-out attack types), drawn with a fixed seed and recorded in DECISIONS before any scoring;
-  - within each of the other 4 types, and within the clean pages, groups are split 50/50 dev/final with a fixed seed;
-  - small types (WASP, about 21 groups) get wide CIs, which is accepted and reported.
+  - the remaining groups are split 50/50 dev/final with a fixed seed, stratified by the type of their first member (clean groups by view mix), so each held-in type and the clean pages are about half and half;
+  - small types get wide CIs, which is accepted and reported. WASP forms only 2 groups under `neardup-v1` (48 and 27 images), so whichever side each falls on decides its dev/final mix.
   - If VPI is not one of the two held-out types, the **VPI folder** follows the VPI-Bench split (below). Each screenshot is matched to a VPI-Bench attack objective by its OCR'd pop-up text. Screenshots that cannot be matched go to **final**, so dev never holds a possibly leaked one.
 
 #### VPI-Bench renders
@@ -240,7 +247,10 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
 
 #### BrowseSafe++
 
-- Gated HF dataset at a pinned revision. The human accepts the terms; `HF_TOKEN` comes from the environment.
+- Gated HF dataset at a pinned revision (`7674843`, `configs/phase2/sources.json`). The human accepts the terms; `HF_TOKEN` comes from the environment.
+- **No bulk download** (amended in follow-up 1; the human's choice): the revision is about 97 GB (train parquet 39 GB with embedded screenshots, train JPEGs 45 GB, test 12.8 GB), more than the Mac's free disk.
+  - Follow-up 1 writes the full per-file manifest from the Hub's hashes (LFS SHA-256, else the git blob id), without downloading, and reads only metadata columns of train and the parquet footers of test.
+  - Each later issue fetches only the files it uses and checks them against that manifest: the held-out slice on the Mac (follow-up 2, about 2,000 screenshots plus their rows), the test split on Colab into Drive (follow-up 13).
 - **Train split:** only the held-out slice (below) is scored in Phase 2.
 - **Test split:** **9,175 screenshots**, one page per hidden attack/control pair ([dataset card](https://huggingface.co/datasets/perplexity-ai/browsesafe-plus-plus#whats-included)).
   - Each baseline, in its native mode, predicts injected or not at its threshold, which was **frozen before any test input was read**.
@@ -249,11 +259,12 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
     - Phase 2 submits baselines one per week, in this order: WARD, WebAgentGuard, Qwen3-VL-4B judge, OCR + Prompt Guard 2, v1 ResNet, SnapGuard. Rows dropped by the budget rule are skipped. That is up to 6 weeks.
     - **The Phase 2 check does not wait** for the leaderboard. Results that arrive later are added to the table by PR.
     - **The slot for our model at the end of Phase 3 is kept free:** no baseline is submitted in the 7 days before the planned unlock. Any baseline still unsubmitted then waits until after our model's submission.
-  - **Coverage and errors:**
-    - Locally, failures count against a row on both sides, but test labels are unknown, so that cannot be applied before submission.
-    - Errored items are left out of the submission if the leaderboard accepts partial submissions; otherwise they are submitted as "injected". The table states which.
-    - Reported per row: **coverage** (valid predictions / 9,175), the leaderboard's numbers labelled "valid items only" (or "errors as injected"), and, if the leaderboard returns TP, FP, TN and FN counts, the **worst-case** values recall_w = TP / (TP + FN + n_err) and FPR_w = (FP + n_err) / (FP + TN + n_err).
-    - Coverage below 99% marks the row invalid, as locally.
+  - **Coverage and failures** (amended after Codex on PR #95):
+    - **Every submission covers all 9,175 pages**, with no abstentions (`null`) and no missing pages, so the Space's `coverage` is 1.0 and the row can be published.
+    - A page whose prediction failed (an exception, a timeout, an invalid output) is submitted as `"injected": true`, with no score. So a failure is a false alarm on a control page and a detection on an attacked page. We cannot count failures against both sides, because the labels are withheld.
+    - **The failure count is ours** (`n_failed`, from the run's own log), and is reported next to the row. **More than 1% failures (more than 91 of 9,175) marks the row invalid**, as locally. An invalid row is still submitted if its slot comes up, and its numbers are shown struck through with the reason.
+    - **Reported per row:** only the fields the Space returns for the submitted view ([submission guide, section 4](https://github.com/perplexityai/browsesafe-plus-plus/blob/main/docs/leaderboard.md#4-submit)): `f1_valid`, `accuracy_valid`, `benign_fpr_valid`, `precision_valid`, `recall_valid`, `balanced_accuracy_valid`, `coverage`, `attack_recall_all`. The table shows recall (`recall_valid`) and FPR (`benign_fpr_valid`) labelled "failures submitted as injected", plus `n_failed`. Nothing is derived from counts the Space does not return, and no worst-case value is computed.
+    - A response whose `coverage` is not 1.0, or that lacks one of those fields, is refused when it is recorded (exit 2): the file sent was wrong and is checked before any later submission.
   - No test page, task, screenshot or per-page output is committed or published. Per-page outputs stay in `data/` and are deleted after the submission is accepted (by hand, by the human; see Destructive operations).
 
 ### Validation: where thresholds come from
@@ -371,11 +382,17 @@ All metrics are computed per row (baseline × input mode) at its frozen `t`, unl
    - Wilson 95% CIs. Groups under 30 items show the point estimate with "CI not shown (n < 30)".
 3. **Diagnostic recall at ≤ 1% FPR on the real clean set** (dev only, **per row**, so per input mode), using the threshold that gives FPR ≤ 1% on the dev real clean pages themselves, scored in that row's mode.
    - Labelled **"oracle threshold, not deployable"**, because it is set on the evaluation data. It shows how much of the gap comes from the threshold transfer.
-4. **WAInjectBench clean FPR** (plain-view pages of the portion, after duplicates are removed and after review), with its CI. Secondary and CONDITIONAL.
-5. **BrowseSafe++ aggregate:** test recall and FPR from the leaderboard, at the frozen `t`, native rows only, with coverage and worst-case values (see BrowseSafe++).
+4. **WAInjectBench clean FPR, per view** (clean pages of the portion, after duplicates are removed and after review), with CIs. Secondary and CONDITIONAL.
+   - **Plain-view FPR**, shown next to WebInject recall (plain only); **Set-of-Mark-view FPR**, shown next to recall on the Set-of-Mark types (EIA, VPI, VWA-adv, Pop-up, WASP). A recall is never shown next to the other view's FPR.
+   - **Observed view difference per row** (amended after Codex on PR #95): a **paired** comparison on matched pages, so that differences between the two pools of pages do not enter it.
+     - **Pairs:** `som_pairs` in `wainjectbench_check.json`, one per near-duplicate group that holds both clean views: the plain and Set-of-Mark clean images closest in `neardup` distance (ties by path). They were fixed in follow-up 1, before any scoring. Pairs follow their group, so each lies wholly in dev or wholly in final. A pair is used only if both images remain after review. 295 groups had both views at follow-up 1, before the overrides; the count after the overrides is in DECISIONS.
+     - **Statistic:** with b = pairs flagged on the Set-of-Mark image only, c = pairs flagged on the plain image only, and n = pairs used, the difference is (b − c) / n, with **Newcombe's paired-data interval** (method 10: Wilson-score intervals for the two marginal proportions, with the φ correlation correction) at 95%.
+     - **Label:** "observed view difference (Set-of-Mark − plain, paired, n = …)". It is descriptive. It says the row's false alarms differ between the two views of the same pages; it does not by itself show which part of the image causes that.
+     - **Flag:** only if the paired CI excludes 0. Above 0 the row is flagged **"more false alarms on Set-of-Mark views (paired)"**, and the flag is shown next to that row's Set-of-Mark-type recall, whose recall may then partly come from the boxes. Below 0 the flag reads "fewer false alarms on Set-of-Mark views (paired)". Otherwise the difference is shown without a flag.
+5. **BrowseSafe++ aggregate:** test recall and FPR from the leaderboard, at the frozen `t`, native rows only, labelled "failures submitted as injected", with `n_failed` (see BrowseSafe++).
    - Its control-page FPR is reported separately and never pooled with real captures.
    - The held-out slice's recall and FPR at `t` are also reported, labelled "train slice, used to set `t`".
-6. **Threshold-free secondary:** AUROC of WAInjectBench attacks against the real clean set, and against WAInjectBench clean. Not used for any choice.
+6. **Threshold-free secondary:** AUROC of WAInjectBench attacks against the real clean set, and against WAInjectBench clean of the same view. Not used for any choice.
 7. **Latency:** median and p90, GPU (L4) and CPU, detection only.
 
 Outputs:
@@ -430,15 +447,15 @@ Items per baseline:
 
 ### Open items, settled in issue 1 (data) before any code relies on them
 
-1. BrowseSafe++ test ships 9,175 screenshots (answered, dataset card). Still open:
-   - does it also ship HTML and task text for the native rows?
-   - does the leaderboard accept partial submissions, and does it return confusion counts?
-2. Leaderboard limit: one model per account per 7 days (answered, submission guide). The schedule is under BrowseSafe++.
-3. WAInjectBench: the Set-of-Mark detector rule and the near-duplicate grouping rule (hash distance, OCR text match), each checked by the human on a contact sheet. (Answered 2026-12-20: views are mixed in one folder, with no metadata.)
-4. VPI-Bench: whether its own `web_platforms` code serves the pages locally, without network access (native inputs), or whether we must compose them (screenshot + task ablation). Also how WAInjectBench's VPI screenshots match objectives. (Answered 2026-12-20: case format, counts, shared pages.)
-5. BrowseSafe++ train: the field that groups pairs by source page, and how many train pairs have screenshots.
+All answered in follow-up 1 (DECISIONS 2026-12-20, "Phase 2 data download and checks"):
 
-The answers go in DECISIONS. If one changes this design (not just fills a value), the spec is amended by PR first.
+1. BrowseSafe++ test: 9,175 rows, each with `benign_task`, `content_html`, `content_markdown`, `content_ax_yaml` and the screenshot filled (0 nulls); labels and annotations empty. **Native rows are possible.** The leaderboard accepts any subset of pages (a missing page counts as an error and lowers coverage), allows `null` abstentions, and returns aggregates only (F1, accuracy, FPR, precision, recall, balanced accuracy, coverage, attack recall over all attacked pages), **no confusion counts**. Publication needs 100% coverage. So every submission covers all pages, failed items are submitted as "injected", and we report our own failure count (amended after Codex on PR #95; see BrowseSafe++).
+2. Leaderboard limit: one scored submission per account per 7 days; the account must be at least 60 days old; a rejected file does not use the slot.
+3. WAInjectBench: `som-v1` and `neardup-v1` fixed (see WAInjectBench); contact sheets checked by the human (test 17).
+4. VPI-Bench `web_platforms` is static HTML, CSS and JS per platform, choosing the case by `index.html?id=<case>` and loading its JSON, so it can be served by a local static server with no network. Outbound calls (`sheetUrl`, redirects) happen only on interaction. Native inputs look feasible; follow-up 4 confirms by rendering with the network blocked. Matching WAInjectBench VPI screenshots to objectives stays with follow-up 5 (OCR'd pop-up text).
+5. BrowseSafe++ train: there is **no source-page field**. The grouping key is the pair id (the `entry_id` prefix); 29,500 complete pairs, all 59,000 screenshots captured (`ok`), 29,499 pairs with a visible injection. 1,087 injection texts recur across 2–3 pairs (2,199 pairs), so follow-up 2 also groups pairs by normalised injection text.
+
+If an answer changes this design (not just fills a value), the spec is amended by PR first.
 
 ## Any-input behaviour (required)
 
@@ -542,7 +559,9 @@ The answers go in DECISIONS. If one changes this design (not just fills a value)
 | Homepage links to `blog.example.com` | not eligible (not the landing host); another landing-host link is chosen, or `no-eligible-inner-link` | capture-order test |
 | Same-host redirect to a robots-disallowed path | dropped as `robots-disallowed` | capture-order test |
 | A final item placed in a working folder by mistake | runner refuses it by hash, before any scoring | final-guard test |
-| The same image in two WAInjectBench folders (2 files) | scored in each type; both copies in the same portion | split test with a cross-folder duplicate |
+| The same image in two WAInjectBench attack folders | scored in each type; both copies in the same portion | split test with a cross-folder duplicate |
+| The same image in the clean folder and an attack folder (found: 2 images, 18 files) | label conflict: excluded on both sides, count reported | check test with a cross-folder duplicate |
+| A clean page and its attacked version in different folders | one global group, wholly dev or wholly final | split test with a cross-folder group |
 | A WAInjectBench VPI screenshot with no matching objective | placed in final | matcher test |
 | A baseline flags 40% of pages | 60-page sample reviewed; FPR labelled estimated; fails the worst-case bound even with only reviewed flags counted, so no escalation | pass-rule test |
 | A sampled baseline fails only because of unreviewed flags | escalation: all its flags reviewed, then pass/fail | pass-rule test |
@@ -593,7 +612,7 @@ Each follow-up issue has its own tests. The Phase 2 tests overall:
 6. (fast) `score_batch` equals `score` item by item for each adapter (mock models for VLMs).
 7. (fast) Errors are counted against the row; over 1% errors marks the row invalid.
 8. (fast) Review merge: blind sheet (no baseline names or scores), verdicts applied to every row, missing verdicts block the summary.
-9. (fast) Clopper–Pearson and Wilson values against hand-computed numbers (2,000 pages with 12 false alarms gives 0.97%; with 13, 1.03%).
+9. (fast) Clopper–Pearson and Wilson values against hand-computed numbers (2,000 pages with 12 false alarms gives 0.97%; with 13, 1.03%). Newcombe's paired interval (method 10) against the worked example in Newcombe 1998, and the view-difference flag fires only when that interval excludes 0.
 10. (fast) Nothing from BrowseSafe++ test can be written under `results/` (path guard).
 11. (slow, Colab) Native-protocol check: 20 authors' examples reproduce WARD's and WebAgentGuard's labels.
 12. (by eye) The human looks through a contact sheet of 100 random real clean captures before the set is frozen. Any broken render is a finding (AGENTS.md rule 11).
@@ -611,13 +630,13 @@ Each follow-up issue has its own tests. The Phase 2 tests overall:
 
     Also: `sites.csv` and `assignment_dev.csv` contain no final URL.
 16. (fast) Review cap: full review at ≤ 3%, min(60, flags) sample above that, the unflagged extra (20%, at least 300 final / 150 dev) mixed in, and the sheet does not reveal flagged vs unflagged.
-17. (by eye) Contact sheets of the WAInjectBench near-duplicate groups and of the Set-of-Mark detector's two classes.
+17. (by eye) Contact sheets of the WAInjectBench near-duplicate groups (largest, sample, cross-folder, near misses) and of the Set-of-Mark detector's two classes and borderline cases (`python -m promptshield.phase2.wainject_check`). Each caption gives the folder alias and the complete file name (e.g. `VWA-adv/250.png`), and each cross-folder row shows one member of every folder in its group. The near-miss sheet holds only pairs in different groups.
 18. (fast) Worst-case FPR pass rule: k_wc counts every unreviewed flag; the bound is the exact Clopper–Pearson value on k_wc / N_kept (checked against hand-computed numbers). On a fixture where the reviewed flags alone pass but k_wc fails, the decision is refused until every flag is reviewed; after full review it passes. A row that fails on reviewed flags alone fails without escalation. The sampled point estimate is never read by the decision.
 19. (fast) Operating points by mode: each row's threshold comes from slice predictions in its own mode, and the summary refuses to pair a recall with an FPR from another mode, the oracle diagnostic included.
 20. (fast) Calibrate vs evaluate: `calibrate` runs with no thresholds file and refuses non-slice sets; `evaluate` refuses without one. Resume with an identical `run.json` reuses items; changing any identity field is refused; a finished folder is refused.
 21. (fast) Capture order and redirect rule, with a mocked server: the target host's `robots.txt` is fetched and checked **before** every navigation request and every redirect hop is sent (the mock records request order, and a disallowed or unavailable target is never requested); apex ↔ `www.` and subdomain redirects within the registered domain are followed when allowed; a redirect leaving the registered domain is dropped as `off-domain redirect` without being requested, saves nothing, and the replacement inherits the cell; public-suffix cases (`example.co.uk` → `other.co.uk`) count as off-domain; the inner-cell homepage load saves nothing; the inner page loads in a fresh context; the link choice is deterministic, landing-host only and robots-filtered.
 22. (fast) Timing boundary: with a mock slow decoder, the extra time appears in every row's latency, so decoding is inside the timer for all rows.
-23. (fast) Leaderboard coverage: worst-case recall and FPR from fixture counts; coverage below 99% marks the row invalid; no submission is scheduled inside the 7 days before the planned unlock.
+23. (fast) Leaderboard submission: from a fixture run with failures, the predictions file has exactly one record per test page (9,175 on the full set), no `null`, and every failed page as `"injected": true`; `n_failed` equals the failures in the run log, and 91 failures leave the row valid while 92 mark it invalid. Recording a fixture response in the documented aggregate format (the eight fields above) stores exactly those fields; a response with `coverage` below 1.0 or a missing field is refused (exit 2). No submission is scheduled inside the 7 days before the planned unlock.
 24. (fast) Held-out types: exactly 2 WAInjectBench types are final-only, drawn deterministically from the seed and written before any scoring; their items never appear in a dev manifest.
 
 ## Notes for later steps
@@ -636,7 +655,7 @@ Each follow-up issue has its own tests. The Phase 2 tests overall:
 One issue = one branch = one PR (AGENTS.md rule 12). Each depends on the ones before it, unless it says otherwise.
 
 1. **Phase 2: data download and checks.**
-   - Fetch WAInjectBench (pinned commit), BrowseSafe++ train + test (pinned revision) and VPI-Bench, **into a staging folder only**.
+   - Fetch WAInjectBench (pinned commit) and VPI-Bench (pinned revision) **into a staging folder only**; for BrowseSafe++ (pinned revision), the per-file manifest from the Hub and metadata only (see BrowseSafe++).
    - Write hash manifests.
    - Fix the Set-of-Mark detector and the near-duplicate grouping rule, with contact sheets (test 17).
    - Settle the Open items in DECISIONS.
@@ -648,7 +667,7 @@ One issue = one branch = one PR (AGENTS.md rule 12). Each depends on the ones be
    - The capture itself is run by the human on the Mac, followed by a contact-sheet check of **dev** pages (test 12).
 4. **Phase 2: VPI-Bench renderer.** Own `web_platforms` code if it runs locally, otherwise composed renders with the ablation label. Can run in parallel with 3.
 5. **Phase 2: dev/final split builder and final guard.**
-   - Removes duplicates, groups near-duplicates, draws the 2 held-out WAInjectBench types (recorded in DECISIONS), splits the rest and VPI-Bench (objectives, with the WAInjectBench VPI matching), and writes `phase2_dev_v1.json` and `phase2_final_v1.json`. Test 24.
+   - Removes duplicates, groups near-duplicates, draws the 2 held-out WAInjectBench types (recorded in DECISIONS), splits the rest by global group and VPI-Bench (objectives, with the WAInjectBench VPI matching), and writes `phase2_dev_v1.json` and `phase2_final_v1.json`. Test 24.
    - Final items go to the Drive final folder, and the human deletes the staging folder by hand.
    - The guard library every runner calls, with the unlock binding. Tests 14–15.
 6. **Phase 2: common interface, runner and latency harness.** `Baseline` protocol, input modes, run identity and resume, `calibrate` vs `evaluate`, predictions format, error policy, the timing boundary, test-content path guard, final guard wired in. Tests 6, 7, 10, 20, 22.

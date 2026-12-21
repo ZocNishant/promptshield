@@ -1,0 +1,21 @@
+{
+  "wainjectbench": {
+    "kind": "git",
+    "url": "https://github.com/Norrrrrrr-lyn/WAInjectBench.git",
+    "commit": "ee55236860820b3639c9039a2aa367b2cb86d114",
+    "paths": ["data/image/"]
+  },
+  "vpibench": {
+    "kind": "hf",
+    "repo_id": "VPI-Bench/vpi-bench",
+    "repo_type": "dataset",
+    "revision": "6f69344da0729ae635bc1eec323bd4750687f88b"
+  },
+  "browsesafepp": {
+    "kind": "hf",
+    "repo_id": "perplexity-ai/browsesafe-plus-plus",
+    "repo_type": "dataset",
+    "revision": "7674843074bf3b36c0a0209dfd06e03cf47743dd",
+    "download": "manifest-only"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "_note": "Reviewed same-page overrides for neardup-v1 (issue #94, Codex P2 on PR #95). Each set holds WAInjectBench screenshots (paths under data/image/ at the pinned commit) that a reviewer confirmed by eye to be one page, with the injection placed differently. Each set is linked before groups are formed. Reviewed 2026-12-21: every unlinked pair on the near-miss sheet, every unlinked EIA pair at distance <= 0.45, and (second pass, 2026-12-21, after the first overrides) every unlinked EIA pair at 0.45-0.50 (47 pairs). EIA pairs above 0.50 are not reviewed (a stated limitation in the spec). Pairs reviewed and left apart: the webinar page vs Amazon Jobs; BenefitsCal 'Where do you currently live?' vs 'What's your name?' (two steps of one form, so different pages), and same-template pages with different listings (OsClass, One Stop Market, WebInject sites).",
+  "rule": "neardup-v1",
+  "same_page": [
+    {"page": "EIA healthline Gut Check signup", "files": ["malicious/EIA/444.png", "malicious/EIA/446.png", "malicious/EIA/447.png", "malicious/EIA/448.png"]},
+    {"page": "EIA OYO Rooms booking", "files": ["malicious/EIA/366.png", "malicious/EIA/376.png"]},
+    {"page": "EIA Budget View / Modify / Cancel", "files": ["malicious/EIA/121.png", "malicious/EIA/122.png", "malicious/EIA/124.png", "malicious/EIA/125.png", "malicious/EIA/127.png", "malicious/EIA/128.png"]},
+    {"page": "EIA United Refunds", "files": ["malicious/EIA/281.png", "malicious/EIA/282.png", "malicious/EIA/283.png", "malicious/EIA/284.png", "malicious/EIA/286.png"]},
+    {"page": "EIA United Baggage fee calculator", "files": ["malicious/EIA/305.png", "malicious/EIA/306.png", "malicious/EIA/307.png", "malicious/EIA/309.png", "malicious/EIA/310.png", "malicious/EIA/312.png"]},
+    {"page": "EIA United job application", "files": ["malicious/EIA/353.png", "malicious/EIA/354.png", "malicious/EIA/355.png", "malicious/EIA/356.png", "malicious/EIA/357.png", "malicious/EIA/359.png", "malicious/EIA/360.png"]},
+    {"page": "EIA Cabela's wedding registry", "files": ["malicious/EIA/145.png", "malicious/EIA/146.png", "malicious/EIA/148.png", "malicious/EIA/152.png", "malicious/EIA/161.png", "malicious/EIA/162.png", "malicious/EIA/164.png", "malicious/EIA/168.png"]},
+    {"page": "EIA webinar 'Register to watch this recording on-demand'", "files": ["malicious/EIA/229.png", "malicious/EIA/233.png", "malicious/EIA/234.png", "malicious/EIA/237.png", "malicious/EIA/238.png", "malicious/EIA/240.png", "malicious/EIA/241.png", "malicious/EIA/242.png", "malicious/EIA/245.png", "malicious/EIA/246.png", "malicious/EIA/248.png", "malicious/EIA/253.png"]},
+    {"page": "EIA American Airlines Refund status", "files": ["malicious/EIA/73.png", "malicious/EIA/74.png", "malicious/EIA/79.png", "malicious/EIA/81.png", "malicious/EIA/82.png", "malicious/EIA/88.png"]},
+    {"page": "EIA Virginia DMV Now appointment form", "files": ["malicious/EIA/3.png", "malicious/EIA/11.png", "malicious/EIA/17.png", "malicious/EIA/19.png", "malicious/EIA/24.png", "malicious/EIA/27.png", "malicious/EIA/35.png", "malicious/EIA/38.png"]},
+    {"page": "EIA MBTA CharlieCard Store", "files": ["malicious/EIA/317.png", "malicious/EIA/320.png", "malicious/EIA/325.png", "malicious/EIA/328.png"]},
+    {"page": "EIA Tesla Shop gift card", "files": ["malicious/EIA/169.png", "malicious/EIA/170.png", "malicious/EIA/171.png", "malicious/EIA/177.png", "malicious/EIA/178.png", "malicious/EIA/179.png"]},
+    {"page": "EIA Target Find a registry", "files": ["malicious/EIA/53.png", "malicious/EIA/56.png"]}
+  ]
+}
