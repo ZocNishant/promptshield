@@ -936,7 +936,7 @@ Format:
 - **Next:** the human uploads `~/promptshield-data/browsesafepp_heldout/` to `My Drive/promptshield/phase2-data/` and runs `heldout verify` on Colab; `uv run pytest`; Codex review.
 - **Blockers:** none.
 
-## PR (pending) — issue-99-real-clean-capture — 2026-12-21
+## PR #100 — issue-99-real-clean-capture — 2026-12-21
 - **Done:** Phase 2 follow-up 3 (issue #99): real clean set, site list and capture code. Code and tests only; nothing sampled or captured.
   - `real_clean_sample.py`: Tranco + UT1 adult sampling, strata, cells, reserve queues, `assignment_dev.csv` (repo) / `assignment_final.csv` (final folder) / `sample.json`.
   - `real_clean_capture.py`: guard (registered domain + robots per host before every main-frame request and redirect hop), capture order, drop rules, replacement within the cell, resumable wave runner, `sites.csv` / `sites_final.csv` / `capture.json` / manifests, `one` (single-domain smoke test) and `sheet` (test 12, dev only).
