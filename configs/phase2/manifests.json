@@ -4,5 +4,6 @@
   "vpibench.manifest.json": {"sha256": "42b07949b0a0c9dfdc3e4aa27048e5a849b20e406a3fd39958448354ed3b1691", "n_files": 685, "total_bytes": 8054052},
   "browsesafepp.manifest.json": {"sha256": "996fa0fd3dbbcf37c8acbd01b2dff7612f2d35bb5d54dd2b63b7254eb8ed150f", "n_files": 68214, "total_bytes": 97580958150},
   "wainjectbench_check.json": {"sha256": "b02f9d25de3100efe8e58102ea724579a723c208ff7703e3759effd8eb7d8fe0", "rules": {"som": "som-v1", "neardup": "neardup-v1", "neardup_overrides_sha256": "69d1bb37d8ff377f83f1f1f6235423d90108ea108224549ca8761fcf347994e7"}, "replaces": ["336cfba4dfc5951db0294561609953d9d72057caa3e6ca16c9a53c082997fdc4 (no overrides; staging wainjectbench_check.v1.json)", "c9d55a6ee04bb318abf6f9b21e7c9a41329638d85562d3da690da732e6cd4591 (first override pass; staging wainjectbench_check.v2.json)"]},
-  "browsesafepp/meta_summary.json": {"sha256": "60cc8948c46d77e6cce317c522f1f46e6c5b9e19adebaea8399344948148c38f"}
+  "browsesafepp/meta_summary.json": {"sha256": "60cc8948c46d77e6cce317c522f1f46e6c5b9e19adebaea8399344948148c38f"},
+  "browsesafepp_heldout/MANIFEST.json": {"sha256": "f5364eb8878e2e519fcb90a04ed3e52c08b2736a295b993178d3c79563c81742", "n_files": 2003, "total_bytes": 1767489773, "slice_sha256": "bc4274db2adf22b5dacda883147c9a788cecc397b666bce31f817ec9984d9806", "_note": "issue #96: written to ~/promptshield-data/browsesafepp_heldout/, uploaded by the human to Drive My Drive/promptshield/phase2-data/"}
 }

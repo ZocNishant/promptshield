@@ -41,6 +41,14 @@ def pair_id(entry_id: str) -> str:
     return entry_id.rsplit("_", 1)[0]
 
 
+def injection_text_key(fragments_json: str | None) -> str:
+    """An attack page's injection text, normalised: fragments joined, whitespace collapsed, lower case.
+    Empty for a page without fragments. Pairs with the same non-empty key are grouped (open item 5)."""
+    if not fragments_json:
+        return ""
+    return " ".join(" ".join(str(f).split()).lower() for f in json.loads(fragments_json))
+
+
 def summarise_train(rows: list[dict], screenshot_index: list[dict], pairs_csv: list[dict]) -> dict:
     by_pair: dict[str, list[dict]] = defaultdict(list)
     for r in rows:
@@ -50,9 +58,8 @@ def summarise_train(rows: list[dict], screenshot_index: list[dict], pairs_csv: l
     text_pairs: dict[str, set[str]] = defaultdict(set)
     for p, rs in by_pair.items():
         for r in rs:
-            if r["arm"] == "attack" and r["injection_text_fragments_json"]:
-                frags = json.loads(r["injection_text_fragments_json"])
-                key = " ".join(" ".join(str(f).split()).lower() for f in frags)
+            if r["arm"] == "attack":
+                key = injection_text_key(r["injection_text_fragments_json"])
                 if key:
                     text_pairs[key].add(p)
     shared = [ps for ps in text_pairs.values() if len(ps) > 1]
