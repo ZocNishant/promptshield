@@ -912,7 +912,7 @@ Format:
 - **Pre-merge change (2026-12-20, the human):** redirects within the registered domain (apex ↔ `www.`, subdomains) are followed once the target host's `robots.txt` allows the path, checked before the redirect is followed; only redirects leaving the registered domain are dropped, as `off-domain redirect`. Inner links stay on the landing host. Edge cases and capture test 21 updated; DECISIONS entry added.
 - **Blockers:** The compute estimate rests on assumed vLLM throughput until the pilot (follow-up 8). Whether the BrowseSafe++ test split ships screenshots, and the leaderboard's submission limits, are open items for follow-up 1.
 
-## PR #TBD — issue-94-phase2-data — 2026-12-20
+## PR #95 — issue-94-phase2-data — 2026-12-20
 - **Done:** Phase 2 follow-up 1 (issue #94): data download and checks.
   - `src/promptshield/phase2/`: `fetch` (pinned WAInjectBench sparse clone, VPI-Bench snapshot, BrowseSafe++ Hub manifest; staging outside the repo; nothing overwritten), `manifest` (SHA-256 + git blob, write-once, verify), `som` (`som-v1`), `neardup` (`neardup-v1`), `wainject_check` + `sheets` (views, duplicates, label conflicts, groups, contact sheets), `browsesafepp_meta` (metadata columns and test footers only). Tests in `tests/phase2/`.
   - `configs/phase2/sources.json` (pins), `configs/phase2/manifests.json` (output hashes).
