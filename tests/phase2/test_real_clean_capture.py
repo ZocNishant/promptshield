@@ -121,6 +121,38 @@ def test_inner_link_rule_excludes_root_login_cart_download_other_hosts_and_robot
     assert len(picks) == 1 and rc.choose_link(list(reversed(links)), 5, "example.com") in picks
 
 
+def test_inner_link_rule_skips_non_string_and_malformed_hrefs():
+    """Issue #101: an SVG ``<a>``'s ``a.href`` is an ``SVGAnimatedString``, which reached ``eligible_links`` as a
+    dict and crashed the run. Non-strings are skipped; malformed URLs are skipped, never raised."""
+    odd = [{"baseVal": "/svg-link", "animVal": "/svg-link"}, None, 7, ["/x"], b"/bytes", "", "   ",
+           "http://[::1", "https://www.example.com:99999/port", "//www.example.com/scheme-relative",
+           "  /padded  ", "#frag", "javascript:alert(1)", "data:text/html,hi", "/ok"]
+    links = rc.eligible_links(odd, "https://www.example.com/", Robots.allow_all())
+    # The bad port is on the landing host, so the rule (unchanged) keeps it; loading it then decides.
+    assert links == ["https://www.example.com/ok", "https://www.example.com/padded",
+                     "https://www.example.com/scheme-relative", "https://www.example.com:99999/port"]
+    assert all(isinstance(u, str) for u in links)
+
+
+def test_malformed_urls_never_raise_in_the_guard():
+    assert rc.host_of("http://[::1") == ""
+    assert rc.host_of(None) == ""
+    guard = rc.Guard("example.com", lambda host: RobotsResponse(404))
+    assert guard.check("http://[::1") == "off-domain redirect"
+    assert guard.check("https://www.example.com/fine") is None
+
+
+def test_home_page_with_only_non_string_links_drops_instead_of_raising():
+    class OddLinks(FakeWeb):
+        def load(self, url, guard, capture):
+            res = super().load(url, guard, capture)
+            res.links = [{"baseVal": "/a", "animVal": "/a"}, None, "http://[::1"]
+            return res
+
+    web = OddLinks({"https://example.com/": P()})
+    assert web.capture("example.com", "inner").reason == "no-eligible-inner-link"
+
+
 # --- spec test 21: capture order and the redirect rule -------------------------------------------------------
 
 
@@ -531,6 +563,42 @@ def test_playwright_loader_real_send_follows_redirects_hop_by_hop():
     assert list(dict.fromkeys(checked)) == res.requested  # every hop guarded (redirect targets twice: early too)
     assert res.status == 200 and res.final_url == base + "/b" and res.lang == "fr" and res.title == "B"
     assert res.links == [base + "/c"] and res.png and "b " in res.html
+
+
+@pytest.mark.slow
+def test_playwright_loader_collects_svg_and_odd_hrefs_as_strings():
+    """Issue #101: SVG ``<a href>`` (whose ``.href`` is an ``SVGAnimatedString``), ``<base href>``, and odd hrefs
+    all come back as strings; the inner-link rule then runs without raising."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+
+    body = ("<html><head><base href='https://www.example.com/dir/'></head><title>Home</title><body>"
+            "<a href='rel'>r</a><a href='/abs'>a</a><a href='  /padded  '>p</a><a href=''>e</a>"
+            "<a href='http://[::1'>bad</a><a href='javascript:void(0)'>j</a><a href='#top'>t</a>"
+            "<svg width='50' height='50'><a href='/svg-link'><rect width='50' height='50'/></a>"
+            "<a xlink:href='/xlink-only' xmlns:xlink='http://www.w3.org/1999/xlink'><circle r='5'/></a></svg>"
+            "<math><a href='/mathml'>m</a></math>"
+            "</body></html>")
+
+    def send(route, timeout_ms):
+        return 200, {"content-type": "text/html"}, lambda: route.fulfill(
+            status=200, headers={"content-type": "text/html"}, body=body)
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            res = rc.PlaywrightLoader(browser, send=send, passthrough=lambda route: route.abort()).load(
+                "https://www.example.com/", lambda url: None, capture=False)
+        finally:
+            browser.close()
+    assert res.error is None and res.blocked is None, res.detail
+    assert res.links and all(isinstance(h, str) for h in res.links), res.links
+    assert "https://www.example.com/svg-link" in res.links
+    assert "https://www.example.com/dir/rel" in res.links  # resolved against <base>, as a.href does
+    assert "https://www.example.com/xlink-only" not in res.links  # not a[href]
+    links = rc.eligible_links(res.links, res.final_url, Robots.allow_all())
+    assert {"https://www.example.com/svg-link", "https://www.example.com/dir/rel", "https://www.example.com/abs",
+            "https://www.example.com/padded", "https://www.example.com/dir/"} <= set(links)
 
 
 def test_contact_sheet_reads_dev_pages_only_and_never_overwrites(folders, tmp_path):

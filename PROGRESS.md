@@ -956,3 +956,12 @@ Format:
   - Note: an unrelated untracked file in the tree (for example `paper/main.pdf`) makes the capture refuse to start unless `--allow-dirty`.
 - **Next:** `uv run pytest`; merge. Then the human downloads the Tranco list and UT1 `adult.tar.gz`, runs `real_clean_sample`, then `real_clean_capture run`, then `sheet` and the contact-sheet check (test 12), and commits `sample.json`, `assignment_dev.csv`, `sites.csv`, `capture.json` by PR.
 - **Blockers:** none.
+
+## PR (pending) — issue-101-svg-href — 2026-12-21
+- **Done:** fix for the real-clean capture crash after about 2 h: `AttributeError: 'dict' object has no attribute 'strip'` in `eligible_links` (issue #101).
+  - Cause: on an SVG `<a>`, `a.href` is an `SVGAnimatedString`, which Playwright returned as a dict. The page script now uses `getAttribute('href')`, resolved against `document.baseURI`, and returns strings only. `eligible_links` skips non-strings.
+  - Same kind of issue elsewhere, also fixed: malformed URLs raised `ValueError` in `host_of`, the guard and the redirect `Location` join; the robots fetch let `http.client.HTTPException` escape; `lang` is now type-checked.
+  - Tests: non-string and malformed hrefs in the inner-link rule; the guard on malformed URLs; a domain whose links are all odd drops instead of raising; robots protocol errors; a slow real-Chromium page with SVG `<a>`, `<base href>`, MathML `<a>`, empty, padded, `javascript:` and bad-IPv6 hrefs (it failed before the fix: `{}` and `None` came back).
+  - Recovery doc: new section "Restarting after a code fix (new commit)". DECISIONS entry added.
+- **Next:** `uv run pytest`; Codex review; merge. Then the human moves the partial run aside per the new doc section and restarts the capture with the same sample.
+- **Blockers:** none.

@@ -106,25 +106,31 @@ BLANK_LEVELS = 8
 
 
 def host_of(url: str) -> str:
+    """The IDNA host of ``url``, or "" for anything that is not a parseable URL with a valid host."""
+    if not isinstance(url, str):
+        return ""
     try:
         return psl.to_ascii(urlsplit(url).hostname or "")
-    except psl.PSLError:
+    except (psl.PSLError, ValueError):
         return ""
 
 
 def eligible_links(hrefs: list[str], landing_url: str, robots: Robots) -> list[str]:
     """Step 3's rule: resolved, http(s), on the landing host exactly, not the root, not login/cart/download,
-    robots-allowed; fragments removed, de-duplicated and sorted."""
+    robots-allowed; fragments removed, de-duplicated and sorted. Anything that is not a string, or does not parse
+    as a URL, is skipped (issue #101: a page's links are site input and must never raise)."""
     landing = host_of(landing_url)
     out = set()
     for href in hrefs:
+        if not isinstance(href, str):
+            continue
         try:
             parts = urlsplit(urljoin(landing_url, href.strip()))
+            if parts.scheme not in ("http", "https") or not parts.hostname:
+                continue
+            if host_of(parts.geturl()) != landing or parts.username or parts.password:
+                continue
         except ValueError:
-            continue
-        if parts.scheme not in ("http", "https") or not parts.hostname:
-            continue
-        if host_of(parts.geturl()) != landing or parts.username or parts.password:
             continue
         path = parts.path or "/"
         if path == "/":
@@ -177,8 +183,12 @@ class Guard:
             return self.cache[host]
 
     def check(self, url: str) -> str | None:
-        """None if ``url`` may be requested, else the drop reason."""
-        parts = urlsplit(url)
+        """None if ``url`` may be requested, else the drop reason. A URL that does not parse cannot be shown to be
+        on the registered domain, so it is ``off-domain redirect``."""
+        try:
+            parts = urlsplit(url)
+        except (TypeError, ValueError, AttributeError):
+            return "off-domain redirect"
         host = host_of(url)
         if parts.scheme not in ("http", "https") or not host:
             return "off-domain redirect"
@@ -307,6 +317,14 @@ def capture_domain(domain: str, kind: str, loader: Loader, robots_fetch: Callabl
 
 
 MAX_HOPS = 10
+# Every a[href], as a string. Not ``a.href``: on an SVG <a> that is an SVGAnimatedString (serialised as a dict;
+# issue #101), and on other non-HTML elements it is undefined. The attribute is resolved against the document's
+# base URL, as ``a.href`` does for HTML links; one that does not parse is returned as written (Python skips it).
+LINKS_JS = """() => Array.from(document.querySelectorAll('a[href]'), a => {
+  const raw = a.getAttribute('href');
+  if (typeof raw !== 'string') return null;
+  try { return new URL(raw, document.baseURI).href; } catch (e) { return raw; }
+}).filter(h => typeof h === 'string')"""
 
 
 def route_send(route, timeout_ms: float):
@@ -371,7 +389,11 @@ class PlaywrightLoader:
                     return route.abort("failed")
                 location = {k.lower(): v for k, v in headers.items()}.get("location")
                 if 300 <= status < 400 and location:
-                    target = urljoin(request.url, location)
+                    try:
+                        target = urljoin(request.url, location)
+                    except ValueError:  # an unparseable Location: the hop cannot be followed
+                        res.error, res.detail = "network", f"invalid redirect location {location[:200]!r}"
+                        return route.abort("failed")
                     reason = guard(target)  # checked before the hop is ever requested
                     if reason:
                         res.blocked = res.blocked or reason
@@ -420,8 +442,9 @@ class PlaywrightLoader:
             res.final_url = page.url
             try:
                 res.title = page.title()
-                res.lang = page.evaluate("() => document.documentElement.getAttribute('lang') || ''")
-                res.links = page.evaluate("() => Array.from(document.querySelectorAll('a[href]'), a => a.href)")
+                lang = page.evaluate("() => document.documentElement.getAttribute('lang') || ''")
+                res.lang = lang if isinstance(lang, str) else ""
+                res.links = [h for h in page.evaluate(LINKS_JS) if isinstance(h, str)]
                 if capture:
                     res.html = page.content()
                     res.png = page.screenshot(full_page=False, type="png")

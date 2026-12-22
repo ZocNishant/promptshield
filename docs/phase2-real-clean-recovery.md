@@ -111,6 +111,54 @@ An output changed after the capture finished.
 1. Restore the named file from git (`sites.csv` is committed with `capture.json`) or from a backup, then rerun. It should report that the capture is finished.
 2. If it cannot be restored: move the file and `capture.json` into the quarantine (`capture.json` out of the repository, to `<dev-out>/quarantine/`), then rerun. Finishing writes both again from the records; only `written_at` in `capture.json` changes. Record this in PROGRESS.
 
+## Restarting after a code fix (new commit)
+
+Use this section when the run crashed on a bug (a traceback, not a stop message) and the fix is merged. The commit changes, so a resume is refused (`'git_commit' differs`). Do not check out the old commit to resume: it still has the bug. Restart the capture from scratch with the **same sample**. That keeps the sample, so every domain keeps its cell and queue place, and only the captures are redone. Nothing is deleted: the partial run is moved aside by the quarantine rule.
+
+Keep these files exactly where they are: `configs/phase2/real_clean/sample.json`, `configs/phase2/real_clean/assignment_dev.csv` and `<final-dir>/assignment_final.csv`. The run checks all three against the Tranco list and blocklist before it starts.
+
+```bash
+FINAL="<final-dir>"                 # the same --final-dir as before
+DEV="data/phase2/real_clean"        # the same --dev-out as before
+STAMP="restart-$(date -u +%Y%m%dT%H%M%SZ)"
+
+# 0. Look first. Expect run.json, records/, pages/ (and assignment_final.csv in FINAL) and nothing finished.
+ls -la "$FINAL" "$DEV"; ls configs/phase2/real_clean   # no sites.csv or capture.json expected
+
+# 1. Final folder: everything of the partial run into the final quarantine.
+mkdir -p "$FINAL/quarantine/$STAMP"
+for x in run.json records pages manifest.json sites_final.csv; do
+  [ -e "$FINAL/$x" ] && mv "$FINAL/$x" "$FINAL/quarantine/$STAMP/"
+done
+
+# 2. Dev folder: records that claim final (dropped final-portion domains) also go to the final quarantine.
+mkdir -p "$FINAL/quarantine/$STAMP/dev-records-claiming-final"
+grep -l '"portion": "final"' "$DEV"/records/*.json 2>/dev/null | while read -r f; do
+  mv "$f" "$FINAL/quarantine/$STAMP/dev-records-claiming-final/"
+done
+
+# 3. Dev folder: everything else into the dev quarantine.
+mkdir -p "$DEV/quarantine/$STAMP"
+for x in run.json records pages manifest.json; do
+  [ -e "$DEV/$x" ] && mv "$DEV/$x" "$DEV/quarantine/$STAMP/"
+done
+
+# 4. Check: FINAL holds only assignment_final.csv and quarantine/; DEV holds only quarantine/.
+ls -A "$FINAL" "$DEV"
+```
+
+Then, from the merged fix on `main` with a clean tree (the untracked `sample.json` and `assignment_dev.csv` are allowed):
+
+```bash
+git checkout main && git pull --ff-only && uv sync
+uv run python -m promptshield.phase2.real_clean_capture run --tranco <same> --blocklist <same> \
+  --final-dir "$FINAL" --dev-out "$DEV" --workers <same>
+```
+
+- **Backups of the partial run are stale.** Rename the old backup folders (for example `…-$STAMP`) and back up the new run into fresh ones. `rsync -a` without `--delete` would otherwise mix old records into the new backup.
+- The quarantined partial run is never restored into the new run: its records came from different code. Delete both quarantines by hand after the capture finishes, as above (the final one where it is).
+- Record the restart in the PR's PROGRESS entry: the crash, the fix commit and `$STAMP`.
+
 ## No safe recovery
 
 If the steps above end here, the capture cannot continue as `real_clean_v1` without a domain changing cells.

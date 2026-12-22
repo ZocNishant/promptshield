@@ -2291,3 +2291,16 @@ Format:
   - Fulfilling 3xx responses to the browser: rejected (the finding above).
   - Writing the reserve to a file: rejected. It is derivable from the hashed inputs, and a written list would put candidate final domains in a working folder.
   - A user agent that looks like desktop Chrome: rejected, because it would disguise the crawler.
+
+## 2026-12-21 — Real clean capture: links collected as strings; site input never raises (issue #101)
+
+- **Decision:**
+  - **Link collection:** the page script reads each `a[href]`'s `getAttribute('href')` and resolves it against `document.baseURI`. That is the same resolution `a.href` gives an HTML link, `<base href>` included. Only strings are returned: an attribute that does not parse comes back as written, and the Python side skips it. Python also drops any non-string before the inner-link rule runs.
+    - The cause: on an SVG `<a>`, `a.href` is an `SVGAnimatedString`. Playwright serialises it as a dict, and the run crashed on `.strip()` after about 2 h.
+    - SVG `<a href>` links are now eligible like any other `a[href]`. That is what the spec's "every `a[href]`" says. `xlink:href`-only links do not match `a[href]` and are not collected.
+  - **Malformed URLs** (for example `http://[::1`) are skipped in the inner-link rule, and `host_of` returns "". The guard treats them as `off-domain redirect`, because they cannot be shown to be on the registered domain. An unparseable redirect `Location` is a network error, so it is retried once and then dropped as `network-error`.
+  - **robots.txt fetch:** `http.client.HTTPException` (a bad status line, an over-long header, a truncated body) now counts as a network error, so robots is unavailable (`robots-unavailable`). These exceptions are not `OSError`s and used to escape.
+  - The eligibility rule itself is unchanged.
+- **Why:** a page's links, headers and robots responses are site input. `capture_domain` promises it never raises for a site's behaviour, and one bad page should not stop a multi-hour run.
+- **Restart:** the commit changes, so the partial run is moved aside and the capture restarts with the same sample (`docs/phase2-real-clean-recovery.md`, "Restarting after a code fix"). The cells and queues come from `sample.json` and the two assignment files, which stay untouched.
+- **Alternatives considered:** `a.href.baseVal` for SVG links only. Rejected: other non-HTML `a` elements (for example MathML) return `undefined` for `.href`, and the attribute is the same everywhere.
