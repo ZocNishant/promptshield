@@ -18,7 +18,9 @@ robots.txt (fetched once per host) must be available (``robots-unavailable``) an
 
 Drops: the above, ``http-error`` (status >= 400), ``timeout`` (30 s load), ``network-error`` (after one retry),
 ``near-blank`` (> 98% of pixels within 8 levels of the most common colour), ``bot-wall`` (``BOT_WALL_WORDS`` in
-the title). A dropped domain's cell passes to the next unused reserve domain of its stratum (``assignment``).
+the title), ``capture-error`` (any unexpected exception while capturing that one domain: its type and first line
+are recorded; issue #103). A dropped domain's cell passes to the next unused reserve domain of its stratum
+(``assignment``). Only problems with our own files or the assignment (conflicts, hash mismatches, disk) stop the run.
 
 Outputs (each file atomic; a domain is done when its record parses and its files' hashes match):
 - dev and dropped records and dev pages in ``--dev-out`` (default ``data/phase2/real_clean``);
@@ -55,7 +57,7 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import asdict, dataclass, field
 from functools import partial
 from pathlib import Path
@@ -85,8 +87,10 @@ SETTINGS = {"viewport": VIEWPORT, "device_scale_factor": 1, "locale": "en-US", "
             "wait": "load, then up to 10 s network idle, then 2 s", "load_timeout_s": 30, "screenshot": "viewport png",
             "html": "page.content()", "retries": "1 on network error", "service_workers": "block"}
 
+CAPTURE_ERROR = "capture-error"
 DROP_REASONS = ("robots-unavailable", "robots-disallowed", "off-domain redirect", "no-eligible-inner-link",
-                "http-error", "timeout", "network-error", "near-blank", "bot-wall")
+                "http-error", "timeout", "network-error", "near-blank", "bot-wall", CAPTURE_ERROR)
+CAPTURE_ERROR_REVIEW_SHARE = 0.01  # capture.json flags the run for review above this share of attempts
 
 LOGIN_RE = re.compile(r"(^|[/._-])(log-?in|log-?on|log-?out|sign-?in|sign-?up|sign-?out|signin|signup|register|"
                       r"registration|my-?account|account|auth|oauth|sso|password|wp-admin|wp-login)([/._-]|$)",
@@ -322,11 +326,24 @@ MAX_HOPS = 10
 # Every a[href], as a string. Not ``a.href``: on an SVG <a> that is an SVGAnimatedString (serialised as a dict;
 # issue #101), and on other non-HTML elements it is undefined. The attribute is resolved against the document's
 # base URL, as ``a.href`` does for HTML links; one the browser's URL parser rejects is dropped (Codex P3 on #102).
-LINKS_JS = """() => Array.from(document.querySelectorAll('a[href]'), a => {
-  const raw = a.getAttribute('href');
-  if (typeof raw !== 'string') return null;
-  try { return new URL(raw, document.baseURI).href; } catch (e) { return null; }
-}).filter(h => typeof h === 'string')"""
+# Plain loops and a try around everything: the page's own scripts share this world and may have replaced
+# ``Array.from`` or ``filter`` (issue #103: ``evaluate`` returned null). Python checks the result's type anyway.
+LINKS_JS = """() => {
+  const out = [];
+  try {
+    const nodes = document.querySelectorAll('a[href]');
+    for (let i = 0; i < nodes.length; i++) {
+      try {
+        const raw = nodes[i].getAttribute('href');
+        if (typeof raw !== 'string') continue;
+        const href = new URL(raw, document.baseURI).href;
+        if (typeof href === 'string') out.push(href);
+      } catch (e) {}
+    }
+  } catch (e) {}
+  return out;
+}"""
+LANG_JS = "() => document.documentElement.getAttribute('lang') || ''"
 
 
 def route_send(route, timeout_ms: float):
@@ -370,6 +387,16 @@ class PlaywrightLoader:
             page = context.new_page()
 
             def handle(route, request):
+                """Any unexpected exception here would leave the request unanswered (and surface as a
+                misleading timeout): it is kept, the request aborted, and ``load`` re-raises it (#103)."""
+                try:
+                    return route_decide(route, request)
+                except Exception as exc:  # noqa: BLE001 - re-raised by load for the per-domain boundary
+                    state["exc"] = state.get("exc") or exc
+                    with suppress(Exception):
+                        route.abort("failed")
+
+            def route_decide(route, request):
                 if not request.is_navigation_request():
                     return self.passthrough(route)  # subresources (CDNs, images) are not page URLs
                 where = frame_kind(request, page)
@@ -385,7 +412,7 @@ class PlaywrightLoader:
                 try:
                     status, headers, fulfill = self.send(route, left_ms())
                 except PwError as exc:
-                    res.detail = str(exc).splitlines()[0][:300]
+                    res.detail = first_line(exc)
                     if "Timeout" in str(exc) or "timeout" in str(exc):
                         res.error = "timeout"
                     return route.abort("failed")
@@ -413,17 +440,19 @@ class PlaywrightLoader:
                     page.goto(target, wait_until="load", timeout=left_ms())
                     loaded = True
                 except PwTimeout as exc:
+                    reraise(state)
                     if res.blocked:
                         return res
-                    res.error, res.detail = "timeout", str(exc).splitlines()[0][:300]
+                    res.error, res.detail = "timeout", first_line(exc)
                     return res
                 except PwError as exc:
+                    reraise(state)
                     loaded = False
                     if res.blocked:
                         return res
                     if state["next"] is None:
                         res.error = res.error or "network"
-                        res.detail = res.detail or str(exc).splitlines()[0][:300]
+                        res.detail = res.detail or first_line(exc)
                         return res
                 if loaded:
                     try:
@@ -431,6 +460,7 @@ class PlaywrightLoader:
                     except PwError:  # includes the idle timeout, which is not a failure
                         pass
                     page.wait_for_timeout(SETTLE_MS)
+                    reraise(state)
                     if res.blocked:  # a client-side navigation was refused while settling
                         return res
                 if state["next"] is None:
@@ -441,20 +471,46 @@ class PlaywrightLoader:
                     return res
                 target = state["next"]
             res.status = state["status"]
-            res.final_url = page.url
             try:
-                res.title = page.title()
-                lang = page.evaluate("() => document.documentElement.getAttribute('lang') || ''")
-                res.lang = lang if isinstance(lang, str) else ""
-                res.links = [h for h in page.evaluate(LINKS_JS) if isinstance(h, str)]
-                if capture:
-                    res.html = page.content()
-                    res.png = page.screenshot(full_page=False, type="png")
+                read_page(page, capture, res)
             except PwError as exc:
-                res.error, res.detail = "network", str(exc).splitlines()[0][:300]
+                res.error, res.detail = "network", first_line(exc)
             return res
         finally:
             context.close()
+
+
+def first_line(exc: BaseException) -> str:
+    """The first line of an exception's message (never raises on an empty one), at most 300 characters."""
+    lines = str(exc).splitlines()
+    return (lines[0] if lines else type(exc).__name__)[:300]
+
+
+def reraise(state: dict) -> None:
+    if state.get("exc") is not None:
+        raise state["exc"]
+
+
+def read_page(page, capture: bool, res: LoadResult) -> None:
+    """Read the loaded page into ``res``. Page scripts can make ``title`` and ``evaluate`` return anything, so
+    odd values become empty (no title, no language, no links). The URL, HTML and screenshot have no sensible
+    empty value: an odd type raises ``TypeError``, which the per-domain boundary records as ``capture-error``."""
+    url = page.url
+    if not isinstance(url, str):
+        raise TypeError(f"page.url is {type(url).__name__}")
+    res.final_url = url
+    title = page.title()
+    res.title = title if isinstance(title, str) else ""
+    lang = page.evaluate(LANG_JS)
+    res.lang = lang if isinstance(lang, str) else ""
+    links = page.evaluate(LINKS_JS)
+    res.links = [h for h in links if isinstance(h, str)] if isinstance(links, list) else []
+    if capture:
+        html = page.content()
+        png = page.screenshot(full_page=False, type="png")
+        if not isinstance(html, str) or not isinstance(png, bytes):
+            raise TypeError(f"page.content() is {type(html).__name__}, screenshot is {type(png).__name__}")
+        res.html, res.png = html, png
 
 
 def frame_kind(request, page) -> str:
@@ -675,14 +731,23 @@ def verify_sample(final_dir: Path, config_dir: Path, tranco: Path, blocklist: Pa
 
 SITES_COLUMNS = ["rank", "domain", "stratum", "position", "page_kind", "portion", "replaces", "url",
                  "redirect_hosts", "http_status", "captured_at", "status", "language", "screenshot_sha256",
-                 "html_sha256"]
+                 "html_sha256", "capture_error"]
 
 
 def site_row(rec: dict) -> dict:
     row = {k: rec.get(k, "") for k in SITES_COLUMNS}
     row["redirect_hosts"] = " ".join(rec.get("redirect_hosts") or [])
     row["http_status"] = "" if rec.get("http_status") is None else rec["http_status"]
+    row["capture_error"] = rec.get("detail", "") if rec.get("status") == CAPTURE_ERROR else ""
     return row
+
+
+def capture_error_summary(rows: list[dict]) -> dict:
+    """Capture errors among all attempts (every decided domain); over 1% flags the capture for review."""
+    count = sum(1 for r in rows if r["status"] == CAPTURE_ERROR)
+    share = count / len(rows) if rows else 0.0
+    return {"count": count, "attempts": len(rows), "share": share, "review_threshold": CAPTURE_ERROR_REVIEW_SHARE,
+            "flag_for_review": share > CAPTURE_ERROR_REVIEW_SHARE}
 
 
 def put_once(path: Path, data: bytes) -> str:
@@ -758,6 +823,7 @@ def finish(plan: rs.Plan, slots: list[Slot], records: dict[str, dict], dev_out: 
         "capture_window": {"first": times[0] if times else None, "last": times[-1] if times else None},
         "settings": SETTINGS,
         "kept": {c.name(): kept[c] for c in plan.quotas}, "drops": {k: dict(v) for k, v in sorted(drops.items())},
+        "capture_errors": capture_error_summary(rows),
         "sample_json_sha256": sample_sha, "assignment_dev_sha256": sample_body["assignment_dev_sha256"],
         "assignment_final_sha256": sample_body["assignment_final_sha256"], "sites_csv_sha256": sites_sha,
         "sites_final_csv_sha256": sites_final_sha, "dev_manifest_sha256": dev_manifest,
@@ -804,6 +870,23 @@ def run(plan: rs.Plan, factory: CapturerFactory, dev_out: Path, final_dir: Path,
         run_wave(pending, factory, dev_out, final_dir, workers, log)
 
 
+def capture_guarded(capture: Capturer, domain: str, kind: str) -> Outcome:
+    """The per-domain error boundary (issue #103). Any exception while capturing this one domain, or a capturer
+    result that is not an ``Outcome`` for it, is the drop ``capture-error`` with the exception's type and first
+    line. ``KeyboardInterrupt`` and other ``BaseException``s still stop the run; so does anything outside the
+    capture (writing records, the assignment), which the caller does not wrap."""
+    try:
+        out = capture(domain, kind)
+        if not isinstance(out, Outcome) or out.domain != domain:
+            raise TypeError(f"the capturer returned {type(out).__name__}, not an Outcome for {domain}")
+        return out
+    except Exception as exc:  # noqa: BLE001 - this is the boundary
+        lines = str(exc).splitlines()
+        msg = " ".join(" ".join(lines).split())[:200]
+        return Outcome(domain, kind, CAPTURE_ERROR, detail=f"{type(exc).__name__}: {msg}" if msg
+                       else type(exc).__name__, start_url=f"https://{domain}/", captured_at=now())
+
+
 def run_wave(pending: list[Slot], factory: CapturerFactory, dev_out: Path, final_dir: Path, workers: int,
              log: Callable[[str], None]) -> None:
     """Capture ``pending`` with up to ``workers`` threads; the first error stops the others and is re-raised."""
@@ -815,15 +898,19 @@ def run_wave(pending: list[Slot], factory: CapturerFactory, dev_out: Path, final
 
     def work() -> None:
         try:
-            with factory() as capture:
-                while not stop.is_set():
-                    try:
-                        slot = todo.get_nowait()
-                    except queue.Empty:
-                        return
-                    rec = write_outcome(slot, capture(slot.candidate.domain, slot.cell.kind), dev_out,
-                                        final_dir)
-                    log(f"{slot.cell.name()} {slot.candidate.domain}: {rec['status']}")
+            while not stop.is_set():
+                with factory() as capture:  # a fresh capturer (browser) after each capture error
+                    while not stop.is_set():
+                        try:
+                            slot = todo.get_nowait()
+                        except queue.Empty:
+                            return
+                        out = capture_guarded(capture, slot.candidate.domain, slot.cell.kind)
+                        rec = write_outcome(slot, out, dev_out, final_dir)  # our files: errors stop the run
+                        log(f"{slot.cell.name()} {slot.candidate.domain}: {rec['status']}"
+                            + (f" ({rec['detail']})" if rec["status"] == CAPTURE_ERROR else ""))
+                        if rec["status"] == CAPTURE_ERROR:
+                            break
         except BaseException as exc:  # noqa: BLE001 - re-raised on the main thread below
             stop.set()
             errors.append(exc)
@@ -849,7 +936,8 @@ def playwright_capturer(seed: int, send=route_send, passthrough=route_pass,
             loader = PlaywrightLoader(browser, send=send, passthrough=passthrough)
             yield lambda domain, kind: capture_domain(domain, kind, loader, robots_fetch, seed)
         finally:
-            browser.close()
+            with suppress(Exception):  # a browser that crashed (a capture error) may not close cleanly
+                browser.close()
 
 
 OWN_OUTPUTS = (rs.SAMPLE_JSON, rs.ASSIGN_DEV, SITES, CAPTURE_JSON)  # in the config folder
@@ -1062,6 +1150,10 @@ def main(argv: list[str] | None = None) -> int:
             body = capture_run(args.tranco, args.blocklist, args.final_dir, args.dev_out, args.workers,
                                args.allow_dirty)
             print(f"capture finished: kept {body['kept']}; drops {body['drops']}")
+            ce = body["capture_errors"]
+            if ce["flag_for_review"]:
+                print(f"REVIEW: {ce['count']} capture errors in {ce['attempts']} attempts ({ce['share']:.1%}, over "
+                      f"{ce['review_threshold']:.0%}); see the capture_error column of {SITES}", file=sys.stderr)
         elif args.cmd == "reserves":
             print(list_reserves(args.folders, args.full_out), end="")
         elif args.cmd == "one":

@@ -147,6 +147,7 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
   - **Extra repo file:** `configs/phase2/real_clean/sample.json` holds the inputs, their hashes, the counts and both assignment files' SHA-256. The reserve is recomputed at capture time, and the capture refuses to start unless the recomputed assignment matches.
   - **Each redirect hop:** the runner sends each main-frame request itself and never hands a 3xx to the browser. Chromium follows a fulfilled 3xx without routing the next hop, so the runner navigates to the checked target instead.
   - **Drop reasons:** the spec's list plus `network-error` (after the one retry) and `bot-wall` (the CAPTCHA or bot-wall rule). On an inner cell's discovery load, only the request-level rules apply.
+  - **`capture-error`** (issue #103, DECISIONS 2026-12-22): any unexpected exception while capturing one domain drops it, and it is replaced like any drop; only problems with the run's own files or assignment stop the run. `sites.csv` gains a `capture_error` column (exception type and first line). `capture.json` gains `capture_errors` (count, attempts, share), flagged for review above 1% of attempts.
   - **Folders:** the final folder must be outside the repo and have "final" in its path; the dev folder must not.
   - **Resumable** in waves: a resumed run reaches the same assignment as an uninterrupted one.
     - A record that changed, or that disagrees with its slot (cell or replacement lineage), stops the run.
