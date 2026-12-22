@@ -971,7 +971,7 @@ Format:
 - **Next:** Codex re-check; `uv run pytest`; merge. Then the restart per the guide.
 - **Blockers:** none.
 
-## PR (pending) — issue-103-capture-error-boundary — 2026-12-22
+## PR #104 — issue-103-capture-error-boundary — 2026-12-22
 - **Done:** the capture crashed again after about 2.5 h: `page.evaluate(LINKS_JS)` returned `None` (issue #103).
   - A link result that is not a list means no links. `LINKS_JS` no longer relies on builtins that pages can replace.
   - Per-domain error boundary: an unexpected exception while capturing one domain is the drop `capture-error`, with the type and the first line recorded. It is replaced from the reserve, and the worker starts a fresh browser. Own-file and assignment problems still stop the run.
