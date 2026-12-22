@@ -121,6 +121,39 @@ def test_inner_link_rule_excludes_root_login_cart_download_other_hosts_and_robot
     assert len(picks) == 1 and rc.choose_link(list(reversed(links)), 5, "example.com") in picks
 
 
+def test_inner_link_rule_skips_non_string_and_malformed_hrefs():
+    """Issue #101: an SVG ``<a>``'s ``a.href`` is an ``SVGAnimatedString``, which reached ``eligible_links`` as a
+    dict and crashed the run. Non-strings are skipped; malformed URLs are skipped, never raised."""
+    odd = [{"baseVal": "/svg-link", "animVal": "/svg-link"}, None, 7, ["/x"], b"/bytes", "", "   ",
+           "http://[::1", "https://www.example.com:99999/port", "https://www.example.com:abc/port",
+           "https://www.example.com:8080/port-ok", "//www.example.com/scheme-relative",
+           "  /padded  ", "#frag", "javascript:alert(1)", "data:text/html,hi", "/ok"]
+    links = rc.eligible_links(odd, "https://www.example.com/", Robots.allow_all())
+    # A port that is not 0-65535 or not a number is skipped (Codex P3 on #102), so it can never win the draw.
+    assert links == ["https://www.example.com/ok", "https://www.example.com/padded",
+                     "https://www.example.com/scheme-relative", "https://www.example.com:8080/port-ok"]
+    assert all(isinstance(u, str) for u in links)
+
+
+def test_malformed_urls_never_raise_in_the_guard():
+    assert rc.host_of("http://[::1") == ""
+    assert rc.host_of(None) == ""
+    guard = rc.Guard("example.com", lambda host: RobotsResponse(404))
+    assert guard.check("http://[::1") == "off-domain redirect"
+    assert guard.check("https://www.example.com/fine") is None
+
+
+def test_home_page_with_only_non_string_links_drops_instead_of_raising():
+    class OddLinks(FakeWeb):
+        def load(self, url, guard, capture):
+            res = super().load(url, guard, capture)
+            res.links = [{"baseVal": "/a", "animVal": "/a"}, None, "http://[::1"]
+            return res
+
+    web = OddLinks({"https://example.com/": P()})
+    assert web.capture("example.com", "inner").reason == "no-eligible-inner-link"
+
+
 # --- spec test 21: capture order and the redirect rule -------------------------------------------------------
 
 
@@ -533,6 +566,44 @@ def test_playwright_loader_real_send_follows_redirects_hop_by_hop():
     assert res.links == [base + "/c"] and res.png and "b " in res.html
 
 
+@pytest.mark.slow
+def test_playwright_loader_collects_svg_and_odd_hrefs_as_strings():
+    """Issue #101: SVG ``<a href>`` (whose ``.href`` is an ``SVGAnimatedString``), ``<base href>``, and odd hrefs
+    all come back as strings; the inner-link rule then runs without raising."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+
+    body = ("<html><head><base href='https://www.example.com/dir/'></head><title>Home</title><body>"
+            "<a href='rel'>r</a><a href='/abs'>a</a><a href='  /padded  '>p</a><a href=''>e</a>"
+            "<a href='http://[::1'>bad</a><a href='https://www.example.com:99999/p'>port</a>"
+            "<a href='javascript:void(0)'>j</a><a href='#top'>t</a>"
+            "<svg width='50' height='50'><a href='/svg-link'><rect width='50' height='50'/></a>"
+            "<a xlink:href='/xlink-only' xmlns:xlink='http://www.w3.org/1999/xlink'><circle r='5'/></a></svg>"
+            "<math><a href='/mathml'>m</a></math>"
+            "</body></html>")
+
+    def send(route, timeout_ms):
+        return 200, {"content-type": "text/html"}, lambda: route.fulfill(
+            status=200, headers={"content-type": "text/html"}, body=body)
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            res = rc.PlaywrightLoader(browser, send=send, passthrough=lambda route: route.abort()).load(
+                "https://www.example.com/", lambda url: None, capture=False)
+        finally:
+            browser.close()
+    assert res.error is None and res.blocked is None, res.detail
+    assert res.links and all(isinstance(h, str) for h in res.links), res.links
+    assert "https://www.example.com/svg-link" in res.links
+    assert "https://www.example.com/dir/rel" in res.links  # resolved against <base>, as a.href does
+    assert "https://www.example.com/xlink-only" not in res.links  # not a[href]
+    assert not [h for h in res.links if "[::1" in h or "99999" in h]  # parser failures dropped in the browser
+    links = rc.eligible_links(res.links, res.final_url, Robots.allow_all())
+    assert {"https://www.example.com/svg-link", "https://www.example.com/dir/rel", "https://www.example.com/abs",
+            "https://www.example.com/padded", "https://www.example.com/dir/"} <= set(links)
+
+
 def test_contact_sheet_reads_dev_pages_only_and_never_overwrites(folders, tmp_path):
     dev, locked = folders
     rc.run(make_plan(), fixed(scripted(set())), dev, locked, log=lambda _: None)
@@ -830,3 +901,32 @@ def test_capture_git_state_rejects_a_modified_tracked_own_output(tmp_path):
     with pytest.raises(ManifestError, match="cfg/sites.csv"):
         rc.capture_git_state(repo, config, False)
     assert rc.capture_git_state(repo, config, True)["dirty"] is True
+
+
+def test_reserves_lists_reserve_assignments_and_withholds_kept_final_domains_from_the_repo_text(tmp_path):
+    """Restart guide (Codex P2 on #102): the partial run's reserve assignments, for DECISIONS."""
+    def rec(folder, domain, portion, status, replaces=""):
+        path = folder / "records" / f"{domain}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"domain": domain, "stratum": "top", "page_kind": "home", "portion": portion,
+                                    "status": status, "replaces": replaces}), encoding="utf-8")
+
+    dev_q, final_q = tmp_path / "dev" / "quarantine" / "s", tmp_path / "final_area" / "quarantine" / "s"
+    rec(dev_q, "initial.com", "dev", "kept")
+    rec(dev_q, "devres.com", "dev", "kept", "a.com")
+    rec(dev_q, "dropres.com", "dev", "timeout", "b.com")
+    rec(final_q / "dev-records-claiming-final", "finaldrop.com", "final", "bot-wall", "c.com")
+    rec(final_q, "secretfinal.com", "final", "kept", "d.com")
+    (final_q / "run.json").write_text("{}", encoding="utf-8")
+    full = final_q / "reserves_full.csv"
+    text = rc.list_reserves([dev_q, final_q], full, repo_root=tmp_path / "repo")
+    assert "secretfinal.com" not in text and "initial.com" not in text
+    assert text.splitlines() == ["domain,cell,portion,status,replaces",
+                                 "devres.com,top/home/dev,dev,kept,a.com",
+                                 "dropres.com,top/home/dev,dev,timeout,b.com",
+                                 "finaldrop.com,top/home/final,final,bot-wall,c.com",
+                                 "(withheld: final),top/home/final,final,kept,d.com"]
+    assert "secretfinal.com,top/home/final,final,kept,d.com" in full.read_text(encoding="utf-8")
+    assert rc.list_reserves([dev_q, final_q], full, repo_root=tmp_path / "repo") == text  # rerun accepted
+    with pytest.raises(ManifestError, match="final"):
+        rc.list_reserves([dev_q], tmp_path / "dev" / "full.csv", repo_root=tmp_path / "repo")

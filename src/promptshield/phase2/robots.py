@@ -14,6 +14,7 @@ Not ``urllib.robotparser``: it takes the first matching rule, not the longest, a
 
 from __future__ import annotations
 
+import http.client
 import re
 import urllib.error
 import urllib.request
@@ -137,5 +138,6 @@ def fetch_robots(host: str, timeout: float = TIMEOUT_S) -> RobotsResponse:
         return RobotsResponse(exc.code)
     except TimeoutError:
         return RobotsResponse(None, error="timeout")
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as exc:
+        # HTTPException (bad status line, over-long header, truncated body) is not an OSError (issue #101)
         return RobotsResponse(None, error=f"network: {exc}")

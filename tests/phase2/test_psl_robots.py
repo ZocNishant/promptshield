@@ -1,8 +1,10 @@
 """Phase 2 issue 3: registered domains (pinned PSL) and robots.txt (RFC 9309)."""
 
+import http.client
+
 import pytest
 
-from promptshield.phase2 import psl
+from promptshield.phase2 import psl, robots
 from promptshield.phase2.robots import Robots, RobotsResponse, interpret
 
 
@@ -80,3 +82,16 @@ def test_robots_fetch_outcomes():
     assert interpret(RobotsResponse(503)) is None
     assert interpret(RobotsResponse(None, error="timeout")) is None
     assert not interpret(RobotsResponse(200, "User-agent: *\nDisallow: /\n")).allowed("/x")
+
+
+@pytest.mark.parametrize("exc", [http.client.BadStatusLine("garbage"), http.client.IncompleteRead(b"User-agent"),
+                                 http.client.LineTooLong("header line")])
+def test_robots_fetch_protocol_errors_are_unavailable_not_raised(monkeypatch, exc):
+    """Issue #101: a server's broken HTTP is site input; it makes robots unavailable and never stops the run."""
+    class Opener:
+        def open(self, *args, **kwargs):
+            raise exc
+
+    monkeypatch.setattr(robots.urllib.request, "build_opener", lambda *handlers: Opener())
+    resp = robots.fetch_robots("example.com")
+    assert resp.status is None and resp.error.startswith("network") and interpret(resp) is None

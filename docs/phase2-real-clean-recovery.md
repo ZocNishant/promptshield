@@ -94,7 +94,7 @@ A record sits in a folder its own `portion` and `status` do not allow. The run's
 The command, the code or the browser is not the one the run started with.
 
 1. Check out the commit in `run.json`'s `git_commit`, with a clean tree.
-2. Run `uv sync`, then `uv run playwright install chromium`, so Playwright and Chromium match `run.json`.
+2. Run `uv sync --group dev --group ml --group demo --group ocr --group hf --group api` (plain `uv sync` removes the groups), then `uv run playwright install chromium`, so Playwright and Chromium match `run.json`.
 3. Rerun with the same arguments. Never edit `run.json`.
 
 ### `<path> exists and differs from what this capture would write; resolve by hand`
@@ -110,6 +110,65 @@ An output changed after the capture finished.
 
 1. Restore the named file from git (`sites.csv` is committed with `capture.json`) or from a backup, then rerun. It should report that the capture is finished.
 2. If it cannot be restored: move the file and `capture.json` into the quarantine (`capture.json` out of the repository, to `<dev-out>/quarantine/`), then rerun. Finishing writes both again from the records; only `written_at` in `capture.json` changes. Record this in PROGRESS.
+
+## Restarting after a code fix (new commit)
+
+Use this section when the run crashed on a bug (a traceback, not a stop message) and the fix is merged. The commit changes, so a resume is refused (`'git_commit' differs`). Do not check out the old commit to resume: it still has the bug. Restart the capture from scratch with the **same sample**. That keeps every initial assignment and each stratum's reserve order. It does **not** keep the partial run's reserve assignments. A reserve domain inherits the cell of whichever drop reaches it first, and drops can differ on a recapture, so a reserve domain can end up in another cell, or another portion, than in the partial run. That run is discarded (decision on PR #102), and step 5 lists its reserve assignments for DECISIONS. Nothing is deleted: the partial run is moved aside by the quarantine rule.
+
+Keep these files exactly where they are: `configs/phase2/real_clean/sample.json`, `configs/phase2/real_clean/assignment_dev.csv` and `<final-dir>/assignment_final.csv`. The run checks all three against the Tranco list and blocklist before it starts.
+
+Work from the merged fix on `main`, with a clean tree. The untracked `sample.json` and `assignment_dev.csv` are allowed. Step 5 uses the `reserves` command, which only the fix has.
+
+```bash
+git checkout main && git pull --ff-only && uv sync --group dev --group ml --group demo --group ocr --group hf --group api
+# (plain `uv sync` removes the dev and other groups, which breaks the tests)
+
+FINAL="<final-dir>"                 # the same --final-dir as before
+DEV="data/phase2/real_clean"        # the same --dev-out as before
+STAMP="restart-$(date -u +%Y%m%dT%H%M%SZ)"
+
+# 0. Look first. Expect run.json, records/, pages/ (and assignment_final.csv in FINAL) and nothing finished.
+ls -la "$FINAL" "$DEV"; ls configs/phase2/real_clean   # no sites.csv or capture.json expected
+
+# 1. Final folder: everything of the partial run into the final quarantine.
+mkdir -p "$FINAL/quarantine/$STAMP"
+for x in run.json records pages manifest.json sites_final.csv; do
+  [ -e "$FINAL/$x" ] && mv "$FINAL/$x" "$FINAL/quarantine/$STAMP/"
+done
+
+# 2. Dev folder: records that claim final (dropped final-portion domains) also go to the final quarantine.
+mkdir -p "$FINAL/quarantine/$STAMP/dev-records-claiming-final"
+grep -l '"portion": "final"' "$DEV"/records/*.json 2>/dev/null | while read -r f; do
+  mv "$f" "$FINAL/quarantine/$STAMP/dev-records-claiming-final/"
+done
+
+# 3. Dev folder: everything else into the dev quarantine.
+mkdir -p "$DEV/quarantine/$STAMP"
+for x in run.json records pages manifest.json; do
+  [ -e "$DEV/$x" ] && mv "$DEV/$x" "$DEV/quarantine/$STAMP/"
+done
+
+# 4. Check: FINAL holds only assignment_final.csv and quarantine/; DEV holds only quarantine/.
+ls -A "$FINAL" "$DEV"
+
+# 5. List the partial run's reserve assignments (records with a "replaces" value).
+uv run python -m promptshield.phase2.real_clean_capture reserves \
+  --from "$DEV/quarantine/$STAMP" --from "$FINAL/quarantine/$STAMP" \
+  --full-out "$FINAL/quarantine/$STAMP/reserves_full.csv" | tee "$DEV/quarantine/$STAMP/reserves_for_decisions.csv"
+```
+
+Step 5 prints one row per reserve assignment: `domain,cell,portion,status,replaces`. The domain of a **kept final** page is printed as `(withheld: final)`, because the repository never holds final domains. The full list, with those domains, is written only to `reserves_full.csv` in the final quarantine. The same rows are kept in `$DEV/quarantine/$STAMP/reserves_for_decisions.csv`. Paste them into the DECISIONS entry for the restart, under the line "Reserve assignments discarded at restart; pages quarantined in the final area, never viewed or scored." Do that in the PR that later commits `sites.csv` and `capture.json`: an uncommitted DECISIONS edit makes the run refuse to start. Nothing needs to stop for this. The restart runs whatever the list shows.
+
+Then restart with the same arguments as before:
+
+```bash
+uv run python -m promptshield.phase2.real_clean_capture run --tranco <same> --blocklist <same> \
+  --final-dir "$FINAL" --dev-out "$DEV" --workers <same>
+```
+
+- **Backups of the partial run are stale.** Rename the old backup folders (for example `…-$STAMP`) and back up the new run into fresh ones. `rsync -a` without `--delete` would otherwise mix old records into the new backup.
+- The quarantined partial run is never restored into the new run: its records came from different code. Delete both quarantines by hand after the capture finishes, as above (the final one where it is).
+- Record the restart in the PR's PROGRESS entry: the crash, the fix commit and `$STAMP`.
 
 ## No safe recovery
 

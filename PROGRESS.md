@@ -956,3 +956,17 @@ Format:
   - Note: an unrelated untracked file in the tree (for example `paper/main.pdf`) makes the capture refuse to start unless `--allow-dirty`.
 - **Next:** `uv run pytest`; merge. Then the human downloads the Tranco list and UT1 `adult.tar.gz`, runs `real_clean_sample`, then `real_clean_capture run`, then `sheet` and the contact-sheet check (test 12), and commits `sample.json`, `assignment_dev.csv`, `sites.csv`, `capture.json` by PR.
 - **Blockers:** none.
+
+## PR #102 — issue-101-svg-href — 2026-12-21
+- **Done:** fix for the real-clean capture crash after about 2 h: `AttributeError: 'dict' object has no attribute 'strip'` in `eligible_links` (issue #101).
+  - Cause: on an SVG `<a>`, `a.href` is an `SVGAnimatedString`, which Playwright returned as a dict. The page script now uses `getAttribute('href')`, resolved against `document.baseURI`, and returns strings only. `eligible_links` skips non-strings.
+  - Same kind of issue elsewhere, also fixed: malformed URLs raised `ValueError` in `host_of`, the guard and the redirect `Location` join; the robots fetch let `http.client.HTTPException` escape; `lang` is now type-checked.
+  - Tests: non-string and malformed hrefs in the inner-link rule; the guard on malformed URLs; a domain whose links are all odd drops instead of raising; robots protocol errors; a slow real-Chromium page with SVG `<a>`, `<base href>`, MathML `<a>`, empty, padded, `javascript:` and bad-IPv6 hrefs (it failed before the fix: `{}` and `None` came back).
+  - Recovery doc: new section "Restarting after a code fix (new commit)". DECISIONS entry added.
+- **Codex round 1** (7161f34: 0 P1, 1 P2, 1 P3), all fixed in one commit:
+  - P2 (the human decided: restart fresh): new `real_clean_capture reserves` command and restart-guide step. It lists the partial run's reserve assignments for DECISIONS, "discarded at restart", with kept final domains withheld from the repo text and the full list in the final quarantine. The guide no longer claims that every domain keeps its cell.
+  - P3: browser URL-parse failures are dropped, and the Python rule skips invalid ports. The test now expects them to be ineligible.
+  - Restart guide: `uv sync --group dev --group ml --group demo --group ocr --group hf --group api`, because plain `uv sync` removes the groups. The checkout now comes first, since step 5 needs the fix.
+  - Separate from this PR: a leftover `.venv/.../site-packages/gradio` folder (gradio not installed) fails `tests/test_space_app.py` locally.
+- **Next:** Codex re-check; `uv run pytest`; merge. Then the restart per the guide.
+- **Blockers:** none.
