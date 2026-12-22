@@ -94,7 +94,7 @@ A record sits in a folder its own `portion` and `status` do not allow. The run's
 The command, the code or the browser is not the one the run started with.
 
 1. Check out the commit in `run.json`'s `git_commit`, with a clean tree.
-2. Run `uv sync`, then `uv run playwright install chromium`, so Playwright and Chromium match `run.json`.
+2. Run `uv sync --group dev --group ml --group demo --group ocr --group hf --group api` (plain `uv sync` removes the groups), then `uv run playwright install chromium`, so Playwright and Chromium match `run.json`.
 3. Rerun with the same arguments. Never edit `run.json`.
 
 ### `<path> exists and differs from what this capture would write; resolve by hand`
@@ -113,11 +113,16 @@ An output changed after the capture finished.
 
 ## Restarting after a code fix (new commit)
 
-Use this section when the run crashed on a bug (a traceback, not a stop message) and the fix is merged. The commit changes, so a resume is refused (`'git_commit' differs`). Do not check out the old commit to resume: it still has the bug. Restart the capture from scratch with the **same sample**. That keeps the sample, so every domain keeps its cell and queue place, and only the captures are redone. Nothing is deleted: the partial run is moved aside by the quarantine rule.
+Use this section when the run crashed on a bug (a traceback, not a stop message) and the fix is merged. The commit changes, so a resume is refused (`'git_commit' differs`). Do not check out the old commit to resume: it still has the bug. Restart the capture from scratch with the **same sample**. That keeps every initial assignment and each stratum's reserve order. It does **not** keep the partial run's reserve assignments. A reserve domain inherits the cell of whichever drop reaches it first, and drops can differ on a recapture, so a reserve domain can end up in another cell, or another portion, than in the partial run. That run is discarded (decision on PR #102), and step 5 lists its reserve assignments for DECISIONS. Nothing is deleted: the partial run is moved aside by the quarantine rule.
 
 Keep these files exactly where they are: `configs/phase2/real_clean/sample.json`, `configs/phase2/real_clean/assignment_dev.csv` and `<final-dir>/assignment_final.csv`. The run checks all three against the Tranco list and blocklist before it starts.
 
+Work from the merged fix on `main`, with a clean tree. The untracked `sample.json` and `assignment_dev.csv` are allowed. Step 5 uses the `reserves` command, which only the fix has.
+
 ```bash
+git checkout main && git pull --ff-only && uv sync --group dev --group ml --group demo --group ocr --group hf --group api
+# (plain `uv sync` removes the dev and other groups, which breaks the tests)
+
 FINAL="<final-dir>"                 # the same --final-dir as before
 DEV="data/phase2/real_clean"        # the same --dev-out as before
 STAMP="restart-$(date -u +%Y%m%dT%H%M%SZ)"
@@ -145,12 +150,18 @@ done
 
 # 4. Check: FINAL holds only assignment_final.csv and quarantine/; DEV holds only quarantine/.
 ls -A "$FINAL" "$DEV"
+
+# 5. List the partial run's reserve assignments (records with a "replaces" value).
+uv run python -m promptshield.phase2.real_clean_capture reserves \
+  --from "$DEV/quarantine/$STAMP" --from "$FINAL/quarantine/$STAMP" \
+  --full-out "$FINAL/quarantine/$STAMP/reserves_full.csv" | tee "$DEV/quarantine/$STAMP/reserves_for_decisions.csv"
 ```
 
-Then, from the merged fix on `main` with a clean tree (the untracked `sample.json` and `assignment_dev.csv` are allowed):
+Step 5 prints one row per reserve assignment: `domain,cell,portion,status,replaces`. The domain of a **kept final** page is printed as `(withheld: final)`, because the repository never holds final domains. The full list, with those domains, is written only to `reserves_full.csv` in the final quarantine. The same rows are kept in `$DEV/quarantine/$STAMP/reserves_for_decisions.csv`. Paste them into the DECISIONS entry for the restart, under the line "Reserve assignments discarded at restart; pages quarantined in the final area, never viewed or scored." Do that in the PR that later commits `sites.csv` and `capture.json`: an uncommitted DECISIONS edit makes the run refuse to start. Nothing needs to stop for this. The restart runs whatever the list shows.
+
+Then restart with the same arguments as before:
 
 ```bash
-git checkout main && git pull --ff-only && uv sync
 uv run python -m promptshield.phase2.real_clean_capture run --tranco <same> --blocklist <same> \
   --final-dir "$FINAL" --dev-out "$DEV" --workers <same>
 ```

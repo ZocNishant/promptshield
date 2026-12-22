@@ -963,5 +963,10 @@ Format:
   - Same kind of issue elsewhere, also fixed: malformed URLs raised `ValueError` in `host_of`, the guard and the redirect `Location` join; the robots fetch let `http.client.HTTPException` escape; `lang` is now type-checked.
   - Tests: non-string and malformed hrefs in the inner-link rule; the guard on malformed URLs; a domain whose links are all odd drops instead of raising; robots protocol errors; a slow real-Chromium page with SVG `<a>`, `<base href>`, MathML `<a>`, empty, padded, `javascript:` and bad-IPv6 hrefs (it failed before the fix: `{}` and `None` came back).
   - Recovery doc: new section "Restarting after a code fix (new commit)". DECISIONS entry added.
-- **Next:** `uv run pytest`; Codex review; merge. Then the human moves the partial run aside per the new doc section and restarts the capture with the same sample.
+- **Codex round 1** (7161f34: 0 P1, 1 P2, 1 P3), all fixed in one commit:
+  - P2 (the human decided: restart fresh): new `real_clean_capture reserves` command and restart-guide step. It lists the partial run's reserve assignments for DECISIONS, "discarded at restart", with kept final domains withheld from the repo text and the full list in the final quarantine. The guide no longer claims that every domain keeps its cell.
+  - P3: browser URL-parse failures are dropped, and the Python rule skips invalid ports. The test now expects them to be ineligible.
+  - Restart guide: `uv sync --group dev --group ml --group demo --group ocr --group hf --group api`, because plain `uv sync` removes the groups. The checkout now comes first, since step 5 needs the fix.
+  - Separate from this PR: a leftover `.venv/.../site-packages/gradio` folder (gradio not installed) fails `tests/test_space_app.py` locally.
+- **Next:** Codex re-check; `uv run pytest`; merge. Then the restart per the guide.
 - **Blockers:** none.

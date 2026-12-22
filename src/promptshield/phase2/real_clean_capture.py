@@ -34,6 +34,7 @@ Usage:
         [--dev-out data/phase2/real_clean] [--workers 4]
     uv run python -m promptshield.phase2.real_clean_capture one --domain example.com --kind inner --out <folder>
     uv run python -m promptshield.phase2.real_clean_capture sheet --dev-out data/phase2/real_clean --out <png>
+    uv run python -m promptshield.phase2.real_clean_capture reserves --from <quarantine> ... --full-out <final path>
 """
 
 from __future__ import annotations
@@ -130,6 +131,7 @@ def eligible_links(hrefs: list[str], landing_url: str, robots: Robots) -> list[s
                 continue
             if host_of(parts.geturl()) != landing or parts.username or parts.password:
                 continue
+            parts.port  # noqa: B018 - raises ValueError on a port that is not 0-65535 or not a number
         except ValueError:
             continue
         path = parts.path or "/"
@@ -319,11 +321,11 @@ def capture_domain(domain: str, kind: str, loader: Loader, robots_fetch: Callabl
 MAX_HOPS = 10
 # Every a[href], as a string. Not ``a.href``: on an SVG <a> that is an SVGAnimatedString (serialised as a dict;
 # issue #101), and on other non-HTML elements it is undefined. The attribute is resolved against the document's
-# base URL, as ``a.href`` does for HTML links; one that does not parse is returned as written (Python skips it).
+# base URL, as ``a.href`` does for HTML links; one the browser's URL parser rejects is dropped (Codex P3 on #102).
 LINKS_JS = """() => Array.from(document.querySelectorAll('a[href]'), a => {
   const raw = a.getAttribute('href');
   if (typeof raw !== 'string') return null;
-  try { return new URL(raw, document.baseURI).href; } catch (e) { return raw; }
+  try { return new URL(raw, document.baseURI).href; } catch (e) { return null; }
 }).filter(h => typeof h === 'string')"""
 
 
@@ -957,6 +959,50 @@ def contact_sheet(dev_out: Path, out: Path, n: int = 100, seed: int = rs.SEED, c
     return [r["domain"] for r in picked]
 
 
+# --- restart: reserve assignments of a discarded partial run -----------------------------------------------
+
+
+RESERVE_COLUMNS = ["domain", "cell", "portion", "status", "replaces"]
+WITHHELD = "(withheld: final)"
+
+
+def reserve_assignments(folders: list[Path]) -> list[dict]:
+    """Every record in ``folders`` (``*.json``, searched recursively) that holds a reserve assignment, i.e. whose
+    ``replaces`` is set: domain, cell, portion, status and the domain it replaced. Sorted by cell, then domain."""
+    rows = []
+    for folder in folders:
+        folder = Path(folder)
+        if not folder.is_dir():
+            raise ManifestError(f"not a folder: {folder}")
+        for path in sorted(folder.rglob("*.json")):
+            if path.name in (RUN_JSON, MANIFEST):
+                continue
+            try:
+                rec = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise ManifestError(f"{path}: unreadable record ({exc})") from exc
+            if not isinstance(rec, dict) or "domain" not in rec:
+                raise ManifestError(f"{path}: not a capture record")
+            if rec.get("replaces"):
+                cell = rs.Cell(rec["stratum"], rec["page_kind"], rec["portion"])
+                rows.append({"domain": rec["domain"], "cell": cell.name(), "portion": rec["portion"],
+                             "status": rec["status"], "replaces": rec["replaces"]})
+    return sorted(rows, key=lambda r: (r["cell"], r["domain"]))
+
+
+def list_reserves(folders: list[Path], full_out: Path, repo_root: Path = REPO_ROOT) -> str:
+    """Write the full list to ``full_out`` (final area only: outside the repo, "final" in its path) and return the
+    repo-safe text for DECISIONS: a kept final page's domain is withheld, since the repo never holds final domains
+    (dropped domains of either portion are listed in ``sites.csv`` anyway)."""
+    rows = reserve_assignments(folders)
+    out = Path(full_out).expanduser()
+    rs.check_final_dir(out.parent, repo_root)
+    put_once(out, rs.csv_bytes(rows, RESERVE_COLUMNS))
+    safe = [{**r, "domain": WITHHELD if r["status"] == "kept" and r["portion"] == "final" else r["domain"]}
+            for r in rows]
+    return rs.csv_bytes(safe, RESERVE_COLUMNS).decode("utf-8")
+
+
 # --- CLI ---------------------------------------------------------------------------------------------------
 
 
@@ -1003,6 +1049,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--dev-out", type=Path, default=DEV_OUT)
     s.add_argument("--out", type=Path, required=True)
     s.add_argument("--n", type=int, default=100)
+    v = sub.add_parser("reserves", help="list reserve assignments of a discarded partial run (restart guide)")
+    v.add_argument("--from", dest="folders", type=Path, action="append", required=True,
+                   help="a folder of quarantined records (repeatable; searched recursively)")
+    v.add_argument("--full-out", type=Path, required=True,
+                   help="the full list (final domains included), written in the final area")
     args = parser.parse_args(argv)
     try:
         if args.cmd == "run":
@@ -1011,6 +1062,8 @@ def main(argv: list[str] | None = None) -> int:
             body = capture_run(args.tranco, args.blocklist, args.final_dir, args.dev_out, args.workers,
                                args.allow_dirty)
             print(f"capture finished: kept {body['kept']}; drops {body['drops']}")
+        elif args.cmd == "reserves":
+            print(list_reserves(args.folders, args.full_out), end="")
         elif args.cmd == "one":
             res = capture_one(args.domain, args.kind, args.out)
             print(f"{args.domain}: {'kept' if res.reason is None else res.reason} {res.final_url}")
