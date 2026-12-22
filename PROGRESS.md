@@ -957,7 +957,7 @@ Format:
 - **Next:** `uv run pytest`; merge. Then the human downloads the Tranco list and UT1 `adult.tar.gz`, runs `real_clean_sample`, then `real_clean_capture run`, then `sheet` and the contact-sheet check (test 12), and commits `sample.json`, `assignment_dev.csv`, `sites.csv`, `capture.json` by PR.
 - **Blockers:** none.
 
-## PR (pending) — issue-101-svg-href — 2026-12-21
+## PR #102 — issue-101-svg-href — 2026-12-21
 - **Done:** fix for the real-clean capture crash after about 2 h: `AttributeError: 'dict' object has no attribute 'strip'` in `eligible_links` (issue #101).
   - Cause: on an SVG `<a>`, `a.href` is an `SVGAnimatedString`, which Playwright returned as a dict. The page script now uses `getAttribute('href')`, resolved against `document.baseURI`, and returns strings only. `eligible_links` skips non-strings.
   - Same kind of issue elsewhere, also fixed: malformed URLs raised `ValueError` in `host_of`, the guard and the redirect `Location` join; the robots fetch let `http.client.HTTPException` escape; `lang` is now type-checked.
