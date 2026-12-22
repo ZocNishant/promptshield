@@ -7,6 +7,8 @@ The slow test at the end drives the real ``PlaywrightLoader`` over the same kind
 
 import io
 import json
+import threading
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from fractions import Fraction
 from urllib.parse import urljoin, urlsplit
@@ -237,6 +239,11 @@ def scripted(drops: set[str], log: list | None = None):
     return capture
 
 
+def fixed(capture):
+    """A factory for a plain capture function (no browser to start or stop)."""
+    return lambda: nullcontext(capture)
+
+
 @pytest.fixture
 def folders(tmp_path):
     dev, locked = tmp_path / "dev", tmp_path / "phase2-final"
@@ -250,7 +257,7 @@ def test_dropped_domain_is_replaced_from_its_stratum_and_inherits_the_cell(folde
     plan = make_plan()
     first = {s: plan.initial(s) for s in plan.order}
     victim, victim_cell = first["tail"][2][0].domain, first["tail"][2][1]
-    slots, records = rc.run(plan, scripted({victim}), dev, locked, log=lambda _: None)
+    slots, records = rc.run(plan, fixed(scripted({victim})), dev, locked, log=lambda _: None)
     repl = [s for s in slots if s.replaces == victim]
     assert len(repl) == 1
     assert repl[0].cell == victim_cell and repl[0].candidate.stratum == "tail"
@@ -272,7 +279,7 @@ def test_replacement_that_also_drops_passes_the_cell_on(folders):
     plan = make_plan()
     victim = plan.initial("top10k")[0][0].domain
     first_reserve = plan.order["top10k"][len(plan.initial("top10k"))].domain
-    slots, records = rc.run(plan, scripted({victim, first_reserve}), dev, locked, log=lambda _: None)
+    slots, records = rc.run(plan, fixed(scripted({victim, first_reserve})), dev, locked, log=lambda _: None)
     chain = {s.candidate.domain: s.replaces for s in slots if s.replaces}
     assert chain[first_reserve] == victim
     second = plan.order["top10k"][len(plan.initial("top10k")) + 1].domain
@@ -284,7 +291,7 @@ def test_reserve_running_out_stops_naming_the_cell(folders):
     plan = make_plan()
     everything = {c.domain for c in plan.order["tail"]}
     with pytest.raises(ManifestError, match=r"cell tail/\w+/\w+: reserve of stratum tail ran out"):
-        rc.run(plan, scripted(everything), dev, locked, log=lambda _: None)
+        rc.run(plan, fixed(scripted(everything)), dev, locked, log=lambda _: None)
 
 
 def test_interrupted_run_resumes_to_the_same_assignment(folders, tmp_path):
@@ -294,7 +301,7 @@ def test_interrupted_run_resumes_to_the_same_assignment(folders, tmp_path):
     whole_dev, whole_locked = tmp_path / "w-dev", tmp_path / "w-phase2-final"
     whole_dev.mkdir()
     whole_locked.mkdir()
-    ref, _ = rc.run(plan, scripted(drops), whole_dev, whole_locked, log=lambda _: None)
+    ref, _ = rc.run(plan, fixed(scripted(drops)), whole_dev, whole_locked, log=lambda _: None)
 
     calls = []
     inner = scripted(drops, calls)
@@ -305,20 +312,61 @@ def test_interrupted_run_resumes_to_the_same_assignment(folders, tmp_path):
         return inner(domain, kind)
 
     with pytest.raises(RuntimeError):
-        rc.run(plan, crashing, dev, locked, log=lambda _: None)
-    again, _ = rc.run(plan, scripted(drops), dev, locked, log=lambda _: None)
+        rc.run(plan, fixed(crashing), dev, locked, log=lambda _: None)
+    again, _ = rc.run(plan, fixed(scripted(drops)), dev, locked, log=lambda _: None)
     assert again == ref
 
 
-def test_record_with_a_changed_page_is_redone(folders):
+def test_record_with_a_changed_page_stops_the_run(folders):
+    """Codex P2 (#100): redoing a recorded page could move reserve domains between cells, so it stops instead."""
     dev, locked = folders
     plan = make_plan()
-    rc.run(plan, scripted(set()), dev, locked, log=lambda _: None)
+    rc.run(plan, fixed(scripted(set())), dev, locked, log=lambda _: None)
     png = next((dev / "pages").glob("*.png"))
     png.write_bytes(b"changed")
     log = []
-    rc.run(plan, scripted(set(), log), dev, locked, log=lambda _: None)
-    assert log == [png.stem]
+    with pytest.raises(ManifestError, match=f"{png.stem}: page files differ from its record"):
+        rc.run(plan, fixed(scripted(set(), log)), dev, locked, log=lambda _: None)
+    assert log == []
+
+
+def test_page_files_without_a_record_are_redone(folders):
+    dev, locked = folders
+    plan = make_plan()
+    domain = next(c.domain for c, cell in plan.initial("tail") if cell.portion == "dev")
+    (dev / "pages").mkdir(parents=True)
+    (dev / "pages" / f"{domain}.png").write_bytes(b"interrupted write")
+    _, records = rc.run(plan, fixed(scripted(set())), dev, locked, log=lambda _: None)
+    assert records[domain]["status"] == "kept"
+    assert rc.sha256_file(dev / "pages" / f"{domain}.png") == records[domain]["screenshot_sha256"]
+
+
+@pytest.mark.parametrize(("field", "value"), [("portion", None), ("page_kind", None), ("replaces", "x.com"),
+                                              ("position", 99), ("stratum", "top10k")])
+def test_record_conflicting_with_its_slot_stops_the_run(folders, field, value):
+    """Codex P2 (#100): a record must match its slot's cell and lineage, or the run stops."""
+    dev, locked = folders
+    plan = make_plan()
+    victim = plan.initial("tail")[0][0].domain
+    rc.run(plan, fixed(scripted({victim})), dev, locked, log=lambda _: None)
+    path = dev / "records" / f"{victim}.json"  # a dropped record: always in the dev folder
+    rec = json.loads(path.read_text())
+    flip = {"portion": {"dev": "final", "final": "dev"}, "page_kind": {"home": "inner", "inner": "home"}}
+    rec[field] = flip[field][rec[field]] if value is None else value
+    path.write_text(json.dumps(rec))
+    with pytest.raises(ManifestError, match=f"{victim}: record {field}=.*; stop"):
+        rc.run(plan, fixed(scripted({victim})), dev, locked, log=lambda _: None)
+
+
+def test_record_with_no_slot_stops_the_run(folders):
+    dev, locked = folders
+    plan = make_plan()
+    rc.run(plan, fixed(scripted(set())), dev, locked, log=lambda _: None)
+    stray = plan.order["tail"][-1]
+    (dev / "records" / f"{stray.domain}.json").write_text(json.dumps(
+        {"domain": stray.domain, "status": "off-domain redirect", "portion": "dev"}))
+    with pytest.raises(ManifestError, match=f"{stray.domain}: recorded, but has no slot"):
+        rc.run(plan, fixed(scripted(set())), dev, locked, log=lambda _: None)
 
 
 def test_identity_change_refuses_resume(folders):
@@ -335,7 +383,11 @@ def test_finish_writes_lists_with_no_locked_url_in_the_repo(folders, tmp_path):
     config.mkdir()
     plan = make_plan()
     drops = {plan.initial("tail")[0][0].domain}
-    slots, records = rc.run(plan, scripted(drops), dev, locked, log=lambda _: None)
+    slots, records = rc.run(plan, fixed(scripted(drops)), dev, locked, log=lambda _: None)
+    rc.check_identity(dev, {"run": 1})
+    rc.check_identity(locked, {"run": 1})
+    (locked / rs.ASSIGN_FINAL).write_text("stratum\n")
+    (dev / "pages" / "leftover.png").write_bytes(b"not in any record")
     sample = {k: "x" for k in ("tranco_list_id", "tranco_date", "tranco_sha256", "blocklist", "blocklist_version",
                                "blocklist_sha256", "psl_version", "psl_sha256", "assignment_dev_sha256",
                                "assignment_final_sha256")}
@@ -352,7 +404,9 @@ def test_finish_writes_lists_with_no_locked_url_in_the_repo(folders, tmp_path):
     repo_text = (config / rc.SITES).read_text() + (config / rc.CAPTURE_JSON).read_text()
     assert not [r["domain"] for r in locked_sites if r["domain"] in repo_text]
     assert body["drops"] == {"off-domain redirect": {plan.initial("tail")[0][1].name(): 1}}
-    assert read_manifest(dev / rc.MANIFEST)["n_files"] == len([p for p in dev.rglob("*") if p.is_file()]) - 1
+    listed = {e["path"] for e in read_manifest(dev / rc.MANIFEST)["files"]}
+    assert "pages/leftover.png" not in listed and "run.json" in listed
+    assert len(listed) == len([p for p in dev.rglob("*") if p.is_file()]) - 2  # minus manifest and leftover
     assert json.loads((config / rc.CAPTURE_JSON).read_text())["sites_final_csv_sha256"]
     with pytest.raises(ManifestError):
         rc.finish(plan, slots, records, dev, locked, config, sample, "s" * 64, identity,
@@ -481,7 +535,7 @@ def test_playwright_loader_real_send_follows_redirects_hop_by_hop():
 
 def test_contact_sheet_reads_dev_pages_only_and_never_overwrites(folders, tmp_path):
     dev, locked = folders
-    rc.run(make_plan(), scripted(set()), dev, locked, log=lambda _: None)
+    rc.run(make_plan(), fixed(scripted(set())), dev, locked, log=lambda _: None)
     out = tmp_path / "sheets" / "dev.png"
     shown = rc.contact_sheet(dev, out, n=3, seed=1)
     assert len(shown) == 3 and out.is_file()
@@ -491,3 +545,173 @@ def test_contact_sheet_reads_dev_pages_only_and_never_overwrites(folders, tmp_pa
         rc.contact_sheet(dev, out, n=3)
     with pytest.raises(ManifestError, match="dev pages only"):
         rc.contact_sheet(locked, tmp_path / "x.png")
+
+
+# --- Codex #100: finish is resumable; capture.json is the completion marker ------------------------------------
+
+
+SAMPLE = {**{k: "x" for k in ("tranco_list_id", "tranco_date", "tranco_sha256", "blocklist", "blocklist_version",
+                              "blocklist_sha256", "psl_version", "psl_sha256", "assignment_dev_sha256",
+                              "assignment_final_sha256")}, "seed": 11, "size": 12, "final_share": "2/3"}
+IDENTITY = {"playwright_version": "1", "chromium_version": "2", "page_user_agent": "ua", "user_agent_robots": "r"}
+
+
+def captured(dev, locked, plan, factory, workers=1):
+    slots, records = rc.run(plan, factory, dev, locked, workers=workers, log=lambda _: None)
+    for root in (dev, locked):
+        if not (root / rc.RUN_JSON).exists():
+            rc.check_identity(root, {"run": 1})
+    if not (locked / rs.ASSIGN_FINAL).exists():
+        (locked / rs.ASSIGN_FINAL).write_text("stratum\n")
+    return slots, records
+
+
+def finish(plan, slots, records, dev, locked, config):
+    return rc.finish(plan, slots, records, dev, locked, config, SAMPLE, "s" * 64, IDENTITY,
+                     {"commit": "c", "dirty": False})
+
+
+def test_interrupted_finish_resumes_and_capture_json_is_written_last(folders, tmp_path, monkeypatch):
+    dev, locked = folders
+    config = tmp_path / "config"
+    config.mkdir()
+    plan = make_plan()
+    slots, records = captured(dev, locked, plan, fixed(scripted({plan.initial("tail")[0][0].domain})))
+    real_put = rc.put_once
+
+    def crash_at_manifest(path, data):
+        if path.name == rc.MANIFEST:
+            raise KeyboardInterrupt
+        return real_put(path, data)
+
+    monkeypatch.setattr(rc, "put_once", crash_at_manifest)
+    with pytest.raises(KeyboardInterrupt):
+        finish(plan, slots, records, dev, locked, config)
+    assert (config / rc.SITES).exists() and not (dev / rc.MANIFEST).exists()
+    assert rc.check_finished(config, dev, locked) is None  # partial outputs do not mean finished
+    monkeypatch.setattr(rc, "put_once", real_put)
+    body = finish(plan, slots, records, dev, locked, config)
+    assert rc.check_finished(config, dev, locked)["final_manifest_sha256"] == body["final_manifest_sha256"]
+    names = [p.name for p in (dev / rc.MANIFEST, locked / rc.MANIFEST, config / rc.CAPTURE_JSON)]
+    mtimes = [p.stat().st_mtime_ns for p in (dev / rc.MANIFEST, locked / rc.MANIFEST, config / rc.CAPTURE_JSON)]
+    assert mtimes[2] >= max(mtimes[:2]), names
+
+
+def test_finish_refuses_a_partial_output_that_differs(folders, tmp_path):
+    dev, locked = folders
+    config = tmp_path / "config"
+    config.mkdir()
+    plan = make_plan()
+    slots, records = captured(dev, locked, plan, fixed(scripted(set())))
+    (config / rc.SITES).write_text("rank,domain\n")
+    with pytest.raises(ManifestError, match="exists and differs"):
+        finish(plan, slots, records, dev, locked, config)
+    assert not (config / rc.CAPTURE_JSON).exists()
+
+
+def test_capture_json_that_does_not_validate_is_refused(folders, tmp_path):
+    dev, locked = folders
+    config = tmp_path / "config"
+    config.mkdir()
+    plan = make_plan()
+    slots, records = captured(dev, locked, plan, fixed(scripted(set())))
+    finish(plan, slots, records, dev, locked, config)
+    (locked / rc.SITES_FINAL).write_text("changed\n")
+    with pytest.raises(ManifestError, match="does not match its sites_final_csv_sha256"):
+        rc.check_finished(config, dev, locked)
+
+
+# --- Codex #100 P1: each worker starts and stops its own capturer, through finalization -----------------------
+
+
+def test_multi_worker_run_owns_capturers_per_thread_and_finishes(folders, tmp_path):
+    dev, locked = folders
+    config = tmp_path / "config"
+    config.mkdir()
+    plan = make_plan()
+    drops = {plan.initial("tail")[1][0].domain, plan.initial("top10k")[2][0].domain}
+    events, lock = [], threading.Lock()
+
+    @contextmanager
+    def factory():
+        me = threading.get_ident()
+        with lock:
+            events.append(("start", me))
+        try:
+            yield scripted(drops)
+        finally:
+            with lock:
+                events.append(("stop", me))
+
+    slots, records = captured(dev, locked, plan, factory, workers=3)
+    starts = [t for e, t in events if e == "start"]
+    stops = [t for e, t in events if e == "stop"]
+    assert sorted(starts) == sorted(stops) and threading.get_ident() not in starts
+    assert len(starts) > 3  # one per worker per wave (a replacement wave follows the drops)
+    body = finish(plan, slots, records, dev, locked, config)
+    assert sum(body["kept"].values()) == 12
+    one_dev, one_locked = tmp_path / "one-dev", tmp_path / "one-phase2-final"
+    one_dev.mkdir()
+    one_locked.mkdir()
+    ref, _ = rc.run(plan, fixed(scripted(drops)), one_dev, one_locked, log=lambda _: None)
+    assert slots == ref  # the same assignment with 1 or 3 workers
+
+
+def test_worker_error_stops_the_wave_and_every_capturer_is_closed_on_its_thread(folders):
+    dev, locked = folders
+    plan = make_plan()
+    events, lock = [], threading.Lock()
+    inner = scripted(set())
+
+    def boom(domain, kind):
+        if domain == plan.initial("top10k")[3][0].domain:
+            raise RuntimeError("browser crashed")
+        return inner(domain, kind)
+
+    @contextmanager
+    def factory():
+        with lock:
+            events.append(("start", threading.get_ident()))
+        try:
+            yield boom
+        finally:
+            with lock:
+                events.append(("stop", threading.get_ident()))
+
+    with pytest.raises(RuntimeError, match="browser crashed"):
+        rc.run(plan, factory, dev, locked, workers=2, log=lambda _: None)
+    assert sorted(t for e, t in events if e == "start") == sorted(t for e, t in events if e == "stop")
+
+
+@pytest.mark.slow
+def test_playwright_multi_worker_run_through_finish(folders, tmp_path):
+    """Codex #100 P1, with real Chromium: two worker threads each start and stop their own Playwright, one domain
+    redirects off-domain and is replaced, and the run finishes (manifests, lists, capture.json)."""
+    pytest.importorskip("playwright")
+    from functools import partial
+
+    dev, locked = folders
+    config = tmp_path / "config"
+    config.mkdir()
+    plan = make_plan()
+    victim = plan.initial("top10k")[0][0].domain
+    style = "background:repeating-linear-gradient(45deg,#000 0 4px,#fff 4px 8px)"
+
+    def send(route, timeout_ms):
+        parts = urlsplit(route.request.url)
+        if parts.hostname == victim:
+            status, headers, body = 302, {"location": "https://consent.elsewhere.net/"}, ""
+        elif parts.path in ("/", "/about"):
+            status, headers = 200, {"content-type": "text/html"}
+            body = f"<html lang='en'><title>{parts.path}</title><body style='{style}'><a href='/about'>a</a></body>"
+        else:
+            status, headers, body = 404, {}, ""
+        return status, headers, lambda: route.fulfill(status=status, headers=headers, body=body)
+
+    factory = partial(rc.playwright_capturer, 11, send=send, passthrough=lambda route: route.abort(),
+                      robots_fetch=lambda host: RobotsResponse(404))
+    slots, records = captured(dev, locked, plan, factory, workers=2)
+    assert records[victim]["status"] == "off-domain redirect"
+    assert any(s.replaces == victim for s in slots)
+    body = finish(plan, slots, records, dev, locked, config)
+    assert sum(body["kept"].values()) == 12 and rc.check_finished(config, dev, locked)

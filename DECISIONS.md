@@ -2271,7 +2271,14 @@ Format:
   - **Near-blank:** "one colour" is the screenshot's most common exact colour. The rule fires when more than 98% of pixels are within 8 levels of it on every channel.
   - **Inner-link patterns** (`LOGIN_RE`, `CART_RE`, `DOWNLOAD_RE`, tested): matched on whole path tokens (`/blog/logging-tips` is kept). Non-page file types count as downloads. Links with user info are refused.
   - **Page user agent:** Chromium's own headless default, recorded in `capture.json`. It is not disguised, so some sites will show a bot wall, and that is reported as a drop count per cell.
-  - **Resume:** `run.json` in both folders holds the run identity (sample hash, settings, git commit, Playwright and Chromium versions). A resume with any field changed is refused, naming the field. A record counts only if it parses and its page files match its hashes. Otherwise the domain is redone.
+  - **Resume:** `run.json` in both folders holds the run identity (sample hash, settings, git commit, Playwright and Chromium versions). A resume with any field changed is refused, naming the field.
+    - **Records are strict** (changed after Codex P2 on #100). Records are written atomically, after their page files. So a record that does not parse, sits in the wrong folder, or does not match its page files means something changed outside the run, and the capture **stops**. Redoing that domain could move reserve domains between cells.
+    - Every record must also match its slot in the current assignment: stratum, position, rank, page kind, portion and the domain it replaces. A record with no slot stops the run too. Page files with no record (an interrupted write) are simply redone.
+  - **Workers** (Codex P1 on #100): each worker thread starts its own Playwright and Chromium and stops them on that thread. The pinned Playwright refuses to stop a session from another thread. Tested with fake capturers and with real Chromium in two workers through finish.
+  - **Finish is resumable** (Codex P2 on #100):
+    - Outputs that already exist with the bytes this capture would write are accepted, the missing ones are written, and any that differ stop it.
+    - `capture.json` is written last and is the completion marker. "Finished" means it exists and every output it names matches its hash.
+    - Manifests are built from the validated records and their files plus named top-level files, never from a folder scan, so a leftover file cannot enter one.
   - **Contact sheet (test 12):** `real_clean_capture sheet` draws 100 seeded dev pages. It refuses any folder with "final" in its path, wraps captions and never clips them, and refuses to overwrite.
 - **Why:** issue #99. These choices keep the spec's rules (cell inheritance, no final URL in the repo, robots before every request) checkable by tests and safe across interruptions.
 - **Alternatives considered:**

@@ -944,5 +944,10 @@ Format:
   - Tests 1, 2, 3, 21 and the "no final URL in `sites.csv`/`assignment_dev.csv`" part of 15: `test_real_clean_sample.py`, `test_real_clean_capture.py`, `test_psl_robots.py`. Two slow tests drive real Chromium over a fake network and a local server.
   - Finding: Chromium follows a fulfilled 3xx without routing the next hop, so the runner follows redirects itself (DECISIONS).
   - Spec (Real clean set) amended with the as-built notes; DECISIONS entry added.
-- **Next:** `uv run pytest`; Codex review; merge. Then the human downloads the Tranco list and UT1 `adult.tar.gz`, runs `real_clean_sample`, then `real_clean_capture run`, then `sheet` and the contact-sheet check (test 12), and commits `sample.json`, `assignment_dev.csv`, `sites.csv`, `capture.json` by PR.
+- **Codex round 1** (83fcb92: 1 P1, 2 P2), all fixed in one commit:
+  - P1: worker threads own Playwright startup and shutdown; tested with fake capturers and with real Chromium (2 workers) through finish.
+  - P2: resume is strict. A changed record, or one that conflicts with its slot, stops the run. Manifests are built from validated records.
+  - P2: finish is resumable, with `capture.json` as the completion marker.
+  - All three slow Chromium tests run and pass.
+- **Next:** `uv run pytest`; Codex re-check; merge. Then the human downloads the Tranco list and UT1 `adult.tar.gz`, runs `real_clean_sample`, then `real_clean_capture run`, then `sheet` and the contact-sheet check (test 12), and commits `sample.json`, `assignment_dev.csv`, `sites.csv`, `capture.json` by PR.
 - **Blockers:** none.

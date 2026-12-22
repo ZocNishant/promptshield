@@ -42,6 +42,7 @@ import io
 import json
 import os
 import platform
+import queue
 import random
 import re
 import sys
@@ -49,9 +50,10 @@ import tempfile
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import asdict, dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Protocol
 from urllib.parse import urljoin, urlsplit, urlunsplit
@@ -59,7 +61,7 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 from promptshield.phase2 import psl
 from promptshield.phase2 import real_clean_sample as rs
 from promptshield.phase2.fetch import REPO_ROOT, now
-from promptshield.phase2.manifest import ManifestError, scan, sha256_file, write_manifest
+from promptshield.phase2.manifest import ManifestError, file_entry, manifest_bytes, sha256_file
 from promptshield.phase2.robots import USER_AGENT as ROBOTS_USER_AGENT
 from promptshield.phase2.robots import Robots, RobotsResponse, fetch_robots, interpret
 
@@ -534,8 +536,11 @@ def write_outcome(slot: Slot, out: Outcome, dev_out: Path, final_dir: Path) -> d
 
 
 def read_records(dev_out: Path, final_dir: Path) -> dict[str, dict]:
-    """Finished records from both folders. A record counts only if it parses, sits in the right folder for its
-    portion and status, and its page files match its hashes; anything else is redone."""
+    """Records from both folders. Records are written atomically and last (after their page files), so any
+    record that does not parse, is in the wrong folder for its portion and status, or whose page files do not
+    match its hashes means something changed outside the run: the capture stops rather than redo it, because a
+    redo can change which reserve domain holds which cell. Page files with no record (an interrupted write) are
+    simply redone."""
     out: dict[str, dict] = {}
     for root in (dev_out, final_dir):
         rec_dir = root / "records"
@@ -544,11 +549,11 @@ def read_records(dev_out: Path, final_dir: Path) -> dict[str, dict]:
         for path in sorted(rec_dir.glob("*.json")):
             try:
                 rec = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
+            except (OSError, ValueError) as exc:
+                raise ManifestError(f"{path}: unreadable record ({exc}); resolve by hand") from exc
             domain = rec.get("domain")
             if domain != path.stem:
-                continue
+                raise ManifestError(f"{path}: record names domain {domain!r}")
             kept = rec.get("status") == "kept"
             want_root = final_dir if kept and rec.get("portion") == "final" else dev_out
             if root != want_root:
@@ -557,11 +562,36 @@ def read_records(dev_out: Path, final_dir: Path) -> dict[str, dict]:
                 png, html = page_paths(root, domain)
                 if not (png.is_file() and html.is_file() and sha256_file(png) == rec["screenshot_sha256"]
                         and sha256_file(html) == rec["html_sha256"]):
-                    continue
+                    raise ManifestError(f"{domain}: page files differ from its record; the capture stops so a "
+                                        "recorded page is never silently replaced (resolve by hand)")
             if domain in out:
                 raise ManifestError(f"{domain}: records in both folders")
             out[domain] = rec
     return out
+
+
+SLOT_FIELDS = ("stratum", "position", "rank", "page_kind", "portion", "replaces")
+
+
+def slot_fields(slot: Slot) -> dict:
+    return {"stratum": slot.cell.stratum, "position": slot.candidate.position, "rank": slot.candidate.rank,
+            "page_kind": slot.cell.kind, "portion": slot.cell.portion, "replaces": slot.replaces}
+
+
+def check_records(slots: list[Slot], records: dict[str, dict]) -> None:
+    """Every record must belong to a slot of the current assignment, with the same cell and replacement lineage.
+    Any conflict stops the run (naming the domain and field), so a final capture can never count toward another
+    cell."""
+    by_domain = {s.candidate.domain: s for s in slots}
+    for domain in sorted(records):
+        slot = by_domain.get(domain)
+        if slot is None:
+            raise ManifestError(f"{domain}: recorded, but has no slot in the current assignment; stop")
+        want = slot_fields(slot)
+        for key in SLOT_FIELDS:
+            if records[domain].get(key) != want[key]:
+                raise ManifestError(f"{domain}: record {key}={records[domain].get(key)!r}, but its slot has "
+                                    f"{want[key]!r}; stop")
 
 
 def check_dev_out(dev_out: Path, final_dir: Path) -> Path:
@@ -626,10 +656,43 @@ def site_row(rec: dict) -> dict:
     return row
 
 
+def put_once(path: Path, data: bytes) -> str:
+    """Write ``data``, or accept an existing file with exactly these bytes (a resumed finish); refuse any other."""
+    path = Path(path)
+    if path.exists() or path.is_symlink():
+        if path.is_symlink() or path.read_bytes() != data:
+            raise ManifestError(f"{path} exists and differs from what this capture would write; resolve by hand")
+        return hashlib.sha256(data).hexdigest()
+    return rs.write_once(path, data)
+
+
+def manifest_entries(root: Path, recs: list[dict], extra: list[str]) -> list[dict]:
+    """Entries for ``root``: the given top-level files plus each record and its page files (checked against the
+    record's hashes). Never a folder scan, so a leftover file can never enter a manifest."""
+    expected: dict[str, str | None] = dict.fromkeys(extra)
+    for rec in recs:
+        expected[record_path(Path("."), rec["domain"]).as_posix()] = None
+        if rec["status"] == "kept":
+            png, html = page_paths(Path("."), rec["domain"])
+            expected[png.as_posix()] = rec["screenshot_sha256"]
+            expected[html.as_posix()] = rec["html_sha256"]
+    entries = []
+    for rel in sorted(expected):
+        entry = file_entry(root, root / rel)
+        if expected[rel] is not None and entry["sha256"] != expected[rel]:
+            raise ManifestError(f"{root / rel}: differs from its record")
+        entries.append(entry)
+    return entries
+
+
 def finish(plan: rs.Plan, slots: list[Slot], records: dict[str, dict], dev_out: Path, final_dir: Path,
            config_dir: Path, sample_body: dict, sample_sha: str, identity: dict, git: dict) -> dict:
-    """Check every cell meets its quota exactly, then write the lists, the manifests (last in each folder) and
-    ``capture.json``."""
+    """Check the records against their slots and every cell's quota, then write the lists, the manifests and,
+    last, ``capture.json`` (the completion marker). Resumable: outputs that already exist with the same bytes are
+    accepted and the missing ones written."""
+    check_records(slots, records)
+    if set(records) != {s.candidate.domain for s in slots}:
+        raise ManifestError("not every slot is decided")
     kept = Counter()
     drops: dict[str, Counter] = {}
     for s in slots:
@@ -645,15 +708,16 @@ def finish(plan: rs.Plan, slots: list[Slot], records: dict[str, dict], dev_out: 
     key = lambda r: (r["stratum"], r["position"])
     dev_rows = sorted((r for r in rows if not (r["status"] == "kept" and r["portion"] == "final")), key=key)
     final_rows = sorted((r for r in rows if r["status"] == "kept" and r["portion"] == "final"), key=key)
-    sites_final_sha = rs.write_once(final_dir / SITES_FINAL,
-                                    rs.csv_bytes([site_row(r) for r in final_rows], SITES_COLUMNS))
-    sites_sha = rs.write_once(config_dir / SITES, rs.csv_bytes([site_row(r) for r in dev_rows], SITES_COLUMNS))
-    times = sorted(r["captured_at"] for r in rows if r["captured_at"])
+    sites_final_sha = put_once(final_dir / SITES_FINAL, rs.csv_bytes([site_row(r) for r in final_rows],
+                                                                    SITES_COLUMNS))
+    sites_sha = put_once(config_dir / SITES, rs.csv_bytes([site_row(r) for r in dev_rows], SITES_COLUMNS))
     header = {"set": "real_clean_v1", "sample_json_sha256": sample_sha, "prefixes": None}
-    dev_manifest = write_manifest(dev_out / MANIFEST, {**header, "portion": "dev"},
-                                  [e for e in scan(dev_out) if e["path"] != MANIFEST])
-    final_manifest = write_manifest(final_dir / MANIFEST, {**header, "portion": "final"},
-                                    [e for e in scan(final_dir) if e["path"] != MANIFEST])
+    dev_manifest = put_once(dev_out / MANIFEST, manifest_bytes(
+        {**header, "portion": "dev"}, manifest_entries(dev_out, dev_rows, [RUN_JSON])))
+    final_manifest = put_once(final_dir / MANIFEST, manifest_bytes(
+        {**header, "portion": "final"},
+        manifest_entries(final_dir, final_rows, [RUN_JSON, rs.ASSIGN_FINAL, SITES_FINAL])))
+    times = sorted(r["captured_at"] for r in rows if r["captured_at"])
     body = {
         "set": "real_clean_v1",
         **{k: sample_body[k] for k in ("tranco_list_id", "tranco_date", "tranco_sha256", "blocklist",
@@ -674,58 +738,89 @@ def finish(plan: rs.Plan, slots: list[Slot], records: dict[str, dict], dev_out: 
     return body
 
 
+def check_finished(config_dir: Path, dev_out: Path, final_dir: Path) -> dict | None:
+    """None if ``capture.json`` is absent (not finished). If present, it must validate: every output it names
+    hashes to its recorded value. Returns its body."""
+    path = Path(config_dir) / CAPTURE_JSON
+    if not path.exists():
+        return None
+    body = json.loads(path.read_text(encoding="utf-8"))
+    for key, file in (("sites_csv_sha256", Path(config_dir) / SITES), ("sites_final_csv_sha256", final_dir / SITES_FINAL),
+                      ("dev_manifest_sha256", dev_out / MANIFEST), ("final_manifest_sha256", final_dir / MANIFEST)):
+        if not file.is_file() or sha256_file(file) != body.get(key):
+            raise ManifestError(f"{path} exists but {file} does not match its {key}; resolve by hand")
+    return body
+
+
 Capturer = Callable[[str, str], Outcome]  # (domain, kind) -> outcome
+CapturerFactory = Callable[[], AbstractContextManager[Capturer]]
 
 
-def run(plan: rs.Plan, capture: Capturer, dev_out: Path, final_dir: Path, workers: int = 1,
+def run(plan: rs.Plan, factory: CapturerFactory, dev_out: Path, final_dir: Path, workers: int = 1,
         log: Callable[[str], None] = print) -> tuple[list[Slot], dict[str, dict]]:
-    """Capture until every slot is decided and no replacement is pending (waves); resumable."""
+    """Capture until every slot is decided and no replacement is pending (waves); resumable.
+
+    Each worker thread enters ``factory()`` itself and leaves it on the same thread, so a browser is started and
+    stopped by the thread that owns it (Playwright's sync API cannot switch threads)."""
+    if workers < 1:
+        raise ManifestError("workers must be at least 1")
     while True:
         records = read_records(dev_out, final_dir)
         slots = assignment(plan, {d: r["status"] == "kept" for d, r in records.items()})
+        check_records(slots, records)
         pending = [s for s in slots if s.candidate.domain not in records]
         if not pending:
             return slots, records
         log(f"wave: {len(pending)} domains to capture ({len(records)} done)")
-        if workers <= 1:
-            for s in pending:
-                rec = write_outcome(s, capture(s.candidate.domain, s.cell.kind), dev_out, final_dir)
-                log(f"{s.cell.name()} {s.candidate.domain}: {rec['status']}")
-        else:
-            with ThreadPoolExecutor(workers) as pool:
-                futs = {pool.submit(capture, s.candidate.domain, s.cell.kind): s for s in pending}
-                for fut in as_completed(futs):
-                    s = futs[fut]
-                    rec = write_outcome(s, fut.result(), dev_out, final_dir)
-                    log(f"{s.cell.name()} {s.candidate.domain}: {rec['status']}")
+        run_wave(pending, factory, dev_out, final_dir, workers, log)
 
 
-class ThreadBrowsers:
-    """One Playwright and Chromium per worker thread (the sync API is not shared across threads)."""
+def run_wave(pending: list[Slot], factory: CapturerFactory, dev_out: Path, final_dir: Path, workers: int,
+             log: Callable[[str], None]) -> None:
+    """Capture ``pending`` with up to ``workers`` threads; the first error stops the others and is re-raised."""
+    todo: queue.SimpleQueue[Slot] = queue.SimpleQueue()
+    for slot in pending:
+        todo.put(slot)
+    errors: list[BaseException] = []
+    stop = threading.Event()
 
-    def __init__(self, seed: int):
-        self.seed = seed
-        self.local = threading.local()
-        self.all: list = []
-        self.lock = threading.Lock()
+    def work() -> None:
+        try:
+            with factory() as capture:
+                while not stop.is_set():
+                    try:
+                        slot = todo.get_nowait()
+                    except queue.Empty:
+                        return
+                    rec = write_outcome(slot, capture(slot.candidate.domain, slot.cell.kind), dev_out,
+                                        final_dir)
+                    log(f"{slot.cell.name()} {slot.candidate.domain}: {rec['status']}")
+        except BaseException as exc:  # noqa: BLE001 - re-raised on the main thread below
+            stop.set()
+            errors.append(exc)
 
-    def __call__(self, domain: str, kind: str) -> Outcome:
-        if not hasattr(self.local, "loader"):
-            from playwright.sync_api import sync_playwright
+    threads = [threading.Thread(target=work, name=f"capture-{i}") for i in range(min(workers, len(pending)))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    if errors:
+        raise errors[0]
 
-            pw = sync_playwright().start()
-            browser = pw.chromium.launch()
-            self.local.loader = PlaywrightLoader(browser)
-            with self.lock:
-                self.all.append((pw, browser))
-        return capture_domain(domain, kind, self.local.loader, fetch_robots, self.seed)
 
-    def close(self) -> None:
-        for pw, browser in self.all:
-            try:
-                browser.close()
-            finally:
-                pw.stop()
+@contextmanager
+def playwright_capturer(seed: int, send=route_send, passthrough=route_pass,
+                        robots_fetch: Callable[[str], RobotsResponse] = fetch_robots) -> Iterator[Capturer]:
+    """One Playwright and Chromium, started and stopped on the calling thread."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            loader = PlaywrightLoader(browser, send=send, passthrough=passthrough)
+            yield lambda domain, kind: capture_domain(domain, kind, loader, robots_fetch, seed)
+        finally:
+            browser.close()
 
 
 def capture_run(tranco: Path, blocklist: Path, final_dir: Path, dev_out: Path = DEV_OUT, workers: int = 4,
@@ -734,21 +829,15 @@ def capture_run(tranco: Path, blocklist: Path, final_dir: Path, dev_out: Path = 
 
     final_dir = rs.check_final_dir(final_dir)
     dev_out = check_dev_out(dev_out, final_dir)
-    for p in (config_dir / SITES, config_dir / CAPTURE_JSON, final_dir / SITES_FINAL, dev_out / MANIFEST,
-              final_dir / MANIFEST):
-        if p.exists():
-            raise ManifestError(f"{p} exists: this capture is finished (a re-capture is a new set version)")
+    if check_finished(Path(config_dir), dev_out, final_dir) is not None:
+        raise ManifestError("this capture is finished (capture.json validates); a re-capture is a new set version")
     plan, body, sample_sha = verify_sample(final_dir, Path(config_dir), tranco, blocklist)
     g = git_state(REPO_ROOT, allow_dirty)
     git = {"commit": g.commit, "dirty": g.dirty}
     identity = run_identity(body, sample_sha, browser_versions(), git)
     check_identity(dev_out, identity)
     check_identity(final_dir, identity)
-    capturer = ThreadBrowsers(body["seed"])
-    try:
-        slots, records = run(plan, capturer, dev_out, final_dir, workers)
-    finally:
-        capturer.close()
+    slots, records = run(plan, partial(playwright_capturer, body["seed"]), dev_out, final_dir, workers)
     return finish(plan, slots, records, dev_out, final_dir, Path(config_dir), body, sample_sha, identity, git)
 
 

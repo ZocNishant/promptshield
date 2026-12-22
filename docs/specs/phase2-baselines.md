@@ -149,6 +149,9 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
   - **Drop reasons:** the spec's list plus `network-error` (after the one retry) and `bot-wall` (the CAPTCHA or bot-wall rule). On an inner cell's discovery load, only the request-level rules apply.
   - **Folders:** the final folder must be outside the repo and have "final" in its path; the dev folder must not.
   - **Resumable** in waves: a resumed run reaches the same assignment as an uninterrupted one.
+    - A record that changed, or that disagrees with its slot (cell or replacement lineage), stops the run.
+    - Finishing can be resumed too. `capture.json` is written last and marks the capture finished only if every output it names matches its hash.
+    - Manifests list the validated records' files, never a folder scan.
 
 #### Human review of flagged clean pages
 
