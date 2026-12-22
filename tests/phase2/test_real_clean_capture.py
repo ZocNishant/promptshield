@@ -996,7 +996,7 @@ def test_capture_error_is_dropped_with_type_and_message_and_replaced_and_the_run
 
     slots, records = rc.run(plan, factory, dev, locked, workers=1, log=lambda _: None)
     assert records[victim]["status"] == "capture-error"
-    assert records[victim]["detail"] == "RuntimeError: Target page, context or browser has been closed Call log: ..."
+    assert records[victim]["detail"] == "RuntimeError: Target page, context or browser has been closed"
     assert records[odd]["status"] == "capture-error" and records[odd]["detail"].startswith("TypeError")
     repl = [s for s in slots if s.replaces == victim]
     assert len(repl) == 1 and repl[0].cell == cell and records[repl[0].candidate.domain]["status"] == "kept"
@@ -1125,3 +1125,97 @@ def test_playwright_route_handler_error_is_re_raised_not_a_timeout():
         finally:
             browser.close()
     assert out.reason == "capture-error" and out.detail == "ValueError: unexpected header shape"
+
+
+# --- Codex on #104 -----------------------------------------------------------------------------------------------
+
+
+def test_capture_error_detail_is_the_first_line_only_at_most_200_chars():
+    def raiser(exc):
+        def capture(domain, kind):
+            raise exc
+        return capture
+
+    out = rc.capture_guarded(raiser(RuntimeError("short\nsecret diagnostic line 2\nline 3")), "a.com", "home")
+    assert out.detail == "RuntimeError: short"
+    long = rc.capture_guarded(raiser(ValueError("x" * 500 + "\nmore")), "a.com", "home")
+    assert long.detail == "ValueError: " + "x" * 200
+    assert rc.capture_guarded(raiser(KeyError()), "a.com", "home").detail == "KeyError"
+
+
+class RouteFailsDuring(OddPage):
+    """A page whose route callback fails while it is read (as Playwright may dispatch one during a call)."""
+
+    def __init__(self, state, during, then_raise=None):
+        super().__init__(links=[], lang="en", title="T")
+        self.state, self.during, self.then_raise = state, during, then_raise
+
+    def _maybe(self, name):
+        if name == self.during:
+            self.state["exc"] = ValueError("route callback failed")
+            if self.then_raise is not None:
+                raise self.then_raise
+
+    def screenshot(self, **kwargs):
+        self._maybe("screenshot")
+        return super().screenshot(**kwargs)
+
+    def title(self):
+        self._maybe("title")
+        return super().title()
+
+
+@pytest.mark.parametrize("during", ["screenshot", "title"])
+def test_route_failure_during_collection_is_re_raised(during):
+    state = {"exc": None}
+    with pytest.raises(ValueError, match="route callback failed"):
+        rc.collect(RouteFailsDuring(state, during), True, rc.LoadResult(), state)
+
+
+def test_route_failure_during_collection_wins_over_a_playwright_error():
+    pytest.importorskip("playwright")
+    from playwright.sync_api import Error as PwError
+
+    state = {"exc": None}
+    with pytest.raises(ValueError, match="route callback failed"):
+        rc.collect(RouteFailsDuring(state, "screenshot", PwError("Target closed")), True, rc.LoadResult(), state)
+    plain = rc.LoadResult()
+    rc.collect(RouteFailsDuring({"exc": None}, "none", None), True, plain, {"exc": None})
+    assert plain.error is None and plain.png == b"png"
+
+
+def counting_factory(capture, fail_on_start: int):
+    starts = []
+
+    @contextmanager
+    def factory():
+        starts.append(1)
+        if len(starts) == fail_on_start:
+            raise RuntimeError("browser failed to start")
+        yield capture
+
+    return factory, starts
+
+
+def raising(domain, kind):
+    raise RuntimeError("page broke")
+
+
+def test_one_slot_wave_with_a_capture_error_starts_no_second_browser(folders):
+    dev, locked = folders
+    plan = make_plan()
+    cand, cell = plan.initial("tail")[0]
+    factory, starts = counting_factory(raising, fail_on_start=2)
+    rc.run_wave([rc.Slot(cand, cell)], factory, dev, locked, workers=1, log=lambda _: None)
+    assert len(starts) == 1
+    assert json.loads(rc.record_path(dev, cand.domain).read_text())["status"] == "capture-error"
+
+
+def test_browser_startup_failure_with_work_remaining_stops_the_wave(folders):
+    dev, locked = folders
+    plan = make_plan()
+    slots = [rc.Slot(c, cell) for c, cell in plan.initial("tail")[:2]]
+    factory, starts = counting_factory(raising, fail_on_start=2)
+    with pytest.raises(RuntimeError, match="browser failed to start"):
+        rc.run_wave(slots, factory, dev, locked, workers=1, log=lambda _: None)
+    assert len(starts) == 2

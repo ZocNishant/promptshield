@@ -2324,6 +2324,10 @@ Format:
     - `capture.json` gains `capture_errors`: `count`, `attempts` (every decided domain), `share`, `review_threshold` (0.01) and `flag_for_review` (share > 1%).
     - When the capture is flagged, the CLI prints a `REVIEW:` line. It does not stop: a high share means the drops need a look before the set is used, not that the run is wrong.
   - `capture-error` is in `DROP_REASONS`, so `run.json` changes. A partial run from an earlier commit is restarted fresh, per the restart guide.
+- **Codex on #104 (c7e9a7b), fixed:**
+  - P2: the saved route exception is checked again after the page is read (`collect`), including when the read raised a Playwright error. Route callbacks can run during `title`, `evaluate`, `content` and `screenshot`.
+  - P2: a worker claims the next slot before it starts a browser. After a capture error, a fresh browser starts only if a domain is waiting. A startup failure while work remains still stops the run.
+  - P3: the recorded detail is the first line only, at most 200 characters, because it goes into the committed `sites.csv`.
 - **Why:** two multi-hour runs stopped on a single site's page (#101, #103). A site's behaviour is a drop, never a stop. Stops stay reserved for what could move a domain between cells or lose a recorded page.
 - **Alternatives considered:**
   - Retrying a capture error once. Rejected: the error is usually deterministic for that page, and a retry doubles the load on it.

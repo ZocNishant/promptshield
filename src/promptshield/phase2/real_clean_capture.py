@@ -90,6 +90,7 @@ SETTINGS = {"viewport": VIEWPORT, "device_scale_factor": 1, "locale": "en-US", "
 CAPTURE_ERROR = "capture-error"
 DROP_REASONS = ("robots-unavailable", "robots-disallowed", "off-domain redirect", "no-eligible-inner-link",
                 "http-error", "timeout", "network-error", "near-blank", "bot-wall", CAPTURE_ERROR)
+CAPTURE_ERROR_DETAIL_CHARS = 200  # the recorded message: its first line, at most this long
 CAPTURE_ERROR_REVIEW_SHARE = 0.01  # capture.json flags the run for review above this share of attempts
 
 LOGIN_RE = re.compile(r"(^|[/._-])(log-?in|log-?on|log-?out|sign-?in|sign-?up|sign-?out|signin|signup|register|"
@@ -471,19 +472,31 @@ class PlaywrightLoader:
                     return res
                 target = state["next"]
             res.status = state["status"]
-            try:
-                read_page(page, capture, res)
-            except PwError as exc:
-                res.error, res.detail = "network", first_line(exc)
+            collect(page, capture, res, state)
             return res
         finally:
             context.close()
 
 
-def first_line(exc: BaseException) -> str:
-    """The first line of an exception's message (never raises on an empty one), at most 300 characters."""
+def collect(page, capture: bool, res: LoadResult, state: dict) -> None:
+    """``read_page``, then the saved route exception is checked again: Playwright can run route callbacks during
+    the title, ``evaluate``, HTML and screenshot calls, and a failure there must not be returned as a success
+    (Codex P2 on #104). A Playwright error during the read is a network error unless a route callback failed."""
+    from playwright.sync_api import Error as PwError
+
+    try:
+        read_page(page, capture, res)
+    except PwError as exc:
+        reraise(state)
+        res.error, res.detail = "network", first_line(exc)
+    reraise(state)
+
+
+def first_line(exc: BaseException, limit: int = 300) -> str:
+    """The first line of an exception's message, stripped, at most ``limit`` characters; the exception's type
+    name if the message is empty (never raises)."""
     lines = str(exc).splitlines()
-    return (lines[0] if lines else type(exc).__name__)[:300]
+    return (lines[0].strip() if lines else "")[:limit] or type(exc).__name__
 
 
 def reraise(state: dict) -> None:
@@ -881,10 +894,9 @@ def capture_guarded(capture: Capturer, domain: str, kind: str) -> Outcome:
             raise TypeError(f"the capturer returned {type(out).__name__}, not an Outcome for {domain}")
         return out
     except Exception as exc:  # noqa: BLE001 - this is the boundary
-        lines = str(exc).splitlines()
-        msg = " ".join(" ".join(lines).split())[:200]
-        return Outcome(domain, kind, CAPTURE_ERROR, detail=f"{type(exc).__name__}: {msg}" if msg
-                       else type(exc).__name__, start_url=f"https://{domain}/", captured_at=now())
+        name, msg = type(exc).__name__, first_line(exc, CAPTURE_ERROR_DETAIL_CHARS)  # first line only (P3 on #104)
+        return Outcome(domain, kind, CAPTURE_ERROR, detail=name if msg == name else f"{name}: {msg}",
+                       start_url=f"https://{domain}/", captured_at=now())
 
 
 def run_wave(pending: list[Slot], factory: CapturerFactory, dev_out: Path, final_dir: Path, workers: int,
@@ -896,21 +908,29 @@ def run_wave(pending: list[Slot], factory: CapturerFactory, dev_out: Path, final
     errors: list[BaseException] = []
     stop = threading.Event()
 
-    def work() -> None:
+    def take() -> Slot | None:
         try:
-            while not stop.is_set():
-                with factory() as capture:  # a fresh capturer (browser) after each capture error
-                    while not stop.is_set():
-                        try:
-                            slot = todo.get_nowait()
-                        except queue.Empty:
-                            return
+            return todo.get_nowait()
+        except queue.Empty:
+            return None
+
+    def work() -> None:
+        """A slot is claimed before a capturer starts, so a browser is started only for a waiting domain (Codex P2
+        on #104): after a capture error the next slot is claimed first, then a fresh browser started for it. A
+        capturer that fails to start while work remains stops the run."""
+        try:
+            slot = take()
+            while slot is not None and not stop.is_set():
+                with factory() as capture:
+                    while slot is not None and not stop.is_set():
                         out = capture_guarded(capture, slot.candidate.domain, slot.cell.kind)
                         rec = write_outcome(slot, out, dev_out, final_dir)  # our files: errors stop the run
+                        failed = rec["status"] == CAPTURE_ERROR
                         log(f"{slot.cell.name()} {slot.candidate.domain}: {rec['status']}"
-                            + (f" ({rec['detail']})" if rec["status"] == CAPTURE_ERROR else ""))
-                        if rec["status"] == CAPTURE_ERROR:
-                            break
+                            + (f" ({rec['detail']})" if failed else ""))
+                        slot = take()
+                        if failed:
+                            break  # the next slot, if any, gets a fresh capturer
         except BaseException as exc:  # noqa: BLE001 - re-raised on the main thread below
             stop.set()
             errors.append(exc)

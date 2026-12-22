@@ -979,5 +979,9 @@ Format:
   - `capture.json` gains `capture_errors` (count, attempts, share, flag above 1%). `sites.csv` gains a `capture_error` column. The CLI prints `REVIEW:` when flagged.
   - Tests: odd `evaluate`, `title` and `url` values and odd content types (fake page); a capture that raises, and one that returns nonsense, are dropped and replaced and the run continues; a mid-capture exception through `capture_domain`; a disk error still stops the run; the summary and the 1% flag; two slow real-Chromium tests (a page that replaces `Array.from`, `filter`, `querySelectorAll` and `document.title`; a route-handler error is re-raised quickly and becomes `capture-error`).
   - Spec as-built note, DECISIONS entry.
-- **Next:** `uv run pytest`; Codex review; merge. Then restart per the recovery guide ("Restarting after a code fix"), including the `reserves` step for the run that crashed.
+- **Codex round 1** (c7e9a7b: 0 P1, 2 P2, 1 P3), all fixed in one commit:
+  - P2: route exceptions saved during page collection are re-raised (`collect`), also when the read raised a Playwright error. Tests: a route failure inside `screenshot()` and inside `title()`, and one alongside a Playwright error.
+  - P2: the worker claims a slot before it starts a browser. Tests: a one-slot wave with a capture error starts no second browser; a startup failure while work remains still stops the wave.
+  - P3: the detail is the first line only, at most 200 characters. Test: multiline and long messages.
+- **Next:** Codex re-check; `uv run pytest`; merge. Then restart per the recovery guide ("Restarting after a code fix"), including the `reserves` step for the run that crashed.
 - **Blockers:** none.
