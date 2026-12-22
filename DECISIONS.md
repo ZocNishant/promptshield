@@ -2279,6 +2279,11 @@ Format:
     - Outputs that already exist with the bytes this capture would write are accepted, the missing ones are written, and any that differ stop it.
     - `capture.json` is written last and is the completion marker. "Finished" means it exists and every output it names matches its hash.
     - Manifests are built from the validated records and their files plus named top-level files, never from a folder scan, so a leftover file cannot enter one.
+  - **Clean tree for the capture** (Codex re-check on #100): `capture_git_state` replaces the generic check. It allows exactly the capture's own outputs in the config folder (`sample.json`, `assignment_dev.csv`, `sites.csv`, `capture.json`), and only while **untracked**: they are written by the sample and the capture and committed afterwards. Their contents are still checked (`verify_sample`, `finish`, `check_finished`). Anything else, a modified tracked copy of these files included, is refused unless `--allow-dirty`. Tested with a retry through `capture_run` in a temporary git repository.
+  - **Recovery never moves final files to dev** (Codex re-check on #100):
+    - In a slot conflict or a wrong-folder stop, the record and the folder disagree, so neither establishes the page's assignment.
+    - The guide (`docs/phase2-real-clean-recovery.md`) quarantines anything in the final folder, or claiming final, inside the final area. Recovery is only from a verified backup: the hashes match, the backup record belongs to the area it came from, and the run then accepts it. Otherwise the human stops and records it.
+    - Hand-editing a record is no longer a recovery step. No code path moves files between the folders.
   - **Contact sheet (test 12):** `real_clean_capture sheet` draws 100 seeded dev pages. It refuses any folder with "final" in its path, wraps captions and never clips them, and refuses to overwrite.
 - **Why:** issue #99. These choices keep the spec's rules (cell inheritance, no final URL in the repo, robots before every request) checkable by tests and safe across interruptions.
 - **Alternatives considered:**

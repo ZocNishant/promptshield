@@ -827,22 +827,53 @@ def playwright_capturer(seed: int, send=route_send, passthrough=route_pass,
             browser.close()
 
 
-def capture_run(tranco: Path, blocklist: Path, final_dir: Path, dev_out: Path = DEV_OUT, workers: int = 4,
-                allow_dirty: bool = False, config_dir: Path = rs.CONFIG_DIR) -> dict:
-    from promptshield.generator.provenance import git_state
+OWN_OUTPUTS = (rs.SAMPLE_JSON, rs.ASSIGN_DEV, SITES, CAPTURE_JSON)  # in the config folder
 
-    final_dir = rs.check_final_dir(final_dir)
+
+def capture_git_state(repo_root: Path, config_dir: Path, allow_dirty: bool) -> dict:
+    """The commit, and whether the tree is clean apart from the capture's own outputs.
+
+    ``sample.json``, ``assignment_dev.csv``, ``sites.csv`` and ``capture.json`` are written by the sample and the
+    capture themselves and are committed only after the capture, so they may be **untracked**: their contents are
+    checked elsewhere (``verify_sample``, ``finish``, ``check_finished``). Any other change, a tracked copy of these
+    files modified included, is refused unless ``allow_dirty`` (then recorded as dirty)."""
+    from promptshield.phase2.fetch import git
+
+    repo_root = Path(repo_root).resolve()
+    commit = git("rev-parse", "HEAD", cwd=repo_root).strip()
+    try:
+        rel = Path(config_dir).resolve().relative_to(repo_root)
+        own = {(rel / name).as_posix() for name in OWN_OUTPUTS}
+    except ValueError:
+        own = set()
+    lines = git("status", "--porcelain=v1", "--untracked-files=all", cwd=repo_root).splitlines()
+    others = [line for line in lines if not (line.startswith("?? ") and line[3:] in own)]
+    if others and not allow_dirty:
+        shown = "\n  ".join(others[:10]) + ("\n  ..." if len(others) > 10 else "")
+        raise ManifestError(f"working tree has changes other than the capture's own outputs (commit or remove "
+                            f"them, or pass --allow-dirty for a development run):\n  {shown}")
+    return {"commit": commit, "dirty": bool(others),
+            "untracked_own_outputs": sorted(line[3:] for line in lines if line not in others)}
+
+
+def capture_run(tranco: Path, blocklist: Path, final_dir: Path, dev_out: Path = DEV_OUT, workers: int = 4,
+                allow_dirty: bool = False, config_dir: Path = rs.CONFIG_DIR, repo_root: Path = REPO_ROOT,
+                factory: Callable[[int], AbstractContextManager[Capturer]] | None = None,
+                versions: dict | None = None) -> dict:
+    """The whole capture, resumable. ``factory`` (seed -> capturer context) and ``versions`` are for tests."""
+    final_dir = rs.check_final_dir(final_dir, repo_root)
     dev_out = check_dev_out(dev_out, final_dir)
-    if check_finished(Path(config_dir), dev_out, final_dir) is not None:
+    config_dir = Path(config_dir)
+    if check_finished(config_dir, dev_out, final_dir) is not None:
         raise ManifestError("this capture is finished (capture.json validates); a re-capture is a new set version")
-    plan, body, sample_sha = verify_sample(final_dir, Path(config_dir), tranco, blocklist)
-    g = git_state(REPO_ROOT, allow_dirty)
-    git = {"commit": g.commit, "dirty": g.dirty}
-    identity = run_identity(body, sample_sha, browser_versions(), git)
+    plan, body, sample_sha = verify_sample(final_dir, config_dir, tranco, blocklist)
+    git = capture_git_state(repo_root, config_dir, allow_dirty)
+    identity = run_identity(body, sample_sha, versions or browser_versions(), git)
     check_identity(dev_out, identity)
     check_identity(final_dir, identity)
-    slots, records = run(plan, partial(playwright_capturer, body["seed"]), dev_out, final_dir, workers)
-    return finish(plan, slots, records, dev_out, final_dir, Path(config_dir), body, sample_sha, identity, git)
+    factory = factory or partial(playwright_capturer)
+    slots, records = run(plan, partial(factory, body["seed"]), dev_out, final_dir, workers)
+    return finish(plan, slots, records, dev_out, final_dir, config_dir, body, sample_sha, identity, git)
 
 
 # --- contact sheet (spec test 12, dev pages only) ----------------------------------------------------------

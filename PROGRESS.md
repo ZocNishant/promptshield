@@ -950,5 +950,9 @@ Format:
   - P2: finish is resumable, with `capture.json` as the completion marker.
   - All three slow Chromium tests run and pass.
 - **Recovery doc** (the human's request): `docs/phase2-real-clean-recovery.md`. It gives exact steps per stop message (restore from a backup; or move the files aside and redo in place, which the run itself refuses if a domain would move; otherwise stop and decide). It also asks for backups during the capture. Linked from the module doc, from the spec, and from the CLI error output.
-- **Next:** `uv run pytest`; Codex re-check; merge. Then the human downloads the Tranco list and UT1 `adult.tar.gz`, runs `real_clean_sample`, then `real_clean_capture run`, then `sheet` and the contact-sheet check (test 12), and commits `sample.json`, `assignment_dev.csv`, `sites.csv`, `capture.json` by PR.
+- **Codex re-check** (2c522e7): P1 resolved; 2 P2 fixed in one commit (no further Codex round, the human's call):
+  - The capture's clean-tree check allows its own untracked outputs, still validated, and refuses anything else. Tested with a retry through `capture_run` including the git check.
+  - The recovery guide never moves a final-area file to dev: quarantine stays in the final area, recovery is only from a verified backup, and otherwise the human stops and records it. Hand-editing records was removed from the guide.
+  - Note: an unrelated untracked file in the tree (for example `paper/main.pdf`) makes the capture refuse to start unless `--allow-dirty`.
+- **Next:** `uv run pytest`; merge. Then the human downloads the Tranco list and UT1 `adult.tar.gz`, runs `real_clean_sample`, then `real_clean_capture run`, then `sheet` and the contact-sheet check (test 12), and commits `sample.json`, `assignment_dev.csv`, `sites.csv`, `capture.json` by PR.
 - **Blockers:** none.

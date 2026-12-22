@@ -751,3 +751,82 @@ def test_quarantined_record_is_redone_in_place_or_refused(folders):
     with pytest.raises(ManifestError, match="recorded, but has no slot"):
         rc.run(plan, fixed(scripted(set(), calls)), dev, locked, log=lambda _: None)
     assert calls == []  # nothing captured
+
+
+# --- Codex #100 re-check: a retry through capture_run passes the git check with the capture's own files ------
+
+
+def test_capture_run_retry_after_interrupted_finish_passes_the_git_check(tmp_path, monkeypatch):
+    import subprocess
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git("init", "-q")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "t")
+    (repo / "README").write_text("x\n")
+    git("add", "README")
+    git("commit", "-q", "-m", "init")
+    config = repo / "configs" / "phase2" / "real_clean"
+    tranco = tmp_path / "tranco.csv"
+    tranco.write_text("".join(f"{i},top{i}.com\n" for i in range(1, 31))
+                      + "".join(f"{10_000 + i},tail{i}.org\n" for i in range(1, 31)))
+    block = tmp_path / "domains"
+    block.write_text("blocked.example\n")
+    locked = tmp_path / "drive" / "phase2-final" / "real_clean"
+    locked.parent.mkdir(parents=True)
+    dev = tmp_path / "dev"
+    rs.sample(tranco, "T1", "2026-12-22", block, "v1", locked, seed=5, size=12, config_dir=config, repo_root=repo)
+    plan, _ = rs.load_plan(tranco, block, 5, 12, Fraction(2, 3))
+    drops = {plan.initial("tail")[0][0].domain}
+    factory = lambda seed: nullcontext(scripted(drops))
+    versions = {"playwright_version": "1", "chromium_version": "2", "page_user_agent": "ua"}
+    args = {"dev_out": dev, "workers": 2, "config_dir": config, "repo_root": repo, "factory": factory,
+            "versions": versions}
+
+    real_write = rs.write_once
+
+    def crash_at_capture_json(path, data):
+        if path.name == rc.CAPTURE_JSON:
+            raise KeyboardInterrupt
+        return real_write(path, data)
+
+    monkeypatch.setattr(rs, "write_once", crash_at_capture_json)
+    with pytest.raises(KeyboardInterrupt):
+        rc.capture_run(tranco, block, locked, **args)
+    monkeypatch.setattr(rs, "write_once", real_write)
+    assert (config / rc.SITES).exists() and not (config / rc.CAPTURE_JSON).exists()
+
+    # an unrelated untracked file is refused, naming it
+    (repo / "notes.txt").write_text("x")
+    with pytest.raises(ManifestError, match="notes.txt"):
+        rc.capture_run(tranco, block, locked, **args)
+    (repo / "notes.txt").unlink()
+    # the capture's own untracked outputs are allowed, and the retry finishes
+    body = rc.capture_run(tranco, block, locked, **args)
+    assert body["git_dirty"] is False
+    assert rc.check_finished(config, dev, locked) is not None
+    with pytest.raises(ManifestError, match="finished"):
+        rc.capture_run(tranco, block, locked, **args)
+
+
+def test_capture_git_state_rejects_a_modified_tracked_own_output(tmp_path):
+    import subprocess
+
+    repo = tmp_path / "repo"
+    config = repo / "cfg"
+    config.mkdir(parents=True)
+    for args in (["init", "-q"], ["config", "user.email", "t@example.com"], ["config", "user.name", "t"]):
+        subprocess.run(["git", *args], cwd=repo, check=True)
+    (config / rc.SITES).write_text("a\n")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "x"], cwd=repo, check=True)
+    (config / rs.SAMPLE_JSON).write_text("{}")
+    assert rc.capture_git_state(repo, config, False)["untracked_own_outputs"] == ["cfg/sample.json"]
+    (config / rc.SITES).write_text("changed\n")
+    with pytest.raises(ManifestError, match="cfg/sites.csv"):
+        rc.capture_git_state(repo, config, False)
+    assert rc.capture_git_state(repo, config, True)["dirty"] is True
