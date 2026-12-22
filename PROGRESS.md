@@ -935,3 +935,24 @@ Format:
 - **Codex round 1** (e255b3e: 0 P1, 1 P2, 2 P3), all fixed: fetch builds `MANIFEST.json` from the prepared folder and verifies the copy against it (regression test); existing bundle proven by a re-fetch from fresh downloads, byte-identical, hash unchanged; CLI `verify` refuses without a committed hash (test); `08727` upstream capture defects recorded in DECISIONS.
 - **Next:** the human uploads `~/promptshield-data/browsesafepp_heldout/` to `My Drive/promptshield/phase2-data/` and runs `heldout verify` on Colab; `uv run pytest`; Codex review.
 - **Blockers:** none.
+
+## PR #100 — issue-99-real-clean-capture — 2026-12-21
+- **Done:** Phase 2 follow-up 3 (issue #99): real clean set, site list and capture code. Code and tests only; nothing sampled or captured.
+  - `real_clean_sample.py`: Tranco + UT1 adult sampling, strata, cells, reserve queues, `assignment_dev.csv` (repo) / `assignment_final.csv` (final folder) / `sample.json`.
+  - `real_clean_capture.py`: guard (registered domain + robots per host before every main-frame request and redirect hop), capture order, drop rules, replacement within the cell, resumable wave runner, `sites.csv` / `sites_final.csv` / `capture.json` / manifests, `one` (single-domain smoke test) and `sheet` (test 12, dev only).
+  - `psl.py` + vendored `public_suffix_list.dat` (pinned, hash-checked); `robots.py` (RFC 9309).
+  - Tests 1, 2, 3, 21 and the "no final URL in `sites.csv`/`assignment_dev.csv`" part of 15: `test_real_clean_sample.py`, `test_real_clean_capture.py`, `test_psl_robots.py`. Two slow tests drive real Chromium over a fake network and a local server.
+  - Finding: Chromium follows a fulfilled 3xx without routing the next hop, so the runner follows redirects itself (DECISIONS).
+  - Spec (Real clean set) amended with the as-built notes; DECISIONS entry added.
+- **Codex round 1** (83fcb92: 1 P1, 2 P2), all fixed in one commit:
+  - P1: worker threads own Playwright startup and shutdown; tested with fake capturers and with real Chromium (2 workers) through finish.
+  - P2: resume is strict. A changed record, or one that conflicts with its slot, stops the run. Manifests are built from validated records.
+  - P2: finish is resumable, with `capture.json` as the completion marker.
+  - All three slow Chromium tests run and pass.
+- **Recovery doc** (the human's request): `docs/phase2-real-clean-recovery.md`. It gives exact steps per stop message (restore from a backup; or move the files aside and redo in place, which the run itself refuses if a domain would move; otherwise stop and decide). It also asks for backups during the capture. Linked from the module doc, from the spec, and from the CLI error output.
+- **Codex re-check** (2c522e7): P1 resolved; 2 P2 fixed in one commit (no further Codex round, the human's call):
+  - The capture's clean-tree check allows its own untracked outputs, still validated, and refuses anything else. Tested with a retry through `capture_run` including the git check.
+  - The recovery guide never moves a final-area file to dev: quarantine stays in the final area, recovery is only from a verified backup, and otherwise the human stops and records it. Hand-editing records was removed from the guide.
+  - Note: an unrelated untracked file in the tree (for example `paper/main.pdf`) makes the capture refuse to start unless `--allow-dirty`.
+- **Next:** `uv run pytest`; merge. Then the human downloads the Tranco list and UT1 `adult.tar.gz`, runs `real_clean_sample`, then `real_clean_capture run`, then `sheet` and the contact-sheet check (test 12), and commits `sample.json`, `assignment_dev.csv`, `sites.csv`, `capture.json` by PR.
+- **Blockers:** none.

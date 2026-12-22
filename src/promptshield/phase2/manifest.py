@@ -84,11 +84,8 @@ def check_entries(entries: list[dict]) -> None:
         raise ManifestError("manifest files are not sorted by path")
 
 
-def write_manifest(out: Path, header: dict, entries: list[dict]) -> str:
-    """Write ``out`` once (never replaced) and return its SHA-256."""
-    out = Path(out)
-    if out.exists() or out.is_symlink():
-        raise ManifestError(f"refusing to overwrite {out}; delete it by hand to rebuild")
+def manifest_bytes(header: dict, entries: list[dict]) -> bytes:
+    """The exact bytes ``write_manifest`` writes for ``header`` and ``entries``."""
     check_entries(entries)
     if "files" in header:
         raise ManifestError("header may not hold 'files'")
@@ -96,7 +93,15 @@ def write_manifest(out: Path, header: dict, entries: list[dict]) -> str:
     body["n_files"] = len(entries)
     body["total_bytes"] = sum(e["size"] for e in entries)
     body["files"] = entries
-    data = (json.dumps(body, indent=1, sort_keys=False, ensure_ascii=False) + "\n").encode("utf-8")
+    return (json.dumps(body, indent=1, sort_keys=False, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def write_manifest(out: Path, header: dict, entries: list[dict]) -> str:
+    """Write ``out`` once (never replaced) and return its SHA-256."""
+    out = Path(out)
+    if out.exists() or out.is_symlink():
+        raise ManifestError(f"refusing to overwrite {out}; delete it by hand to rebuild")
+    data = manifest_bytes(header, entries)
     out.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=out.parent, prefix=f".{out.name}.", suffix=".tmp")
     try:
