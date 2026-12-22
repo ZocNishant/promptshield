@@ -2307,3 +2307,29 @@ Format:
   - **P2 (decided: restart fresh).** Keeping the sample keeps the initial assignments and the reserve order. It does not keep the partial run's reserve assignments: drops can differ on a recapture, so a reserve domain can inherit a different cell, or portion. The partial run is discarded. The new `reserves` command lists its reserve assignments, and the human pastes them into DECISIONS as discarded at restart. A kept final page's domain is withheld from that repo text, since the repository never holds final domains; the full list stays in the final quarantine.
   - **P3.** URLs the browser's parser rejects are now dropped in the page script, and the Python rule skips an invalid port, so a malformed link can never win the seeded draw over a valid one.
 - **Alternatives considered:** `a.href.baseVal` for SVG links only. Rejected: other non-HTML `a` elements (for example MathML) return `undefined` for `.href`, and the attribute is the same everywhere.
+
+## 2026-12-22 — Real clean capture: per-domain error boundary, `capture-error` (issue #103)
+
+- **Decision:**
+  - **Boundary.** `capture_guarded` wraps the capture of each domain. Any `Exception` raised while capturing that one domain, or a capturer result that is not an `Outcome` for it, drops the domain with the new reason `capture-error`. The record's `detail` holds the exception type and the first line of its message (at most 200 characters). The domain is replaced from its stratum's reserve like any drop, and the run continues.
+    - Outside the boundary, errors still stop the run. That covers writing records and pages (disk), reading or checking records (conflicts, hash mismatches), the assignment, and starting a browser. `KeyboardInterrupt` and other `BaseException`s stop it too.
+  - **Fresh browser after a capture error.** The worker closes its capturer and starts a new one before the next domain, so a crashed browser cannot turn every later domain into a capture error. A browser that fails to close is ignored. A browser that fails to *start* still stops the run, because it is our environment, not a site.
+  - **Playwright values** (`read_page`):
+    - `title()` and `evaluate` for the language and the links: a page's scripts share the world `evaluate` runs in and can make them return anything. A non-string title or language becomes "", and a non-list link result means no links (the crash: `null`).
+    - `LINKS_JS` uses plain loops and a `try` instead of `Array.from` and `filter`, which pages can replace.
+    - `page.url`, `content()` and `screenshot()` have no sensible empty value. An odd type raises `TypeError`, so the domain is dropped as `capture-error`.
+  - **Route handler.** An unexpected exception in the main-frame handler is kept, the request is aborted, and `load` re-raises it, so it becomes a `capture-error`. Before, it left the request unanswered until the 30 s timeout and was misreported as `timeout`. An empty Playwright error message no longer raises `IndexError` (`first_line`).
+  - **Reporting.**
+    - `sites.csv` gains a column, `capture_error`: the detail for `capture-error` rows, empty otherwise.
+    - `capture.json` gains `capture_errors`: `count`, `attempts` (every decided domain), `share`, `review_threshold` (0.01) and `flag_for_review` (share > 1%).
+    - When the capture is flagged, the CLI prints a `REVIEW:` line. It does not stop: a high share means the drops need a look before the set is used, not that the run is wrong.
+  - `capture-error` is in `DROP_REASONS`, so `run.json` changes. A partial run from an earlier commit is restarted fresh, per the restart guide.
+- **Codex on #104 (c7e9a7b), fixed:**
+  - P2: the saved route exception is checked again after the page is read (`collect`), including when the read raised a Playwright error. Route callbacks can run during `title`, `evaluate`, `content` and `screenshot`.
+  - P2: a worker claims the next slot before it starts a browser. After a capture error, a fresh browser starts only if a domain is waiting. A startup failure while work remains still stops the run.
+  - P3: the recorded detail is the first line only, at most 200 characters, because it goes into the committed `sites.csv`.
+- **Why:** two multi-hour runs stopped on a single site's page (#101, #103). A site's behaviour is a drop, never a stop. Stops stay reserved for what could move a domain between cells or lose a recorded page.
+- **Alternatives considered:**
+  - Retrying a capture error once. Rejected: the error is usually deterministic for that page, and a retry doubles the load on it.
+  - An isolated JavaScript world for `evaluate`. Not available in Playwright's public Python API.
+  - Stopping the run above 1% capture errors. Rejected: that would make the share a stop condition mid-run. The flag asks for review at the end.

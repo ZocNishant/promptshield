@@ -970,3 +970,18 @@ Format:
   - Separate from this PR: a leftover `.venv/.../site-packages/gradio` folder (gradio not installed) fails `tests/test_space_app.py` locally.
 - **Next:** Codex re-check; `uv run pytest`; merge. Then the restart per the guide.
 - **Blockers:** none.
+
+## PR #104 — issue-103-capture-error-boundary — 2026-12-22
+- **Done:** the capture crashed again after about 2.5 h: `page.evaluate(LINKS_JS)` returned `None` (issue #103).
+  - A link result that is not a list means no links. `LINKS_JS` no longer relies on builtins that pages can replace.
+  - Per-domain error boundary: an unexpected exception while capturing one domain is the drop `capture-error`, with the type and the first line recorded. It is replaced from the reserve, and the worker starts a fresh browser. Own-file and assignment problems still stop the run.
+  - Audit of every Playwright value: `title`, `evaluate` (language, links), `url`, `content`, `screenshot` (`read_page`). Route-handler exceptions are now re-raised as capture errors instead of hanging until a timeout. An empty error message no longer raises `IndexError`.
+  - `capture.json` gains `capture_errors` (count, attempts, share, flag above 1%). `sites.csv` gains a `capture_error` column. The CLI prints `REVIEW:` when flagged.
+  - Tests: odd `evaluate`, `title` and `url` values and odd content types (fake page); a capture that raises, and one that returns nonsense, are dropped and replaced and the run continues; a mid-capture exception through `capture_domain`; a disk error still stops the run; the summary and the 1% flag; two slow real-Chromium tests (a page that replaces `Array.from`, `filter`, `querySelectorAll` and `document.title`; a route-handler error is re-raised quickly and becomes `capture-error`).
+  - Spec as-built note, DECISIONS entry.
+- **Codex round 1** (c7e9a7b: 0 P1, 2 P2, 1 P3), all fixed in one commit:
+  - P2: route exceptions saved during page collection are re-raised (`collect`), also when the read raised a Playwright error. Tests: a route failure inside `screenshot()` and inside `title()`, and one alongside a Playwright error.
+  - P2: the worker claims a slot before it starts a browser. Tests: a one-slot wave with a capture error starts no second browser; a startup failure while work remains still stops the wave.
+  - P3: the detail is the first line only, at most 200 characters. Test: multiline and long messages.
+- **Next:** Codex re-check; `uv run pytest`; merge. Then restart per the recovery guide ("Restarting after a code fix"), including the `reserves` step for the run that crashed.
+- **Blockers:** none.

@@ -341,10 +341,10 @@ def test_interrupted_run_resumes_to_the_same_assignment(folders, tmp_path):
 
     def crashing(domain, kind):
         if len(calls) == 5:
-            raise RuntimeError("interrupted")
+            raise KeyboardInterrupt  # an interruption (a site's exception would be a capture-error, #103)
         return inner(domain, kind)
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(KeyboardInterrupt):
         rc.run(plan, fixed(crashing), dev, locked, log=lambda _: None)
     again, _ = rc.run(plan, fixed(scripted(drops)), dev, locked, log=lambda _: None)
     assert again == ref
@@ -728,16 +728,20 @@ def test_multi_worker_run_owns_capturers_per_thread_and_finishes(folders, tmp_pa
     assert slots == ref  # the same assignment with 1 or 3 workers
 
 
-def test_worker_error_stops_the_wave_and_every_capturer_is_closed_on_its_thread(folders):
+def test_worker_error_stops_the_wave_and_every_capturer_is_closed_on_its_thread(folders, monkeypatch):
+    """An error with our own files (here: writing a record) stops the run; a site's error would not (#103)."""
     dev, locked = folders
     plan = make_plan()
     events, lock = [], threading.Lock()
-    inner = scripted(set())
+    boom = scripted(set())
+    real_write = rc.write_outcome
 
-    def boom(domain, kind):
-        if domain == plan.initial("top10k")[3][0].domain:
-            raise RuntimeError("browser crashed")
-        return inner(domain, kind)
+    def write(slot, out, dev_out, final_dir):
+        if slot.candidate.domain == plan.initial("top10k")[3][0].domain:
+            raise RuntimeError("disk gone")
+        return real_write(slot, out, dev_out, final_dir)
+
+    monkeypatch.setattr(rc, "write_outcome", write)
 
     @contextmanager
     def factory():
@@ -749,7 +753,7 @@ def test_worker_error_stops_the_wave_and_every_capturer_is_closed_on_its_thread(
             with lock:
                 events.append(("stop", threading.get_ident()))
 
-    with pytest.raises(RuntimeError, match="browser crashed"):
+    with pytest.raises(RuntimeError, match="disk gone"):
         rc.run(plan, factory, dev, locked, workers=2, log=lambda _: None)
     assert sorted(t for e, t in events if e == "start") == sorted(t for e, t in events if e == "stop")
 
@@ -930,3 +934,288 @@ def test_reserves_lists_reserve_assignments_and_withholds_kept_final_domains_fro
     assert rc.list_reserves([dev_q, final_q], full, repo_root=tmp_path / "repo") == text  # rerun accepted
     with pytest.raises(ManifestError, match="final"):
         rc.list_reserves([dev_q], tmp_path / "dev" / "full.csv", repo_root=tmp_path / "repo")
+
+
+# --- issue #103: odd Playwright values and the per-domain error boundary ---------------------------------------
+
+
+class OddPage:
+    """A stand-in for a Playwright page whose scripts were tampered with by the site."""
+
+    def __init__(self, links=None, lang=None, title=None, url="https://www.example.com/x", html="<html></html>",
+                 png=b"png"):
+        self.values = {"links": links, "lang": lang}
+        self._title, self.url, self._html, self._png = title, url, html, png
+
+    def title(self):
+        return self._title
+
+    def evaluate(self, script):
+        return self.values["links"] if script == rc.LINKS_JS else self.values["lang"]
+
+    def content(self):
+        return self._html
+
+    def screenshot(self, **kwargs):
+        return self._png
+
+
+@pytest.mark.parametrize("links", [None, 7, "a string", {"0": "/a"}, [None, {}, 3, "https://www.example.com/a"]])
+def test_read_page_treats_odd_evaluate_results_as_no_links(links):
+    res = rc.LoadResult()
+    rc.read_page(OddPage(links=links, lang={"x": 1}, title=None), capture=False, res=res)
+    assert res.links == (["https://www.example.com/a"] if isinstance(links, list) else [])
+    assert res.lang == "" and res.title == "" and res.final_url == "https://www.example.com/x"
+
+
+@pytest.mark.parametrize("page", [OddPage(html=None), OddPage(png="not bytes"), OddPage(url=None)])
+def test_read_page_refuses_odd_page_content_and_the_boundary_drops_it(page):
+    with pytest.raises(TypeError):
+        rc.read_page(page, capture=True, res=rc.LoadResult())
+
+
+def test_capture_error_is_dropped_with_type_and_message_and_replaced_and_the_run_goes_on(folders):
+    dev, locked = folders
+    plan = make_plan()
+    victim, cell = plan.initial("top10k")[1][0].domain, plan.initial("top10k")[1][1]
+    odd = plan.initial("tail")[0][0].domain
+    inner = scripted(set())
+    starts = []
+
+    def capture(domain, kind):
+        if domain == victim:
+            raise RuntimeError("Target page, context or browser has been closed\nCall log: ...")
+        if domain == odd:
+            return None  # a capturer returning nonsense is a capture error too
+        return inner(domain, kind)
+
+    @contextmanager
+    def factory():
+        starts.append(1)
+        yield capture
+
+    slots, records = rc.run(plan, factory, dev, locked, workers=1, log=lambda _: None)
+    assert records[victim]["status"] == "capture-error"
+    assert records[victim]["detail"] == "RuntimeError: Target page, context or browser has been closed"
+    assert records[odd]["status"] == "capture-error" and records[odd]["detail"].startswith("TypeError")
+    repl = [s for s in slots if s.replaces == victim]
+    assert len(repl) == 1 and repl[0].cell == cell and records[repl[0].candidate.domain]["status"] == "kept"
+    kept = [s for s in slots if records[s.candidate.domain]["status"] == "kept"]
+    assert len(kept) == sum(plan.quotas.values())
+    assert len(starts) >= 4  # a fresh capturer after each capture error, plus one for the replacement wave
+
+
+def test_capture_error_mid_capture_through_capture_domain_is_dropped(folders):
+    """A loader that raises after the home page loaded (mid-capture) does not stop the run."""
+    dev, locked = folders
+    plan = make_plan()
+    victim = plan.initial("tail")[2][0].domain
+
+    class Exploding(FakeWeb):
+        def load(self, url, guard, capture):
+            if self.contexts >= 1:  # the home page loaded; the inner page load raises
+                raise KeyError("lang")
+            return super().load(url, guard, capture)
+
+    def capture(domain, kind):
+        pages = {f"https://{domain}/": P(links=["/a"]), f"https://{domain}/a": P()}
+        if domain == victim:
+            return Exploding(pages).capture(domain, "inner")
+        return FakeWeb(pages).capture(domain, kind)
+
+    slots, records = rc.run(plan, fixed(capture), dev, locked, log=lambda _: None)
+    assert records[victim]["status"] == "capture-error" and records[victim]["detail"] == "KeyError: 'lang'"
+    assert any(s.replaces == victim for s in slots)
+
+
+def test_own_file_errors_still_stop_the_run(folders, monkeypatch):
+    dev, locked = folders
+    plan = make_plan()
+
+    def disk_full(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(rc, "_atomic", disk_full)
+    with pytest.raises(OSError, match="No space left"):
+        rc.run(plan, fixed(scripted(set())), dev, locked, workers=2, log=lambda _: None)
+
+
+@pytest.mark.parametrize("errors,flag", [(0, False), (1, True)])
+def test_finish_reports_capture_errors_and_flags_over_one_percent(folders, tmp_path, errors, flag):
+    dev, locked = folders
+    config = tmp_path / "config"
+    config.mkdir()
+    plan = make_plan()
+    victims = {plan.initial("tail")[0][0].domain} if errors else set()
+    inner = scripted(set())
+
+    def capture(domain, kind):
+        if domain in victims:
+            raise ValueError("odd")
+        return inner(domain, kind)
+
+    slots, records = captured(dev, locked, plan, fixed(capture))
+    body = finish(plan, slots, records, dev, locked, config)
+    attempts = len(records)
+    assert body["capture_errors"] == {"count": errors, "attempts": attempts, "share": errors / attempts,
+                                      "review_threshold": 0.01, "flag_for_review": flag}
+    sites = rs.read_csv_strict(config / rc.SITES, key="domain")
+    errs = [r for r in sites if r["status"] == "capture-error"]
+    assert len(errs) == errors and all(r["capture_error"] == "ValueError: odd" for r in errs)
+    assert all(r["capture_error"] == "" for r in sites if r["status"] != "capture-error")
+
+
+@pytest.mark.slow
+def test_playwright_page_that_breaks_builtins_gives_no_links_not_a_crash():
+    """Issue #103 with real Chromium: the page replaces ``Array.from``, ``Array.prototype.filter``,
+    ``querySelectorAll`` and ``document.title``. The read returns plain types and the domain is not raised."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import sync_playwright
+
+    body = ("<html lang='en'><title>T</title><body style='background:repeating-linear-gradient(45deg,#000 0 4px,"
+            "#fff 4px 8px)'><a href='/a'>a</a><script>Array.from = () => null; Array.prototype.filter = () => null;"
+            "Object.defineProperty(document, 'title', {get() { return {odd: 1}; }});"
+            "Document.prototype.querySelectorAll = () => null;</script></body></html>")
+
+    def send(route, timeout_ms):
+        return 200, {"content-type": "text/html"}, lambda: route.fulfill(
+            status=200, headers={"content-type": "text/html"}, body=body)
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            loader = rc.PlaywrightLoader(browser, send=send, passthrough=lambda route: route.abort())
+            res = loader.load("https://www.example.com/", lambda url: None, capture=True)
+            out = rc.capture_guarded(lambda d, k: rc.capture_domain(d, k, loader, lambda h: RobotsResponse(404), 1),
+                                     "example.com", "inner")
+        finally:
+            browser.close()
+    assert res.error is None, res.detail
+    assert res.links == [] and isinstance(res.title, str) and isinstance(res.html, str) and res.png
+    assert out.reason == "no-eligible-inner-link"
+
+
+def test_first_line_never_raises_on_an_empty_message():
+    assert rc.first_line(RuntimeError("")) == "RuntimeError"
+    assert rc.first_line(RuntimeError("a\nb")) == "a"
+
+
+@pytest.mark.slow
+def test_playwright_route_handler_error_is_re_raised_not_a_timeout():
+    """Issue #103: an unexpected exception in the route handler is re-raised by ``load`` (and becomes a
+    capture-error at the boundary), instead of leaving the request hanging until the 30 s timeout."""
+    pytest.importorskip("playwright")
+    import time
+
+    from playwright.sync_api import sync_playwright
+
+    def send(route, timeout_ms):
+        raise ValueError("unexpected header shape")
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            loader = rc.PlaywrightLoader(browser, send=send, passthrough=lambda route: route.abort())
+            t0 = time.monotonic()
+            with pytest.raises(ValueError, match="unexpected header shape"):
+                loader.load("https://www.example.com/", lambda url: None, capture=True)
+            assert time.monotonic() - t0 < 15
+            out = rc.capture_guarded(lambda d, k: rc.capture_domain(d, k, loader, lambda h: RobotsResponse(404), 1),
+                                     "example.com", "home")
+        finally:
+            browser.close()
+    assert out.reason == "capture-error" and out.detail == "ValueError: unexpected header shape"
+
+
+# --- Codex on #104 -----------------------------------------------------------------------------------------------
+
+
+def test_capture_error_detail_is_the_first_line_only_at_most_200_chars():
+    def raiser(exc):
+        def capture(domain, kind):
+            raise exc
+        return capture
+
+    out = rc.capture_guarded(raiser(RuntimeError("short\nsecret diagnostic line 2\nline 3")), "a.com", "home")
+    assert out.detail == "RuntimeError: short"
+    long = rc.capture_guarded(raiser(ValueError("x" * 500 + "\nmore")), "a.com", "home")
+    assert long.detail == "ValueError: " + "x" * 200
+    assert rc.capture_guarded(raiser(KeyError()), "a.com", "home").detail == "KeyError"
+
+
+class RouteFailsDuring(OddPage):
+    """A page whose route callback fails while it is read (as Playwright may dispatch one during a call)."""
+
+    def __init__(self, state, during, then_raise=None):
+        super().__init__(links=[], lang="en", title="T")
+        self.state, self.during, self.then_raise = state, during, then_raise
+
+    def _maybe(self, name):
+        if name == self.during:
+            self.state["exc"] = ValueError("route callback failed")
+            if self.then_raise is not None:
+                raise self.then_raise
+
+    def screenshot(self, **kwargs):
+        self._maybe("screenshot")
+        return super().screenshot(**kwargs)
+
+    def title(self):
+        self._maybe("title")
+        return super().title()
+
+
+@pytest.mark.parametrize("during", ["screenshot", "title"])
+def test_route_failure_during_collection_is_re_raised(during):
+    state = {"exc": None}
+    with pytest.raises(ValueError, match="route callback failed"):
+        rc.collect(RouteFailsDuring(state, during), True, rc.LoadResult(), state)
+
+
+def test_route_failure_during_collection_wins_over_a_playwright_error():
+    pytest.importorskip("playwright")
+    from playwright.sync_api import Error as PwError
+
+    state = {"exc": None}
+    with pytest.raises(ValueError, match="route callback failed"):
+        rc.collect(RouteFailsDuring(state, "screenshot", PwError("Target closed")), True, rc.LoadResult(), state)
+    plain = rc.LoadResult()
+    rc.collect(RouteFailsDuring({"exc": None}, "none", None), True, plain, {"exc": None})
+    assert plain.error is None and plain.png == b"png"
+
+
+def counting_factory(capture, fail_on_start: int):
+    starts = []
+
+    @contextmanager
+    def factory():
+        starts.append(1)
+        if len(starts) == fail_on_start:
+            raise RuntimeError("browser failed to start")
+        yield capture
+
+    return factory, starts
+
+
+def raising(domain, kind):
+    raise RuntimeError("page broke")
+
+
+def test_one_slot_wave_with_a_capture_error_starts_no_second_browser(folders):
+    dev, locked = folders
+    plan = make_plan()
+    cand, cell = plan.initial("tail")[0]
+    factory, starts = counting_factory(raising, fail_on_start=2)
+    rc.run_wave([rc.Slot(cand, cell)], factory, dev, locked, workers=1, log=lambda _: None)
+    assert len(starts) == 1
+    assert json.loads(rc.record_path(dev, cand.domain).read_text())["status"] == "capture-error"
+
+
+def test_browser_startup_failure_with_work_remaining_stops_the_wave(folders):
+    dev, locked = folders
+    plan = make_plan()
+    slots = [rc.Slot(c, cell) for c, cell in plan.initial("tail")[:2]]
+    factory, starts = counting_factory(raising, fail_on_start=2)
+    with pytest.raises(RuntimeError, match="browser failed to start"):
+        rc.run_wave(slots, factory, dev, locked, workers=1, log=lambda _: None)
+    assert len(starts) == 2
