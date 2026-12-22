@@ -152,6 +152,7 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
     - A record that changed, or that disagrees with its slot (cell or replacement lineage), stops the run.
     - Finishing can be resumed too. `capture.json` is written last and marks the capture finished only if every output it names matches its hash.
     - Manifests list the validated records' files, never a folder scan.
+    - What the human does when the run stops: [`docs/phase2-real-clean-recovery.md`](../phase2-real-clean-recovery.md).
 
 #### Human review of flagged clean pages
 

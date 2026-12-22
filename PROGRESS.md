@@ -949,5 +949,6 @@ Format:
   - P2: resume is strict. A changed record, or one that conflicts with its slot, stops the run. Manifests are built from validated records.
   - P2: finish is resumable, with `capture.json` as the completion marker.
   - All three slow Chromium tests run and pass.
+- **Recovery doc** (the human's request): `docs/phase2-real-clean-recovery.md`. It gives exact steps per stop message (restore from a backup; or move the files aside and redo in place, which the run itself refuses if a domain would move; otherwise stop and decide). It also asks for backups during the capture. Linked from the module doc, from the spec, and from the CLI error output.
 - **Next:** `uv run pytest`; Codex re-check; merge. Then the human downloads the Tranco list and UT1 `adult.tar.gz`, runs `real_clean_sample`, then `real_clean_capture run`, then `sheet` and the contact-sheet check (test 12), and commits `sample.json`, `assignment_dev.csv`, `sites.csv`, `capture.json` by PR.
 - **Blockers:** none.

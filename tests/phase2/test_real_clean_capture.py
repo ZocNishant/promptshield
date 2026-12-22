@@ -715,3 +715,39 @@ def test_playwright_multi_worker_run_through_finish(folders, tmp_path):
     assert any(s.replaces == victim for s in slots)
     body = finish(plan, slots, records, dev, locked, config)
     assert sum(body["kept"].values()) == 12 and rc.check_finished(config, dev, locked)
+
+
+def test_recovery_doc_exists_and_names_every_stop_message():
+    """The CLI points to the recovery doc on a stop; each stop message has a section there."""
+    doc = (rc.REPO_ROOT / rc.RECOVERY_DOC).read_text(encoding="utf-8")
+    for phrase in ("page files differ from its record", "but its slot has", "recorded, but has no slot",
+                   "record in the wrong folder", "resume refused", "exists and differs",
+                   "capture.json exists but"):
+        assert phrase in doc, phrase
+
+
+def test_quarantined_record_is_redone_in_place_or_refused(folders):
+    """The recovery doc's redo in place: moving a damaged page aside either resumes in its own slot (no other
+    slot changes, even if the redo now drops) or is refused before anything is captured."""
+    dev, locked = folders
+    plan = make_plan()
+    init = plan.initial("tail")
+    early, last = init[0][0].domain, init[-1]
+    before, _ = rc.run(plan, fixed(scripted({early})), dev, locked, log=lambda _: None)
+    root = locked if last[1].portion == "final" else dev
+    quarantine = root / "quarantine"
+    quarantine.mkdir()
+    for p in (rc.record_path(root, last[0].domain), *rc.page_paths(root, last[0].domain)):
+        p.rename(quarantine / p.name)
+    after, records = rc.run(plan, fixed(scripted({early, last[0].domain})), dev, locked, log=lambda _: None)
+    old, new = {s.candidate.domain: s for s in before}, {s.candidate.domain: s for s in after}
+    assert all(new[d] == s for d, s in old.items())
+    assert records[last[0].domain]["status"] == "off-domain redirect"
+    assert [s.replaces for s in after if s.candidate.domain not in old] == [last[0].domain]
+    # refused case: the dropped domain's replacement is recorded, so it depends on that domain's place in the queue
+    (dev / "quarantine").mkdir()
+    rc.record_path(dev, early).rename(dev / "quarantine" / f"{early}.json")
+    calls = []
+    with pytest.raises(ManifestError, match="recorded, but has no slot"):
+        rc.run(plan, fixed(scripted(set(), calls)), dev, locked, log=lambda _: None)
+    assert calls == []  # nothing captured

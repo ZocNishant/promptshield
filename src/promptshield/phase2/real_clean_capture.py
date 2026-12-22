@@ -26,6 +26,9 @@ Outputs (each file atomic; a domain is done when its record parses and its files
 - at the end: ``manifest.json`` in both folders (last), ``sites.csv`` and ``capture.json`` in the repo,
   ``sites_final.csv`` in the final folder.
 
+When ``run`` stops on a conflict or a hash mismatch, follow ``docs/phase2-real-clean-recovery.md`` (exact steps
+that never move a domain between cells; a stopped run has written nothing).
+
 Usage:
     uv run python -m promptshield.phase2.real_clean_capture run --tranco ... --blocklist ... --final-dir ... \\
         [--dev-out data/phase2/real_clean] [--workers 4]
@@ -71,6 +74,7 @@ SITES_FINAL = "sites_final.csv"
 CAPTURE_JSON = "capture.json"
 RUN_JSON = "run.json"
 MANIFEST = "manifest.json"
+RECOVERY_DOC = "docs/phase2-real-clean-recovery.md"
 
 VIEWPORT = {"width": 1280, "height": 800}
 LOAD_TIMEOUT_MS = 30_000
@@ -963,6 +967,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{args.out}: {len(shown)} dev pages")
     except (ManifestError, psl.PSLError) as exc:
         print(f"error: {exc}", file=sys.stderr)
+        if args.cmd == "run":
+            print(f"how to recover: {RECOVERY_DOC}", file=sys.stderr)
         return 2
     return 0
 
