@@ -16,6 +16,7 @@ Rules for every AI agent (Claude, Gemini, Codex, Copilot, etc.) working in this 
 10. **New specs start from [docs/specs/TEMPLATE.md](docs/specs/TEMPLATE.md).** Fill every required heading.
 11. **No "cosmetic" visual flaws.** In rendering or dataset PRs, any visual flaw seen in a sample (overlap, clipping, covered text, odd spacing) is a finding to report and fix, never "cosmetic", unless the human says so.
 12. **Every task starts as a GitHub issue.** One issue = one branch = one PR; the PR says "Closes #N".
+13. **Reviews feed the Lessons.** When a review reveals a repeatable mistake, the PR that fixes it adds one line to [Lessons](#lessons).
 
 ## Definition of done for every PR
 
@@ -23,7 +24,7 @@ A PR is done only when all of these are true:
 
 1. `uv run pytest` passes, run by the human in their own terminal.
 2. Codex has reviewed the PR; findings are handled per the severity rule (P1/P2 fixed, P3 at the human's discretion).
-3. The human has read the diff.
+3. The human has read the diff and filled in the PR's **Human review** block (what changed / why / what could break).
 4. PROGRESS.md is updated.
 5. Only the human merges. Agents may open PRs but never merge.
 
@@ -33,8 +34,18 @@ One review round per PR plus one re-check of the fixes. After that the human mer
 
 ## Project basics
 
-- Python 3.11, managed with [uv](https://docs.astral.sh/uv/). Install: `uv sync`. Run tests: `uv run pytest`.
+- Python 3.11, managed with [uv](https://docs.astral.sh/uv/). Install: the full group sync in [Lessons](#lessons) 1. Run tests: `uv run pytest`.
 - **Lint before pushing: run exactly `uv run ruff check`**, with no paths and no other flags. That is the command CI runs, with the same pinned ruff (the `dev` group in `uv.lock`) and the same file set, notebooks (`.ipynb`) included. Linting only some folders misses files that CI checks.
 - Code lives in `src/promptshield/`. Tests live in `tests/`.
 - Branches are named `issue-N-<short-name>`, where N is the task's GitHub issue number.
 - `data/` and `checkpoints/` are git-ignored. Never commit datasets or model weights.
+
+## Lessons
+
+Repeatable mistakes found in review, one line each (rule 13). Read them before starting work.
+
+1. **Sync every group:** `uv sync --group dev --group ml --group demo --group ocr --group hf --group api`. Plain `uv sync` removes the groups and breaks the tests. (`agent` conflicts with `ml`; sync it on its own, on Colab.)
+2. **One agent per working folder:** a second agent works in its own git worktree. Existing branch: `git worktree add ../promptshield-issue-N issue-N-<name>`. New issue: `git worktree add -b issue-N-<name> ../promptshield-issue-N main`.
+3. **Merge the commit that was reviewed:** before merging, check that the PR's latest commit (`gh pr view N --json headRefOid`) is the commit named in the latest Codex review or re-check. From the CLI, merge with `gh pr merge N --match-head-commit <sha>`.
+4. **Claim only what was measured:** state a direction or a cause only with evidence for it; otherwise write "unknown".
+5. **Long runs wrap each item in an error boundary:** an item that fails is recorded and the run goes on. Persistence and integrity failures (a record write, an assignment conflict, a hash mismatch) stop the run. A bug fix during a long capture means a restart.
