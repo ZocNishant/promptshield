@@ -1,7 +1,10 @@
 """The final guard every Phase 2 runner calls (spec "Dev and final portions"; follow-up issue 5).
 
 - **Without ``--final``:** ``check_dev_manifest`` (and ``refuse_final_files`` for loose files) refuse any input whose
-  id or SHA-256 is in the final split file.
+  id or SHA-256 is in the final split file, and the capture's lists of final pages. A dev manifest must hold exactly
+  the dev files. A runner that scores fewer items says so with ``subset=True``; then every file must still be a dev
+  file. A page that a dev and a final site serve identically is told apart by its domain only, so the full real-clean
+  manifest must be the captured one (``capture.json``), and a subset is checked against ``sites.csv``.
 - **With ``--final``:** ``check_final_run`` runs the five unlock checks in the runner's own checkout, before any final
   item is read, and returns the only folder the run may write to. It never fetches and never looks at another commit.
 
@@ -27,26 +30,34 @@ from pathlib import Path
 
 from promptshield.phase2.fetch import REPO_ROOT
 from promptshield.phase2.manifest import ManifestError, read_manifest, sha256_file
+from promptshield.phase2.real_clean_sample import read_csv_strict
 from promptshield.phase2.split import (
+    CONFIG,
     DEV_FILE,
     FINAL_FILE,
     SPLITS,
+    check_sha,
     item_hashes,
     item_ids,
     load_splits,
     page_ids,
+    parse_json,
     parse_splits,
+    read_json,
 )
 
 UNLOCK = "configs/phase2/final_unlock.json"
+CAPTURE = "configs/phase2/real_clean/capture.json"
 FINAL_RESULTS = "results/phase2/final"
 SETS = ("wainjectbench", "vpibench", "real_clean")
 ROW_FIELDS = ("baseline", "model_revision", "weights_sha256", "input_mode", "adapter_config_sha256",
               "thresholds_sha256")
 UNLOCK_TITLE = re.compile(r"## \d{4}-\d{2}-\d{2} — Phase 2 final unlock\b")
 PAGE = re.compile(r"pages/([^/]+)\.(png|html)")
-# What a real-clean manifest may hold besides pages
-CLEAN_LISTS = re.compile(r"run\.json|sites_final\.csv|assignment_final\.csv|records/[^/]+\.json")
+FINAL_LISTS = {"sites_final.csv", "assignment_final.csv"}  # they name the final domains
+# What the captured real-clean manifest of each portion holds besides pages
+CLEAN_LISTS = {"dev": re.compile(r"run\.json|records/[^/]+\.json"),
+               "final": re.compile(r"run\.json|records/[^/]+\.json|sites_final\.csv|assignment_final\.csv")}
 HEX64 = re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
 
 
@@ -62,45 +73,95 @@ def _paths(body: dict) -> set[str]:
     return {f["path"] for f in body["sets"]["vpibench"]["files"]} - {"cases.json"}
 
 
-def refuse_final(inputs: Iterable[tuple[str, str | None]], dev: dict, final: dict) -> None:
-    """Refuse if any ``(id, sha256)`` is final. The hash may be ``None`` for an id that is not a file. A hash that dev
-    holds too is a file both portions captured identically (``*_also_in_dev``)."""
+def check_capture(capture: dict, final: dict) -> dict:
+    """``capture.json``, if it is the record of the capture that the split was made from."""
+    lists = {"real_clean/sites.csv": "sites_csv_sha256", "real_clean/sites_final.csv": "sites_final_csv_sha256"}
+    if any(final["inputs"].get(name) != capture.get(key) for name, key in lists.items()):
+        raise FinalGuardError("capture.json and the split files are from different real-clean captures")
+    wanted = [*lists.values(), "assignment_final_sha256", "dev_manifest_sha256", "final_manifest_sha256"]
+    if bad := [k for k in wanted if not HEX64.fullmatch(str(capture.get(k)))]:
+        raise FinalGuardError(f"capture.json has no SHA-256 in {bad}")
+    return capture
+
+
+def read_capture(folder: Path, final: dict) -> dict:
+    return check_capture(read_json(Path(folder) / "capture.json"), final)
+
+
+def refuse_final(inputs: Iterable[tuple[str, str | None]], dev: dict, final: dict, capture: dict) -> None:
+    """Refuse if any ``(id, sha256)`` is final, or is a list of final pages under any name. The hash may be ``None``
+    for an id that is not a file. A hash that dev holds too is a file both portions captured identically
+    (``*_also_in_dev``)."""
     ids = item_ids(final) | _paths(final)
     hashes = item_hashes(final) - item_hashes(dev)
-    if found := [name for name, sha in inputs if name in ids or sha in hashes]:
+    hashes |= {capture[k] for k in ("sites_final_csv_sha256", "assignment_final_sha256", "final_manifest_sha256")}
+    if found := [name for name, sha in inputs if name in ids or sha in hashes or Path(name).name in FINAL_LISTS]:
         raise FinalGuardError(f"final items without --final: {found[:5]} ({len(found)} in all)")
 
 
-def refuse_final_files(paths: Iterable[Path], dev: dict, final: dict) -> None:
-    refuse_final(((str(p), sha256_file(p)) for p in paths), dev, final)
+def refuse_final_files(paths: Iterable[Path], dev: dict, final: dict, capture: dict) -> None:
+    refuse_final(((str(p), sha256_file(p)) for p in paths), dev, final, capture)
+
+
+def _manifest_files(manifest: dict) -> dict[str, str]:
+    return {e["path"]: e["sha256"] for e in manifest["files"]}
+
+
+def real_clean_pages(manifest: dict, lists: re.Pattern | None) -> dict[str, tuple[str, str]]:
+    """Domain -> (screenshot, HTML) hashes. A page without its pair is refused, and so is any other file whose path
+    is not one of ``lists``."""
+    pages: dict[str, dict[str, str]] = {}
+    for path, sha in _manifest_files(manifest).items():
+        if match := PAGE.fullmatch(path):
+            pages.setdefault(match[1], {})[match[2]] = sha
+        elif lists is None or not lists.fullmatch(path):
+            raise FinalGuardError(f"unexpected file in a real-clean manifest: {path}")
+    if alone := [name for name, page in pages.items() if len(page) != 2]:
+        raise FinalGuardError(f"{len(alone)} pages in the manifest have a PNG or HTML without its pair")
+    return {name: (page["png"], page["html"]) for name, page in pages.items()}
 
 
 def manifest_items(set_name: str, manifest: dict, portion: str) -> dict[str, str]:
     """The manifest's items as id -> hash. Real clean pages get the opaque ids of ``portion``, identical pages one
-    each, so an extra copy shows up as an extra id. The set's own lists are not items; any other file is refused."""
-    files = {e["path"]: e["sha256"] for e in manifest["files"]}
+    each, so an extra copy shows up as an extra id. Their domains are lost here: ``check_captured`` binds them."""
     if set_name != "real_clean":
-        return files
-    pages: dict[str, dict[str, str]] = {}
-    for path, sha in files.items():
-        if match := PAGE.fullmatch(path):
-            pages.setdefault(match[1], {})[match[2]] = sha
-        elif not CLEAN_LISTS.fullmatch(path):
-            raise FinalGuardError(f"unexpected file in a real-clean manifest: {path}")
-    if alone := [name for name, page in pages.items() if len(page) != 2]:
-        raise FinalGuardError(f"{len(alone)} pages in the manifest have a PNG or HTML without its pair")
-    hashes = [(p["png"], p["html"]) for p in pages.values()]
-    return dict(zip(page_ids(portion, hashes), (png for png, _ in hashes), strict=True))
+        return _manifest_files(manifest)
+    pages = real_clean_pages(manifest, CLEAN_LISTS[portion]).values()
+    return dict(zip(page_ids(portion, pages), (png for png, _ in pages), strict=True))
 
 
-def check_dev_manifest(set_name: str, manifest_path: Path, splits: Path = SPLITS) -> None:
+def check_captured(manifest_path: Path, capture: dict, portion: str) -> None:
+    """The full real-clean manifest is the one the capture wrote. This pins every domain, record and list in it."""
+    key = f"{portion}_manifest_sha256"
+    if sha256_file(manifest_path) != capture[key]:
+        raise FinalGuardError(f"{manifest_path} is not the captured real-clean manifest ({key} in capture.json)")
+
+
+def check_dev_manifest(set_name: str, manifest_path: Path, splits: Path = SPLITS, real_clean: Path = CONFIG / "real_clean",
+                       *, subset: bool = False) -> None:
+    """Refuse a manifest that is not exactly the dev files of the set, or, with ``subset``, not only dev files.
+    ``real_clean``: the folder with ``capture.json`` and ``sites.csv``."""
+    if set_name not in SETS:
+        raise FinalGuardError(f"unknown set: {set_name}")
     dev, final = load_splits(splits)
-    manifest = read_manifest(manifest_path)
-    items = manifest_items(set_name, manifest, "dev")
-    refuse_final([*items.items(), *((e["path"], e["sha256"]) for e in manifest["files"])], dev, final)
-    if set_name == "real_clean" and (extra := sorted(set(items) - set(_files(dev, set_name)))):
-        # a final page identical to a dev page has no final-only hash; it shows only as one copy too many
-        raise FinalGuardError(f"not dev pages: {extra[:5]} ({len(extra)} in all)")
+    capture, manifest = read_capture(real_clean, final), read_manifest(manifest_path)
+    refuse_final(_manifest_files(manifest).items(), dev, final, capture)
+    if set_name == "real_clean" and subset:
+        # only pages: a subset has no pinned hash, and nothing else in the repo vouches for a record or run.json
+        check_sha(Path(real_clean) / "sites.csv", capture["sites_csv_sha256"])
+        rows = read_csv_strict(Path(real_clean) / "sites.csv", key="domain")
+        kept = {r["domain"]: (r["screenshot_sha256"], r["html_sha256"]) for r in rows
+                if (r["status"], r["portion"]) == ("kept", "dev")}
+        if bad := sorted(d for d, hashes in real_clean_pages(manifest, None).items() if kept.get(d) != hashes):
+            raise FinalGuardError(f"not kept dev pages of sites.csv: {bad[:5]} ({len(bad)} in all)")
+        return
+    if set_name == "real_clean":
+        check_captured(manifest_path, capture, "dev")
+    got, expected = manifest_items(set_name, manifest, "dev"), _files(dev, set_name)
+    if extra := sorted(i for i, sha in got.items() if expected.get(i) != sha):
+        raise FinalGuardError(f"not dev files: {extra[:5]} ({len(extra)} in all)")
+    if not subset and (missing := sorted(set(expected) - set(got))):
+        raise FinalGuardError(f"dev files missing from the manifest: {missing[:5]} ({len(missing)} in all)")
 
 
 # --- with --final -----------------------------------------------------------------------------------------
@@ -192,6 +253,8 @@ def check_final_run(row: dict, set_name: str, manifest_path: Path, repo_root: Pa
         raise FinalGuardError(f"manifest {manifest_path} is not the unlocked one for {set_name}")
     # the committed bytes that were just checked, not the checkout's: git can convert files without showing a change
     dev, final = parse_splits(_at_head(root, f"configs/splits/{DEV_FILE}"), final_split)
+    if set_name == "real_clean":
+        check_captured(manifest_path, check_capture(parse_json(_at_head(root, CAPTURE), CAPTURE), final), "final")
     got = manifest_items(set_name, read_manifest(manifest_path), "final")
     items = {name: _files(body, set_name) for name, body in (("dev", dev), ("final", final))}
     if mixed := [i for i, sha in got.items() if items["dev"].get(i) == sha and items["final"].get(i) != sha]:

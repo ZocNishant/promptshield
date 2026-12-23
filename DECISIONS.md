@@ -2506,3 +2506,14 @@ Format:
 - **Checked by the agent:** the WAInjectBench and VPI-Bench parts are the same as in the rehearsal, item by item. Real clean: 1,000 dev and 2,000 final pages (1,997 unique); 3 screenshots and 2 HTML files are on both sides. The real-clean dev manifest passes the guard. Neither file holds a final domain, a URL or a prompt.
 - **Limitation, accepted by the human: dev VPI-Bench has only 2 of the 20 groups** (163 of 306 cases). The seed is not re-rolled: a new draw would be a choice made after seeing the result.
 - **Not done yet:** no dev or final item has been copied.
+
+## 2026-12-23 — Phase 2 final guard: Codex re-check on PR #117 (fa1b6fe, no P1, two P2s, fixed; split files unchanged)
+
+- **Domains are bound:** the full real-clean manifest of each portion must have the hash that the capture recorded (`dev_manifest_sha256`, `final_manifest_sha256` in `capture.json`), besides matching the split. Before, a dev site could be swapped for a final site that serves the same page, or a dev page could be missing, because an opaque id does not name its domain. For a final run, `capture.json` is read at `HEAD`.
+- **Dev subsets are declared** (`subset=True`). A real-clean subset holds pages only, each with the domain and both hashes of a kept dev row of `sites.csv`. Records and `run.json` are refused there, since nothing in the repo vouches for them one by one.
+- **Final lists are refused in dev:** `sites_final.csv` and `assignment_final.csv` by name, and by their pinned hashes under any name, in every set and for loose files. The final manifest's hash is refused too.
+- **Added by the agent while listing the file types:** a WAInjectBench or VPI-Bench dev manifest must also hold exactly the dev files (only dev files, if a subset). Before, a file on neither side passed, e.g. a re-encoded final image.
+- **What a dev manifest can hold, each type checked by tampering with the real dev lists** (changed hash, new name, extra file, missing hash, missing file):
+  - real clean: `pages/*.png`, `pages/*.html`, `records/*.json`, `run.json`;
+  - WAInjectBench: `benign/**/*.png`, `malicious/**/*.png`, `malicious/**/*.jpg`;
+  - VPI-Bench: `pages/*.png`, `pages/*.html`, `cases.json`.

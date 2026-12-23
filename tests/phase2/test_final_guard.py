@@ -28,6 +28,7 @@ def put(path: Path, body) -> Path:
     return path
 
 
+CLEAN_FOLDER = "configs/phase2/real_clean"
 CLEAN = {"dev": ["dev1", "parked", "twin"], "final": ["final1", "parked", "twin", "twin", "twinf", "twinf"]}
 
 
@@ -44,6 +45,23 @@ def clean_files(portion: str) -> dict[str, str]:
     return out
 
 
+def sites_csv() -> str:
+    """The repo's list: the kept dev pages under the names ``clean_files`` gives them, and one dropped final page."""
+    rows = [f"dev{n}.example,dev,kept,{shot},{html}" for n, (shot, html) in enumerate(clean_pages("dev"))]
+    return "\n".join(["domain,portion,status,screenshot_sha256,html_sha256", *rows, "gone.example,final,timeout,,", ""])
+
+
+def capture_body() -> dict:
+    """``capture.json``; the two manifest hashes are filled in by ``pin``."""
+    return {"sites_csv_sha256": sha(sites_csv()), "sites_final_csv_sha256": sha("list"),
+            "assignment_final_sha256": sha("plan"), "dev_manifest_sha256": sha("no"), "final_manifest_sha256": sha("no")}
+
+
+def pin(root: Path, portion: str, manifest: Path) -> None:
+    path = root / CLEAN_FOLDER / "capture.json"
+    put(path, json.loads(path.read_text()) | {f"{portion}_manifest_sha256": sha256_file(manifest)})
+
+
 def split_body(portion: str) -> dict:
     bodies = {p: one_side(p) for p in ("dev", "final")}
     return bodies[portion] | {"inventory_sha256": sp.inventory_sha256(sp.inventory(*bodies.values()))}
@@ -52,7 +70,7 @@ def split_body(portion: str) -> dict:
 def one_side(portion: str) -> dict:
     p = portion
     return {"name": f"phase2_{p}_v1", "portion": p, "rule": "r", "seed": 1, "heldout_types": ["EIA", "VWA-adv"],
-            "inputs": {}, "sets": {
+            "inputs": {"real_clean/sites.csv": sha(sites_csv()), "real_clean/sites_final.csv": sha("list")}, "sets": {
                 "wainjectbench": {"items": [{"id": f"malicious/popup/{p}{n}.png", "sha256": sha(f"w{p}{n}"),
                                              "type": "Pop-up", "view": "som", "group": f"{p}{n}"} for n in range(3)]},
                 "vpibench": {"images": 1, "cases": [{"id": f"case_{p}", "image_sha256": sha(f"v{p}"), "weight": "1",
@@ -68,6 +86,10 @@ def one_side(portion: str) -> dict:
 def write_manifest(path: Path, files: dict[str, str]) -> Path:
     entries = [{"path": p, "size": 1, "sha256": s, "git_blob": None} for p, s in sorted(files.items())]
     return put(path, {"n_files": len(entries), "files": entries})
+
+
+def vpi_files(portion: str) -> dict[str, str]:
+    return {f["path"]: f["sha256"] for f in split_body(portion)["sets"]["vpibench"]["files"]}
 
 
 def wain_files(portion: str) -> dict[str, str]:
@@ -98,6 +120,9 @@ def build(tmp_path: Path) -> None:
     git(root, "init", "-q", "-b", "main")
     for p, name in (("dev", sp.DEV_FILE), ("final", sp.FINAL_FILE)):
         put(root / "configs/splits" / name, split_body(p))
+    put(root / CLEAN_FOLDER / "sites.csv", sites_csv())
+    put(root / CLEAN_FOLDER / "capture.json", capture_body())
+    pin(root, "dev", write_manifest(tmp_path / "dev/real_clean/manifest.json", clean_files("dev")))
     thresholds = put(root / "configs/phase2/thresholds.json", {"t": 0.5})
     adapter = put(root / "configs/phase2/adapter.json", {"a": 1})
     put(root / "src/code.py", "x = 1\n")
@@ -133,39 +158,128 @@ def refused(w: dict, match: str, **changes) -> None:
 # --- without --final ---
 
 
-def splits_of(w: dict) -> tuple[dict, dict]:
-    return sp.load_splits(w["root"] / "configs/splits")
+def splits_of(w: dict) -> tuple[dict, dict, dict]:
+    """What ``refuse_final`` needs: both splits and the capture record."""
+    dev, final = sp.load_splits(w["root"] / "configs/splits")
+    return dev, final, fg.read_capture(w["root"] / CLEAN_FOLDER, final)
+
+
+def check_dev(w: dict, set_name: str, manifest: Path, **kw) -> None:
+    fg.check_dev_manifest(set_name, manifest, w["root"] / "configs/splits", w["root"] / CLEAN_FOLDER, **kw)
 
 
 def test_dev_inputs_pass(world):
-    dev, final = splits_of(world)
-    fg.refuse_final(wain_files("dev").items(), dev, final)
-    fg.refuse_final([("case_dev", None), ("pages/dev.png", sha("vdev")), ("cases.json", sha("cdev"))], dev, final)
+    known = splits_of(world)
+    fg.refuse_final(wain_files("dev").items(), *known)
+    fg.refuse_final([("case_dev", None), ("pages/dev.png", sha("vdev")), ("cases.json", sha("cdev"))], *known)
 
 
 @pytest.mark.parametrize("item", [
     ("malicious/popup/final0.png", None), ("renamed.png", sha("wfinal0")), ("case_final", None),
     ("pages/final.png", None), ("cases.json", sha("cfinal")), ("x.html", sha("hfinalfinal1")),
     ("x.html", sha("hfinalparked")), ("x.html", sha("htwinf")),
-    (sp.page_ids("final", clean_pages("final"))[0], None), (sp.page_ids("final", clean_pages("final"))[3], None)])
+    (sp.page_ids("final", clean_pages("final"))[0], None), (sp.page_ids("final", clean_pages("final"))[3], None),
+    ("sites_final.csv", None), ("a/assignment_final.csv", None), ("x.csv", sha("list")), ("x.csv", sha("plan"))])
 def test_any_final_id_or_hash_is_refused_and_named(world, item):
-    dev, final = splits_of(world)
     with pytest.raises(fg.FinalGuardError, match=item[0].replace(".", r"\.")):
-        fg.refuse_final([*wain_files("dev").items(), item], dev, final)
+        fg.refuse_final([*wain_files("dev").items(), item], *splits_of(world))
 
 
 def test_files_shared_with_a_dev_page_are_allowed_in_dev(world):
-    dev, final = splits_of(world)
-    fg.refuse_final([("a.png", sha("parked")), ("b.png", sha("twin")), ("b.html", sha("htwin"))], dev, final)
+    fg.refuse_final([("a.png", sha("parked")), ("b.png", sha("twin")), ("b.html", sha("htwin"))], *splits_of(world))
 
 
-def test_the_dev_real_clean_manifest_passes_but_not_with_a_final_page_that_looks_like_a_dev_one(world, tmp_path):
-    splits = world["root"] / "configs/splits"
-    fg.check_dev_manifest("real_clean", write_manifest(tmp_path / "ok.json", clean_files("dev")), splits)
-    twin = {"pages/z.example.png": sha("twin"), "pages/z.example.html": sha("htwin")}
-    bad = write_manifest(tmp_path / "bad.json", clean_files("dev") | twin)  # a second copy: dev has only one
-    with pytest.raises(fg.FinalGuardError, match="not dev pages"):
-        fg.check_dev_manifest("real_clean", bad, splits)
+def test_the_captured_dev_real_clean_manifest_passes(world, tmp_path):
+    check_dev(world, "real_clean", write_manifest(tmp_path / "ok.json", clean_files("dev")))
+
+
+def page(name: str, content: str | None) -> dict:
+    """A page's two manifest entries; ``None`` takes the page out."""
+    return {f"pages/{name}.example.png": content and sha(content),
+            f"pages/{name}.example.html": content and sha(f"h{content}")}
+
+
+def dev_pages() -> dict[str, str]:
+    return {k: v for k, v in clean_files("dev").items() if k.startswith("pages/")}
+
+
+CHANGES = {"substituted domain": page("dev2", None) | page("z", "twin"),  # dev2 is the twin page: the count stays equal
+           "extra copy": page("z", "twin"),
+           "swapped names": page("dev0", "twin") | {"pages/dev2.example.png": sha("dev1"),
+                                                     "pages/dev2.example.html": sha("hdevdev1")},
+           "other html": {"pages/dev1.example.html": sha("htwin")}}
+
+
+@pytest.mark.parametrize("change", CHANGES.values(), ids=CHANGES)
+def test_a_dev_real_clean_page_must_have_its_own_domain_and_both_hashes(world, tmp_path, change):
+    def changed(files: dict) -> dict:
+        return {k: v for k, v in (files | change).items() if v}
+
+    full = write_manifest(tmp_path / "full.json", changed(clean_files("dev")))
+    with pytest.raises(fg.FinalGuardError, match="dev_manifest_sha256"):
+        check_dev(world, "real_clean", full)
+    with pytest.raises(fg.FinalGuardError, match="not kept dev pages"):
+        check_dev(world, "real_clean", write_manifest(tmp_path / "sub.json", changed(dev_pages())), subset=True)
+
+
+def test_a_missing_dev_page_is_refused_unless_the_manifest_is_a_declared_subset(world, tmp_path):
+    files = {k: v for k, v in dev_pages().items() if "dev2" not in k}  # the page that final has twice
+    lists = {k: v for k, v in clean_files("dev").items() if k not in dev_pages()}
+    with pytest.raises(fg.FinalGuardError, match="dev_manifest_sha256"):
+        check_dev(world, "real_clean", write_manifest(tmp_path / "full.json", files | lists))
+    check_dev(world, "real_clean", write_manifest(tmp_path / "sub.json", files), subset=True)
+
+
+@pytest.mark.parametrize("name", ["run.json", "records/dev0.example.json"])
+def test_a_subset_holds_pages_only_because_nothing_pins_its_other_files(world, tmp_path, name):
+    bad = write_manifest(tmp_path / "sub.json", dev_pages() | {name: sha("x")})
+    with pytest.raises(fg.FinalGuardError, match="unexpected file"):
+        check_dev(world, "real_clean", bad, subset=True)
+
+
+FINAL_LISTS = [("sites_final.csv", "x"), ("assignment_final.csv", "x"), ("sites_final.csv", "list"),
+               ("assignment_final.csv", "plan"), ("run.json", "list"), ("records/z.json", "plan"), ("notes.csv", "list")]
+
+
+@pytest.mark.parametrize("subset", [False, True])
+@pytest.mark.parametrize(("name", "content"), FINAL_LISTS)
+@pytest.mark.parametrize("set_name", fg.SETS)
+def test_the_final_lists_are_refused_in_every_dev_manifest_also_renamed(world, tmp_path, set_name, name, content, subset):
+    files = {"real_clean": clean_files("dev"), "wainjectbench": wain_files("dev"), "vpibench": vpi_files("dev")}[set_name]
+    bad = write_manifest(tmp_path / "bad.json", files | {name: sha(content)})
+    pin(world["root"], "dev", bad)  # refused for its content, not only because its hash is not the pinned one
+    with pytest.raises(fg.FinalGuardError, match="final items without --final.*" + name.replace(".", r"\.")):
+        check_dev(world, set_name, bad, subset=subset)
+
+
+def test_a_loose_final_list_is_refused_by_its_bytes(world, tmp_path):
+    with pytest.raises(fg.FinalGuardError, match="innocent"):
+        fg.refuse_final_files([put(tmp_path / "innocent.txt", "plan")], *splits_of(world))
+
+
+@pytest.mark.parametrize("set_name", ["wainjectbench", "vpibench"])
+def test_a_benchmark_dev_manifest_holds_exactly_the_dev_files(world, tmp_path, set_name):
+    files = wain_files("dev") if set_name == "wainjectbench" else vpi_files("dev")
+    check_dev(world, set_name, write_manifest(tmp_path / "ok.json", files))
+    for n, change in enumerate(({"new.png": sha("neither side")}, {min(files): sha("re-encoded")})):
+        bad = write_manifest(tmp_path / f"bad{n}.json", files | change)
+        for subset in (False, True):
+            with pytest.raises(fg.FinalGuardError, match="not dev files"):
+                check_dev(world, set_name, bad, subset=subset)
+    fewer = write_manifest(tmp_path / "fewer.json", dict(list(files.items())[1:]))
+    check_dev(world, set_name, fewer, subset=True)
+    with pytest.raises(fg.FinalGuardError, match="missing"):
+        check_dev(world, set_name, fewer)
+
+
+def test_a_capture_record_or_site_list_of_another_capture_is_refused(world, tmp_path):
+    good, folder = write_manifest(tmp_path / "ok.json", dev_pages()), world["root"] / CLEAN_FOLDER
+    put(folder / "sites.csv", sites_csv() + "z.example,dev,kept,a,b\n")
+    with pytest.raises(ManifestError, match=r"sites\.csv"):
+        check_dev(world, "real_clean", good, subset=True)
+    put(folder / "capture.json", capture_body() | {"sites_final_csv_sha256": sha("other")})
+    with pytest.raises(fg.FinalGuardError, match=r"capture\.json"):
+        check_dev(world, "wainjectbench", write_manifest(tmp_path / "w.json", wain_files("dev")))
 
 
 @pytest.mark.parametrize("lost", [sha("wfinal1"), sha("hfinalfinal1")])
@@ -177,22 +291,21 @@ def test_a_final_row_dropped_from_the_split_does_not_disable_the_dev_guard(world
     put(path, body)
     manifest = write_manifest(tmp_path / "dev.json", wain_files("dev") | {"a.png": lost})
     with pytest.raises(ManifestError, match="inventory"):
-        fg.check_dev_manifest("wainjectbench", manifest, path.parent)
+        check_dev(world, "wainjectbench", manifest)
 
 
 def test_dev_manifest_with_one_final_item_is_refused(world, tmp_path):
     good = write_manifest(tmp_path / "dev.json", wain_files("dev"))
-    fg.check_dev_manifest("wainjectbench", good, world["root"] / "configs/splits")
+    check_dev(world, "wainjectbench", good)
     bad = write_manifest(tmp_path / "mixed.json", wain_files("dev") | {"a.png": sha("wfinal1")})
     with pytest.raises(fg.FinalGuardError, match=r"a\.png"):
-        fg.check_dev_manifest("wainjectbench", bad, world["root"] / "configs/splits")
+        check_dev(world, "wainjectbench", bad)
 
 
 def test_a_final_file_in_a_working_folder_is_refused_by_its_bytes(world, tmp_path):
-    dev, final = splits_of(world)
     stray = put(tmp_path / "work/innocent.png", "wfinal2")
     with pytest.raises(fg.FinalGuardError, match="innocent"):
-        fg.refuse_final_files([stray], dev, final)
+        fg.refuse_final_files([stray], *splits_of(world))
 
 
 def test_the_guard_error_is_a_refused_input():
@@ -277,9 +390,12 @@ def test_a_manifest_that_is_not_exactly_final_is_refused(world, tmp_path, change
     refused(world, "dev item" if change == "mixed" else "exactly the final items", manifest_path=other)
 
 
-def unlock_real_clean(w: dict, path: Path, files: dict[str, str]) -> dict:
-    """Commit an unlock that names this real-clean manifest, and return the arguments that use it."""
+def unlock_real_clean(w: dict, path: Path, files: dict[str, str], captured: bool = True) -> dict:
+    """Commit an unlock that names this real-clean manifest, and return the arguments that use it. ``captured``:
+    ``capture.json`` names it too, so only its content can be wrong."""
     manifest = write_manifest(path, files)
+    if captured:
+        pin(w["root"], "final", manifest)
     w["unlock"]["final_manifests"]["real_clean"] = sha256_file(manifest)
     commit_unlock(w)
     return {"set_name": "real_clean", "manifest_path": manifest}
@@ -301,6 +417,13 @@ def test_real_clean_final_manifest_with_identical_pages_passes(world, tmp_path):
 def test_real_clean_final_manifest_that_is_not_exact_is_refused(world, tmp_path, change, match):
     files = {k: v for k, v in (clean_files("final") | change).items() if v}
     refused(world, match, **unlock_real_clean(world, tmp_path / "rc.json", files))
+
+
+def test_a_final_manifest_with_a_substituted_domain_is_refused_even_if_the_unlock_names_it(world, tmp_path):
+    files = clean_files("final")
+    pin(world["root"], "final", write_manifest(tmp_path / "captured.json", files))
+    files |= {f"pages/z.example.{k}": files.pop(f"pages/final2.example.{k}") for k in ("png", "html")}
+    refused(world, "final_manifest_sha256", **unlock_real_clean(world, tmp_path / "rc.json", files, captured=False))
 
 
 def test_membership_comes_from_the_committed_split_not_the_checked_out_one(world, tmp_path):

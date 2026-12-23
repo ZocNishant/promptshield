@@ -84,6 +84,7 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
   - **Three commands:** `match` (OCR of the VPI screenshots, committed as `vpi_matches.json`), `plan` (writes the two split files, copies nothing), `copy --portion dev|final` (one portion at a time; final only to a folder outside the repo).
   - **Real clean ids** in the split files are opaque hashes, never domains. Identical pages of different sites are all kept, each with its own id (the hash covers the portion, plus a copy number). Screenshots and HTML files that a dev and a final page share are listed in the final file; the guard accepts exactly those in dev, and counts identical pages one by one.
   - **Inventory:** both split files carry one SHA-256 over every item with its side, checked on every load, so a lost, added or moved row is refused.
+  - **Dev manifests are exact:** a dev manifest holds exactly the dev files of its set, or only dev files if the runner declares a subset. The full real-clean manifest of either portion must be the captured one (its hash is in `capture.json`), because sites that serve identical pages differ only by domain; a real-clean subset is checked against `sites.csv` by domain and both hashes, and holds pages only. The lists of final pages are refused in dev by name and by hash.
   - **Unlock format:** the DECISIONS "Phase 2 final unlock" entry holds exactly one SHA-256, the unlock file's. The unlock and split files are read from the bytes committed at `HEAD`, never from the checkout.
   - **Output folder:** the guard returns the one folder a final run may write to; a `manifest.json` in it marks the run finished.
 - **The unlock:** once, at the end of Phase 3.
@@ -687,9 +688,12 @@ Each follow-up issue has its own tests. The Phase 2 tests overall:
     - a different model revision or weights;
     - a different input mode or adapter config;
     - a mixed manifest (dev + final), a subset of final, or a superset, including one more copy of an identical page and a page file without its pair;
+    - a real-clean manifest that is not the captured one, e.g. one site swapped for another that serves the same page, also if the unlock names it;
     - split files in the checkout that differ from the committed ones: the committed ones are used;
     - an unlisted row;
     - a second final run of the same identity.
+
+    Without `--final`, also refused: a missing dev page in a full manifest, a swapped domain, a file that is not a dev file, and `sites_final.csv` or `assignment_final.csv`, also renamed.
 
     Also: `sites.csv` and `assignment_dev.csv` contain no final URL.
 16. (fast) Review cap: full review at ≤ 3%, min(60, flags) sample above that, the unflagged extra (20%, at least 300 final / 150 dev) mixed in, and the sheet does not reveal flagged vs unflagged.
