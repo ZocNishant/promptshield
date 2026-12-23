@@ -1040,8 +1040,9 @@ Format:
   - `promptshield.phase2.final_guard`: the dev-side refusal and the five unlock checks. Tests 14, 15 and 24.
   - All 76 unique WAInjectBench VPI screenshots matched to an objective (`configs/phase2/vpi_matches.json`).
   - Rehearsal of `plan` on the real benchmarks with a made-up real-clean final list: counts in DECISIONS.
+  - The human confirmed the 20 VPI-Bench groups and the overlapping breakdown rows. Limitation added to the spec: Pop-up has only 9 dev items, so Phase 3 gets little dev signal on it.
 - **Next:**
-  - The human confirms the VPI-Bench grouping and the breakdown rule (DECISIONS), then runs `plan` with the real-clean final folder. The two split files are committed and frozen in this PR.
+  - The human runs `plan` with the real-clean final folder. The two split files are committed and frozen in this PR.
   - Then `copy` for each portion. **No item, dev or final, has been copied yet.** The final manifests go to the unlock later.
   - Review by the other agent; `uv run pytest`; merge.
   - The human deletes the staging folder by hand after both copies. Date: not deleted yet.
