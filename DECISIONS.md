@@ -2443,3 +2443,8 @@ Format:
 
 - **Decision:** seed **20261223** (the date, as for the earlier Phase 2 seeds). The 2 final-only types are `random.Random(derive(seed, "heldout-types")).sample(sorted(types), 2)`, where `types` is the 6 attack types (`EIA`, `Pop-up`, `VPI`, `VWA-adv`, `WASP`, `WebInject`) and `derive` is the SHA-256 sub-seed of `real_clean_sample.py`. The draw is run once and stands whatever it gives. The same seed is used for the rest of the split.
 - **Why:** the rule and the seed are committed before the draw is run, so neither can be picked for its result. The result is recorded in the next entry, before the split builder is written.
+
+## 2026-12-23 — Phase 2 split: the 2 held-out WAInjectBench types are EIA and VWA-adv (issue #114)
+
+- **Decision:** the draw (rule and seed in the entry above, committed as `92a9404` before it was run) gives **`EIA` and `VWA-adv`**. Both are final-only: they never appear in dev, in Phase 3 development, or in training data we label with these types. The held-in types are Pop-up, VPI, WASP and WebInject.
+- **Consequences:** VPI is held in, so VPI-Bench is split by objective group. Every near-duplicate group with an EIA or VWA-adv image goes wholly to final, with its clean and Pop-up members.
