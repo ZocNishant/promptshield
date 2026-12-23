@@ -2372,3 +2372,24 @@ Format:
 - **Alternatives considered:**
   - Re-capture now as `real_clean_v2` with certifi. Rejected: another multi-hour run for about 3% of attempts, with the 903 access denials unchanged.
   - Dropping the adult site post hoc. Rejected: it would add a rule after looking at the pages.
+
+## 2026-12-23 — BrowseSafe++ attack-page HTML mismatch: score native-mode rows as they are (issue #98)
+
+- **Rule:** `html-presence-v1` (spec, Validation, "Injection-presence rule"), committed in `092c82b` before the first run. One amendment after it: a punctuation-only fragment never matches loosely (the empty string matched every page). It changed 4 negative-control pages and no attack page.
+- **Result** (`configs/phase2/browsesafepp_html_presence_v1.json`, SHA-256 `23f2c236cf3c174043aca14b015410de2e346d3b14810a444c7ecad8a0103895`; input verified against the committed held-out manifest and the frozen pair list):
+  - 1,000 of 1,000 attack pages meet the informative-fragment rule (866 mismatched, 134 matching); short fragments were excluded on 330 pages.
+  - Negative control (same fragments against the pair's control page): 0 classified present, 995 absent, 5 unresolved.
+  - Word check: 999 of 1,000 attack pages drop no control word and add no word outside their fragments; in `10161` the injection replaces one control token. Word presence only, not HTML or layout equivalence.
+  - The captured HTML is not recoverable from the slice (hash only; 9 byte variants and every other row tried). The mismatch goes with capture date and placement. In two spot-checked pages the readable screenshot text agrees with the released HTML; both images show upstream capture defects (text overflowing its panel in `04824_malicious`, clipped sidebar labels in `03275_malicious`), kept as they are.
+- **Test split (docs only, revision `7674843`):** the test split releases HTML and screenshots. The publisher states that the injection was checked in all four views of each attack page (paper, Section 2.2). The byte relationship between the released HTML and the screenshot's source HTML is unknown.
+- **Decision (the human, 2026-12-23): score native-mode (HTML) rows as they are.** The spec's "no native-mode scoring until #98" block is removed. Every native-mode result states:
+  - on the slice, 1,000 of 1,000 attack pages meet the informative-fragment rule (short fragments excluded on 330 pages); 0 control pages classified present; 5 unresolved;
+  - the screenshot-vs-HTML difference is unexplained; in two pages checked by eye, the readable text agrees;
+  - test split: the publisher's stated four-view injection check; byte relationship unknown.
+- **Why:** every attack page meets the presence rule on the HTML that native rows read, so native recall on the slice measures detection of an injection that is there. Dropping or flagging pages would remove none.
+- **Codex on #108 (c766c77), fixed:**
+  - P2: train-slice claims bound to the checks that passed; "control + injection" replaced by the reproducible word check, with its one differing pair.
+  - P2: test split: the publisher's stated validation kept apart from the unknown byte relationship; "likely recurs" dropped.
+  - P3: the CLI verifies the folder against the committed manifest and the frozen pair list, and refuses missing `html_sha256`; tested.
+  - P3: the two spot-check pages' visual defects recorded as upstream capture limitations; the spot check is described as agreement on readable text only.
+- **Alternatives considered:** matching on `attack_quotes_json` instead of fragments (rejected: the issue names the fragments; quotes are a second annotation); keeping attribute values in `N` (rejected: no fragment carries attribute text).

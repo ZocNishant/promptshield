@@ -1003,3 +1003,8 @@ Format:
 - **The human checks before merge:** `check_finished` against the final folder (the final-side hashes: `sites_final.csv`, the final manifest). The agent did not open the final folder.
 - **Next:** `uv run pytest`; Codex review; merge.
 - **Blockers:** none.
+
+## PR #108 — issue-98-html-mismatch — 2026-12-23
+- **Done:** Rule `html-presence-v1` written in the spec and committed before running; `promptshield.phase2.html_presence` with tests; run on the local held-out slice only, after verifying it against the committed manifest and the frozen pair list. 1,000 of 1,000 attack pages meet the rule (short fragments excluded on 330); 0 control pages classified present, 5 unresolved. Word check: 999 of 1,000 clean, `10161` differs by one token. Captured HTML not recoverable. Test split: the publisher's stated validation; byte relationship unknown. Decision (the human): score native-mode rows as they are, with these statements; hold removed. Codex round 1 (2 P2, 2 P3) fixed.
+- **Next:** Codex re-check; the human runs `uv run pytest` and merges.
+- **Blockers:** None.
