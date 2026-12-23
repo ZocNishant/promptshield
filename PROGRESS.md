@@ -991,9 +991,15 @@ Format:
   - Outputs: `sample.json`, `assignment_dev.csv`, `sites.csv`, `capture.json`. Hashes checked against `capture.json` and `sample.json`; the dev manifest matches. Every domain in the committed files has a dev-side record in the finished run, so no final domain is in the repository.
   - Discarded reserves from the second restart: `discarded_reserves_restart-20261222T191559Z.csv` (1,052 rows; 285 kept-final rows and 86 + 9 possibly-final-now values withheld). The first restart had none. DECISIONS line with the SHA-256 and the counts by cell and status.
   - Test 12 passed (the human).
-  - Drop analysis and robots probe: `docs/phase2-real-clean-drops.md`, `scripts/phase2_robots_probe.py`. robots-unavailable is about 84% genuine; 10.5% comes from the trust store (about 3% of attempts, leaning toward education and government).
-  - Limitations recorded (DECISIONS, the doc, the spec note): 403 bot walls (903), the trust-store exclusion, UT1 misses (no post-hoc drops), gambling allowed, unrecorded error text.
+  - Drop analysis and robots probe: `docs/phase2-real-clean-drops.md`, `scripts/phase2_robots_probe.py`. About 84% of the sampled robots failures persist without a client-side fix in view. 10.5% passed with certifi (about 3% of attempts); how many of those pages would have entered the set is unknown.
+  - Limitations recorded (DECISIONS, the doc, the spec note): 903 HTTP 403 access denials (FPR effect unknown in direction), the trust-store difference, UT1 misses (no post-hoc drops), gambling allowed, unrecorded error text.
   - Follow-up issue #106: certifi or truststore for robots; record the robots and HTTP error text (future capture versions).
+- **Codex round 1** (3313714: 0 P1, 2 P2, 3 P3), all fixed in one commit:
+  - P2: 403s as access denials, with no direction for the FPR effect.
+  - P2: observed labels in the probe; the share of failures affected by the trust store is kept apart from pages that would have entered the set.
+  - P3: post-navigation records skipped and counted.
+  - P3: `uv run --with certifi`, checked up front.
+  - P3: dev-portion TLD comparison with labelled denominators.
 - **The human checks before merge:** `check_finished` against the final folder (the final-side hashes: `sites_final.csv`, the final manifest). The agent did not open the final folder.
 - **Next:** `uv run pytest`; Codex review; merge.
 - **Blockers:** none.

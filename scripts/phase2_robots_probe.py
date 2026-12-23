@@ -3,15 +3,21 @@
 Diagnostic and read-only. It fetches robots.txt only (no page, no browser) with the capture's own ``fetch_robots``,
 same user agent and timeout, and logs each status and exception type and message. The capture records no reason
 for this drop. Extra checks:
-- a certificate failure is retried once with certifi's root bundle (a missing root vs a bad certificate);
-- a timeout gets a bare TCP connect to port 443 (nothing listening vs a server that accepts, then stalls).
+- a certificate failure is retried once with certifi's root bundle;
+- a timeout gets a bare TCP connect to port 443.
+Labels name what this client observed, not the cause (a connect timeout from here does not show that the server has
+no listener; passing verification with certifi does not show that the page would have loaded or been kept).
+
+Only records whose robots failure was at the start host are probed (``loads == 0``). For a drop after a navigation,
+the failing host is not recorded (the guard checks a hop's robots before it is added to ``redirect_hosts``), so
+those records are skipped after sampling and counted.
 
 Reads only the dev-side records (``--dev-out``), never the final folder; every probed domain is a dropped domain
 already listed in ``sites.csv``. Results: docs/phase2-real-clean-drops.md.
 
-Usage:
-    uv run python scripts/phase2_robots_probe.py --out <csv> [--dev-out data/phase2/real_clean] [--n 200] \\
-        [--seed 20261223]
+Usage (certifi is not in the default dependency groups, so it is supplied here; checked before any request):
+    uv run --with certifi python scripts/phase2_robots_probe.py --out <csv> [--dev-out data/phase2/real_clean] \\
+        [--n 200] [--seed 20261223]
 """
 
 from __future__ import annotations
@@ -67,30 +73,32 @@ def tcp_443(host: str) -> str:
 
 
 def classify(row: dict) -> str:
+    """What this client observed (never a cause)."""
     e, status = row["error"], row["status"]
     if row["available_now"] == "True":
-        return f"available now ({status})"
+        return f"robots available now ({status})"
     if status:
-        return "HTTP 5xx or odd status"
+        return "HTTP 5xx or non-standard status"
     if "CERTIFICATE_VERIFY_FAILED" in e:
         r = row["certifi_retry"]
         if r.startswith("ok") or "HTTP Error 4" in r:
-            return "certificate: fixed by certifi (root missing from the trust store)"
+            return "certificate verification failed; passed verification with certifi"
         if "unable to get local issuer" in e and "unable to get local issuer" in r:
-            return "certificate: missing intermediate (also with certifi)"
-        return "certificate: genuinely bad (hostname mismatch, self-signed, expired)"
+            return "certificate verification failed, also with certifi: unable to get local issuer"
+        return "certificate verification failed, also with certifi: hostname mismatch, self-signed or expired"
     if row["reason_type"].startswith("SSL") or "[SSL:" in e:
-        return "other TLS error (wrong version, EOF, alert)"
+        return "other TLS error (wrong version number, unexpected EOF, alert)"
     if row["reason_type"] == "gaierror":
-        return "DNS: apex does not resolve"
+        return "DNS resolution failed from this client"
     if e == "timeout" or row["reason_type"] == "TimeoutError":
-        return f"timeout, {'443 accepts then stalls' if row['tcp_443'] == 'tcp-ok' else 'nothing accepts on 443'}"
+        if row["tcp_443"] == "tcp-ok":
+            return "TCP connect to 443 succeeded; robots request timed out"
+        return "TCP connect timeout from this client (port 443)"
     return "connection closed or reset"
 
 
 def probe(rec: dict) -> dict:
-    # loads == 0: the start host's robots failed; otherwise the last redirect host's (the guard's next check)
-    host = rec["redirect_hosts"][-1] if rec["loads"] and rec["redirect_hosts"] else rec["domain"]
+    host = rec["domain"]  # loads == 0 only (see the module doc): the start host's robots failed
     resp = robots.fetch_robots(host)
     row = {"domain": rec["domain"], "stratum": rec["stratum"], "rank": rec["rank"], "host": host,
            "status": "" if resp.status is None else resp.status, "exc_type": resp.exc_type,
@@ -115,9 +123,16 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("this reads dev-side records only")
     if args.out.exists():
         raise SystemExit(f"refusing to overwrite {args.out}")
+    try:
+        import certifi  # noqa: F401 - checked before any network request
+    except ImportError:
+        raise SystemExit("certifi is required: uv run --with certifi python scripts/phase2_robots_probe.py ...")
     recs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((args.dev_out / "records").glob("*.json"))]
     pool_ = sorted((r for r in recs if r["status"] == "robots-unavailable"), key=lambda r: r["domain"])
-    sample = random.Random(args.seed).sample(pool_, min(args.n, len(pool_)))
+    drawn = random.Random(args.seed).sample(pool_, min(args.n, len(pool_)))
+    sample = [r for r in drawn if r["loads"] == 0]  # the failing host is known only at the start host
+    print(f"skipped {len(drawn) - len(sample)} drawn records with a post-navigation robots failure "
+          f"({sum(r['loads'] > 0 for r in pool_)} such records in the pool)")
     robots.RobotsResponse = recording_response  # fetch_robots looks the name up at call time
     try:
         with ThreadPoolExecutor(8) as pool:

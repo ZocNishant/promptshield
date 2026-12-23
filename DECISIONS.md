@@ -2354,14 +2354,21 @@ Format:
       - tail/inner/final 52; 22
 - **Test 12 (contact sheet of dev pages): passed** (the human, 2026-12-23). Real, varied pages; cookie banners present as intended; no blank pages, error pages or attacks seen.
 - **Limitations**, stated with the real-clean results:
-  1. **403 bot walls:** 903 `http-error` 403 drops (12.5% of attempts). Bot-protected sites are under-represented, so the real-clean FPR is likely optimistic for them.
-  2. **Trust-store exclusion:**
-     - About 3% of attempts, about 210 domains (95% CI roughly 125–295), leaning toward education and government. `fetch_robots` uses Python's default trust store (macOS `/etc/ssl/cert.pem`, 128 roots), which lacked their roots, so they were dropped as `robots-unavailable`. Chromium would have loaded them.
-     - Measured by a robots.txt re-fetch of 200 seeded `robots-unavailable` domains (`scripts/phase2_robots_probe.py`): about 84% genuine site behaviour (DNS 49.5%, nothing listening 15%, bad TLS or certificates 17%); 10.5% fixed by certifi; 5% other client-specific.
+  1. **Access denials:** 903 `http-error` 403 drops (12.5% of attempts). The records keep only the status, so bot protection is one possible explanation and the number of bot walls is unknown. Sites that deny this client access are under-represented. The effect on the measured FPR is unknown, including its direction.
+  2. **Trust-store difference:**
+     - A robots.txt re-fetch of 200 seeded `robots-unavailable` domains (`scripts/phase2_robots_probe.py`) found that 10.5% failed certificate verification with Python's default trust store (macOS `/etc/ssl/cert.pem`, 128 roots) and passed with certifi's. That is about 210 domains (95% CI roughly 125–295), about 3% of attempts. Several sampled ones are education or government domains.
+     - **This is the share of robots failures affected, not of pages lost:** how many of those pages would have entered the set is unknown, since passing verification does not show that robots allows the page, that it loads, or that it passes the drop rules.
+     - About 84% of the sampled failures persisted on the re-fetch without a client-side fix in view: DNS failure 49.5%, TCP connect timeout from this client 15%, TLS or certificate errors that persist with certifi 17.5%, 5xx and closed connections 3.5%. That fits site behaviour but does not establish it. A connect timeout or DNS failure is seen only from this client.
   3. **Blocklist misses:** the UT1 adult blocklist missed at least one adult site (seen on the dev contact sheet). No post-hoc drops: the exclusion rule is the blocklist only, and the screenshots stay private.
   4. **Gambling sites are allowed.**
   5. **Unrecorded error text:** `robots-unavailable` and `http-error` records keep no reason beyond the HTTP status.
-- **Why:** the drops are mostly genuine site behaviour. The trust-store bias is small next to the 403 effect, which a fix would not touch, and fixing it means a re-capture, which the spec treats as a new set version. Fixes for any future version: issue #106 (certifi or truststore for robots; record the robots and HTTP error text).
+- **Why:** most sampled robots failures persist without a client-side fix in view. The trust-store difference touches about 3% of attempts, less than the 903 access denials, which a trust-store fix would not touch, and fixing it means a re-capture, which the spec treats as a new set version. Fixes for any future version: issue #106 (certifi or truststore for robots; record the robots and HTTP error text).
+- **Codex on #107 (3313714), fixed:**
+  - P2: the 403s are described as access denials, without a direction for the FPR effect.
+  - P2: the robots breakdown uses observed labels, and the share of failures affected by the trust store is kept apart from the share of pages that would have entered the set (unknown).
+  - P3: the probe skips post-navigation robots failures (failing host not recorded) and counts them (0 of the 200; 3 in the pool).
+  - P3: certifi is supplied in the documented command (`uv run --with certifi`) and checked before any request.
+  - P3: the TLD comparison uses dev-portion attempts against kept dev pages.
 - **Alternatives considered:**
-  - Re-capture now as `real_clean_v2` with certifi. Rejected: another multi-hour run for about 3% of attempts, with the larger 403 bias unchanged.
+  - Re-capture now as `real_clean_v2` with certifi. Rejected: another multi-hour run for about 3% of attempts, with the 903 access denials unchanged.
   - Dropping the adult site post hoc. Rejected: it would add a rule after looking at the pages.
