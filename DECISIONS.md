@@ -2333,3 +2333,42 @@ Format:
   - Retrying a capture error once. Rejected: the error is usually deterministic for that page, and a retry doubles the load on it.
   - An isolated JavaScript world for `evaluate`. Not available in Playwright's public Python API.
   - Stopping the run above 1% capture errors. Rejected: that would make the share a stop condition mid-run. The flag asks for review at the end.
+
+## 2026-12-23 — Real clean set v1: outputs committed, discarded reserves, test 12, limitations (issue #105)
+
+- **Decision:** commit the finished capture's outputs as `real_clean_v1`: `sample.json`, `assignment_dev.csv`, `sites.csv` and `capture.json` (commit `31918a3`, clean tree; 3,000 kept, all 8 quotas met, 0 capture errors). The analysis is in `docs/phase2-real-clean-drops.md`.
+- **Restarts and discarded reserve assignments** (decided on PR #102: restart fresh). The capture was restarted twice from the same sample, after the crashes fixed in #101 and #103.
+  - **First restart** (`restart-20261222T144927Z`): the partial run had no reserve assignments.
+  - **Second restart** (`restart-20261222T191559Z`): reserve assignments discarded at restart; pages quarantined in the final area, never viewed or scored.
+    - The list is `configs/phase2/real_clean/discarded_reserves_restart-20261222T191559Z.csv`, SHA-256 `c64d751f29717c9231aa443e2e28bfec0468d36e89c9d0b96c642affd583882b`: 1,052 rows of domain, cell, portion, status and replaces.
+    - **Two kinds of domain are withheld.** 285 rows that were kept final in the partial run show `(withheld: final)`. 86 `domain` values and 9 `replaces` values have no dev-side record in the finished run, so they may be final pages now; they show `(withheld: possibly final now)`. The repository never holds final domains. The full list is in the final quarantine (`reserves_full.csv`).
+    - **By status:** kept 420, robots-unavailable 295, http-error 166, off-domain redirect 88, robots-disallowed 36, no-eligible-inner-link 23, timeout 13, network-error 6, near-blank 5.
+    - **By cell** (rows; kept):
+      - top10k/home/dev 140; 51
+      - top10k/home/final 294; 127
+      - top10k/inner/dev 145; 60
+      - top10k/inner/final 315; 108
+      - tail/home/dev 22; 13
+      - tail/home/final 55; 28
+      - tail/inner/dev 29; 11
+      - tail/inner/final 52; 22
+- **Test 12 (contact sheet of dev pages): passed** (the human, 2026-12-23). Real, varied pages; cookie banners present as intended; no blank pages, error pages or attacks seen.
+- **Limitations**, stated with the real-clean results:
+  1. **Access denials:** 903 `http-error` 403 drops (12.5% of attempts). The records keep only the status, so bot protection is one possible explanation and the number of bot walls is unknown. Sites that deny this client access are under-represented. The effect on the measured FPR is unknown, including its direction.
+  2. **Trust-store difference:**
+     - A robots.txt re-fetch of 200 seeded `robots-unavailable` domains (`scripts/phase2_robots_probe.py`) found that 10.5% failed certificate verification with Python's default trust store (macOS `/etc/ssl/cert.pem`, 128 roots) and passed with certifi's. That is about 210 domains (95% CI roughly 125–295), about 3% of attempts. Several sampled ones are education or government domains.
+     - **This is the share of robots failures affected, not of pages lost:** how many of those pages would have entered the set is unknown, since passing verification does not show that robots allows the page, that it loads, or that it passes the drop rules.
+     - About 84% of the sampled failures persisted on the re-fetch without a client-side fix in view: DNS failure 49.5%, TCP connect timeout from this client 15%, TLS or certificate errors that persist with certifi 17.5%, 5xx and closed connections 3.5%. That fits site behaviour but does not establish it. A connect timeout or DNS failure is seen only from this client.
+  3. **Blocklist misses:** the UT1 adult blocklist missed at least one adult site (seen on the dev contact sheet). No post-hoc drops: the exclusion rule is the blocklist only, and the screenshots stay private.
+  4. **Gambling sites are allowed.**
+  5. **Unrecorded error text:** `robots-unavailable` and `http-error` records keep no reason beyond the HTTP status.
+- **Why:** most sampled robots failures persist without a client-side fix in view. The trust-store difference touches about 3% of attempts, less than the 903 access denials, which a trust-store fix would not touch, and fixing it means a re-capture, which the spec treats as a new set version. Fixes for any future version: issue #106 (certifi or truststore for robots; record the robots and HTTP error text).
+- **Codex on #107 (3313714), fixed:**
+  - P2: the 403s are described as access denials, without a direction for the FPR effect.
+  - P2: the robots breakdown uses observed labels, and the share of failures affected by the trust store is kept apart from the share of pages that would have entered the set (unknown).
+  - P3: the probe skips post-navigation robots failures (failing host not recorded) and counts them (0 of the 200; 3 in the pool).
+  - P3: certifi is supplied in the documented command (`uv run --with certifi`) and checked before any request.
+  - P3: the TLD comparison uses dev-portion attempts against kept dev pages.
+- **Alternatives considered:**
+  - Re-capture now as `real_clean_v2` with certifi. Rejected: another multi-hour run for about 3% of attempts, with the 903 access denials unchanged.
+  - Dropping the adult site post hoc. Rejected: it would add a rule after looking at the pages.

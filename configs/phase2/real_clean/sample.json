@@ -1,0 +1,49 @@
+{
+ "tranco_list_id": "79Z6X",
+ "tranco_date": "2026-12-21",
+ "tranco_sha256": "3f5a22c993f2fe04553089cfb6fbff3364712d5909c99b80062cf7b780819bce",
+ "blocklist": "UT1 adult",
+ "blocklist_version": "downloaded-2026-12-21",
+ "blocklist_sha256": "200b71d5226e049720e7a2ea8e589841f7086d0fae8889ca244933890a3d5698",
+ "psl_version": "publicsuffix/list@d05b01ec35110f1268d564f005a2b9d9eb48b9b0 (2026-12-21T16:46:23Z)",
+ "psl_sha256": "47ec241f7cd39f4a6600aef3ac9c7ccfaa4a4125013b26f5a7e39da9a42f6194",
+ "seed": 20261222,
+ "size": 3000,
+ "final_share": "2/3",
+ "strata": [
+  [
+   "top10k",
+   1,
+   10000
+  ],
+  [
+   "tail",
+   10001,
+   1000000
+  ]
+ ],
+ "rule_version": "real-clean-sample-v1",
+ "rule": "candidates = Tranco entries in a stratum's rank range that are their own registered domain (pinned PSL, ICANN + private) and not in UT1 adult (self or any parent); size split evenly over strata, then kinds (first gets the extra); final per stratum x kind = ceil(share x quota); per stratum: candidates by rank, shuffled with Random(derive(seed, 'order', stratum)); first quota = initial sample, rest = reserve queue in order; cell labels shuffled with Random(derive(seed, 'cells', stratum)) onto the initial sample; a dropped domain's cell passes to the next unused reserve domain of its stratum",
+ "excluded": {
+  "out_of_range": 0,
+  "not_registered_domain": 1056,
+  "blocklisted": 9998
+ },
+ "candidates": {
+  "top10k": 9546,
+  "tail": 979400
+ },
+ "quotas": {
+  "top10k/home/final": 500,
+  "top10k/home/dev": 250,
+  "top10k/inner/final": 500,
+  "top10k/inner/dev": 250,
+  "tail/home/final": 500,
+  "tail/home/dev": 250,
+  "tail/inner/final": 500,
+  "tail/inner/dev": 250
+ },
+ "assignment_dev_sha256": "b1d3fb17dcdee0c2888027886713e940f9bd13e0f7d14a9ab4ef8df635f8c62c",
+ "assignment_final_sha256": "41bbaf0dde979407384864e609e974c6deecf8f36575865118c18a9141d6d12f",
+ "created_at": "2026-12-22T02:47:59Z"
+}
