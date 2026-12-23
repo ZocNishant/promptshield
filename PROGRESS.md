@@ -1014,3 +1014,9 @@ Format:
 - **Codex round 1 (272f466), fixed:** P2 lesson 3 checks the head commit against the Codex review or re-check and merges with `--match-head-commit`; P3 lesson 2 gives the worktree command for existing and new branches; P3 lesson 5 separates per-item failures (recorded, run goes on) from persistence and integrity failures (stop the run).
 - **Next:** Codex re-check; the human merges.
 - **Blockers:** None.
+
+## PR #113 — issue-111-vpi-renderer — 2026-12-23
+- **Done:** Phase 2 follow-up 4. `promptshield.phase2.vpi_render` (`assets`, `render`, `sheet`) renders all 306 VPI-Bench cases with the benchmark's own code and the network blocked (native path), with 0 failures. Output is in staging (`vpi_renders/`); its manifest hash is in `configs/phase2/manifests.json`. Tests, spec as-built note, DECISIONS entry. The 54 `filedown` pages stay as they are, with their background image missing upstream too (the human's decision). The human checked the contact sheets: pass.
+- **Codex round 1 (8be7387), fixed:** P2 Chromium runs with outbound access denied, WebSockets and WebRTC included; P2 a scored page with the attack not fully in the viewport fails; P3 justified-text spacing recorded and kept (the human's decision); P3 `filedown` pixel-identity claim qualified. The pinned renders are unchanged: a trial render with the fixed code is byte-identical. Lesson 6 added to AGENTS.md.
+- **Next:** `uv run pytest` by the human; Codex re-check; merge. Follow-up 5 is issue #114 (unique renders counted once). Follow-up 5 must group objectives by attack text before it splits VPI-Bench (DECISIONS 2026-12-23).
+- **Blockers:** none.
