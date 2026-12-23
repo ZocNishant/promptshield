@@ -1032,3 +1032,21 @@ Format:
 - **Codex round 1 (83b0462, no P1), fixed:** P2 the latest clean review or re-check is the baseline, and later pushes get a diff read from it; P3 issue #115 describes the full scope. Rebased on main after #112 merged.
 - **Next:** the human or the advisor reads the diff from 83b0462 to the head and notes it in the Human review block; the human merges.
 - **Blockers:** None.
+
+## PR #117 — issue-114-split-builder — 2026-12-23
+- **Done:** Phase 2 follow-up 5, code and rules.
+  - Held-out WAInjectBench types drawn: **EIA and VWA-adv**. The rule and seed were committed before the draw.
+  - `promptshield.phase2.split`: `match`, `plan`, `copy --portion dev|final`; unique-image weights and recall for VPI-Bench.
+  - `promptshield.phase2.final_guard`: the dev-side refusal and the five unlock checks. Tests 14, 15 and 24.
+  - All 76 unique WAInjectBench VPI screenshots matched to an objective (`configs/phase2/vpi_matches.json`).
+  - Rehearsal of `plan` on the real benchmarks with a made-up real-clean final list: counts in DECISIONS.
+  - The human confirmed the 20 VPI-Bench groups and the overlapping breakdown rows. Limitation added to the spec: Pop-up has only 9 dev items, so Phase 3 gets little dev signal on it.
+  - First real `plan` run refused: some sites serve identical pages, and ids were content hashes. Fixed: all 3,000 pages are kept, with the portion and a copy number in the id (DECISIONS). No split file was written by that run.
+  - **Split frozen:** the human ran `plan` at `949e23e`; the two split files are committed (hashes and counts in DECISIONS). Limitation added to the spec: dev VPI-Bench has only 2 of the 20 groups (163 cases); not re-rolled.
+- **Codex round 1 (e317605, no P1), fixed:** P2 an inventory hash is checked on every load; P2 real-clean manifests must match page by page, PNG and HTML; P2 with `--final` the split is read from the commit, not the checkout.
+- **Codex re-check (fa1b6fe, no P1), fixed in the guard only:** P2 full real-clean manifests are bound to the capture's hashes, dev subsets to `sites.csv`; P2 the final lists are refused in dev, also renamed. Benchmark dev manifests must also hold exactly the dev files.
+- **Next:**
+  - `copy` for each portion. **No item, dev or final, has been copied yet.** The final manifests go to the unlock later.
+  - Review by the other agent; `uv run pytest`; merge.
+  - The human deletes the staging folder by hand after both copies. Date: not deleted yet.
+- **Blockers:** None.

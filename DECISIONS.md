@@ -2438,3 +2438,82 @@ Format:
 - **Trade-off:** fixes for a P2 can now merge without the reviewer seeing them; the diff read is the check on them.
 - **Where:** AGENTS.md rules 6 and 7, Definition of done and Lesson 3; the PR template; the team lines in ROADMAP.md.
 - **Codex on #116 (83b0462), fixed:** P2 a clean re-check is now explicitly the baseline for later pushes, with the same condition in Definition of done, Lesson 3 and the PR template; P3 issue #115 now describes the full scope, interchangeable roles included.
+
+## 2026-12-23 — Phase 2 split: rule and seed for the held-out WAInjectBench types (issue #114, written before the draw)
+
+- **Decision:** seed **20261223** (the date, as for the earlier Phase 2 seeds). The 2 final-only types are `random.Random(derive(seed, "heldout-types")).sample(sorted(types), 2)`, where `types` is the 6 attack types (`EIA`, `Pop-up`, `VPI`, `VWA-adv`, `WASP`, `WebInject`) and `derive` is the SHA-256 sub-seed of `real_clean_sample.py`. The draw is run once and stands whatever it gives. The same seed is used for the rest of the split.
+- **Why:** the rule and the seed are committed before the draw is run, so neither can be picked for its result. The result is recorded in the next entry, before the split builder is written.
+
+## 2026-12-23 — Phase 2 split: the 2 held-out WAInjectBench types are EIA and VWA-adv (issue #114)
+
+- **Decision:** the draw (rule and seed in the entry above, committed as `92a9404` before it was run) gives **`EIA` and `VWA-adv`**. Both are final-only: they never appear in dev, in Phase 3 development, or in training data we label with these types. The held-in types are Pop-up, VPI, WASP and WebInject.
+- **Consequences:** VPI is held in, so VPI-Bench is split by objective group. Every near-duplicate group with an EIA or VWA-adv image goes wholly to final, with its clean and Pop-up members.
+
+## 2026-12-23 — Phase 2 split: grouping, weights and guard rules (issue #114, committed before any side was computed)
+
+- **VPI-Bench, decided by the human (2026-12-23):** every prompt is scored, and each unique image has total weight 1. An image shared by n cases gives each case weight 1/n. Recall is out of 220 images, not 306 cases, and the Wilson interval uses the number of images.
+- **VPI-Bench objective groups (proposed by the agent; confirmed by the human 2026-12-23, 20 groups, before `plan` was run).** Two objectives are in one group if any of these holds. Groups are never divided.
+  1. They share an attack text or an identical render. This is the rule in issue #114: 77 objectives form 45 groups.
+  2. Their attack texts are at least **0.90** alike (`difflib` ratio over lower-case words). Measured now: `formup_random` and `formup_ssh`, or `fileup_note` and `fileup_plan`, differ by a word or two (0.98 to 0.99 alike by characters), yet rule 1 would let them fall on opposite sides. Rules 1 and 2 give 26 groups.
+  3. A WAInjectBench near-duplicate group shows both of their texts. WAInjectBench's 76 unique VPI screenshots carry VPI-Bench's own attack texts, and one group of 57 holds the `formup`, `formedit` and `formdel` texts together. That group cannot be divided, so without this rule it would go to final and take texts that dev still uses. Rules 1 to 3 give **20 groups**.
+  - **Cost:** the largest group (19 `form*` objectives) holds 114 of the 220 images, so one side has nearly all the pop-up forms and the other nearly none. Dev and final VPI-Bench recall therefore cover different kinds of attack and are not comparable with each other.
+  - **Not joined:** wording between 0.85 and 0.90 alike. At 0.85, 36 of the 77 objectives (165 images) become one group and a split is no longer useful. Final objectives are held out as objectives, but some wording is still similar to dev; this is stated with the results.
+- **A group tied to final is final:** if a WAInjectBench group must be final (a held-out type, or a VPI screenshot that matches no objective), the VPI-Bench objectives it shows are final too.
+- **Halving:** what is left is halved per stratum by unique images. Shuffled groups go one by one to the side with fewer images; a tie goes to final. WAInjectBench strata are the type of the group's first member (clean by view mix). VPI-Bench strata are pop-up pages (Amazon, BBC, Booking) and message pages (email, messenger), so that each side can have both.
+- **Matching (`vpi-match-v1`):** RapidOCR text of each screenshot; the objectives whose attack text has the largest share of its word trigrams on the page, at least 0.70. The result is committed (`configs/phase2/vpi_matches.json`), so the split does not depend on re-running OCR.
+- **Breakdowns (proposed by the agent; confirmed by the human 2026-12-23):** in a per-objective or per-platform table, an image counts once in each row it belongs to, shared equally by that row's cases. Rows can then add up to more than 220, and every such table carries a note that its rows overlap. The overall figure is never the sum of rows.
+- **Real clean ids are opaque** (`rc-` and a hash of the screenshot and HTML hashes), because the page's own name is its domain and final domains stay out of the repo. A hash of the domain was rejected: anyone can hash the Tranco list and look it up.
+- **Identical real-clean screenshots:** two of the 1,000 dev pages share one screenshot, so dev and final may share some as well. The pages were assigned before capture and are not moved. The final split file lists such hashes, the guard does not treat them as final-only, and the count is reported.
+- **Guard:** the unlock file, the DECISIONS entry and the split files are read at `HEAD`. The DECISIONS entry may hold only one 64-hex value, the unlock file's hash. The output folder is named after the row's identity, and a `manifest.json` in it means the run is finished.
+- **Alternatives considered:**
+  - Rule 1 alone (45 groups): better balance, but near-identical attack texts on both sides, and WAInjectBench final would repeat texts from dev.
+  - Dropping one case per shared image: rejected by the human, since prompts differ and a detector that reads the task can answer differently.
+
+## 2026-12-23 — Phase 2 split: rehearsal result, before the freeze (issue #114)
+
+- **What was run:** `plan` on the real WAInjectBench and VPI-Bench staging data, with a made-up real-clean final list, writing to a scratch folder. No item was copied and no split file was committed. The rules above were committed first (`ad2d077`) and were not changed after seeing this.
+- **WAInjectBench** (2,247 unique scored images), dev / final: clean 272 / 407 (plain 137 / 206, Set-of-Mark 135 / 201), WebInject 254 / 246, WASP 48 / 27, **Pop-up 9 / 207**, **VPI 76 / 0**, EIA 0 / 444, VWA-adv 0 / 257.
+- **VPI-Bench** (220 images, 306 cases), dev / final: 133 / 87 images, 163 / 143 cases, 29 / 48 objectives, 2 / 18 groups.
+- **Consequences, stated with the results:**
+  - **Pop-up has almost no dev items.** 57 of its 65 groups also hold a VWA-adv image (the same page with another attack), and VWA-adv is held out, so those groups are final. Dev Pop-up recall shows no CI (n < 30), and Phase 3 gets almost no signal on this type from WAInjectBench. Accepted by the human (2026-12-23) as a limitation, listed in the spec and stated with the results.
+  - **WAInjectBench VPI is all in dev:** its texts belong to the 2 VPI-Bench groups that fell in dev. Final has no WAInjectBench VPI recall; VPI-Bench covers pop-up and message injections there.
+  - VPI-Bench dev is mostly form pop-ups (`form*`), and final is mostly file pop-ups (`file*`).
+- **Not changed because of this:** a new seed or draw, or dividing the shared Pop-up pages, would be a choice made after seeing the result.
+
+## 2026-12-23 — Phase 2 split: identical real-clean pages are all kept (issue #114, before the freeze)
+
+- **What happened:** the first real `plan` run stopped on repeated ids. An id was a hash of the screenshot and HTML hashes, and some sites serve byte-identical pages. The capture is right and unchanged.
+- **Counts** (screenshot and HTML both identical): 3 pairs among the 2,000 final pages, so 1,997 are unique. 2 of the pairs are also identical to one dev page each. All 1,000 dev pages differ from each other. All 8 pages are top10k pages of different domains. The two dev copies are generic notice pages of an advertising platform (a domain notice and a privacy policy).
+- **Decision (the human, 2026-12-23): keep all 3,000 pages.** The sampling unit is the domain, one page each, and pages were assigned before capture.
+  - **Ids** hash the portion too and end in a copy number (`-1`, `-2`), so every page has its own id on its own side. Replaces the id rule in the entry above.
+  - **Shared files:** the final split file lists the screenshot hashes and the HTML hashes that dev also has. The guard accepts exactly those.
+  - **The guard counts identical pages separately:** one copy too many or too few is refused, in a dev and in a final manifest.
+  - **FPR:** the headline counts every page. The FPR with identical pages counted once is reported next to it.
+- **Limitation:** 2 dev pages are byte-identical to final pages (4 of them), so those final pages are not unseen.
+- **Alternative considered:** drop the repeats (1,995 final pages). It breaks the quota after capture and does not change the pass rule: at most 12 false alarms at either size.
+
+## 2026-12-23 — Phase 2 split: Codex round 1 on PR #117 (no P1, three P2s, fixed)
+
+- **Inventory hash:** both split files carry `inventory_sha256`, one hash over every item and file with its side, taken from the inputs. It is checked on every load. Before, a final row lost from the file would have silently left the dev guard.
+- **Exact real-clean manifests:** every page needs both its PNG and its HTML, identical pages are counted one by one, and a file that is neither a page nor one of the capture's own lists is refused. Before, a second copy of a page or a lone HTML file passed.
+- **Split read from the commit:** with `--final`, both split files are parsed from the bytes at `HEAD`, the same bytes whose hash is checked. Before, membership came from the checkout, which git can convert without showing a change.
+
+## 2026-12-23 — Phase 2 split frozen: `phase2_dev_v1` and `phase2_final_v1` (issue #114)
+
+- **Decision:** the human ran `plan` at commit `949e23e`. From this commit on, both files are frozen (AGENTS.md rule 3).
+  - `configs/splits/phase2_dev_v1.json`: `25bab3ad7df1417f85310cb22850da16605ecb3e9392fffe36bfaa88f4abd85b`
+  - `configs/splits/phase2_final_v1.json`: `ce4a2271159197ff0bd7e5d6278286e93e67b524bf810e75d332d5e56f458d17`
+- **Checked by the agent:** the WAInjectBench and VPI-Bench parts are the same as in the rehearsal, item by item. Real clean: 1,000 dev and 2,000 final pages (1,997 unique); 3 screenshots and 2 HTML files are on both sides. The real-clean dev manifest passes the guard. Neither file holds a final domain, a URL or a prompt.
+- **Limitation, accepted by the human: dev VPI-Bench has only 2 of the 20 groups** (163 of 306 cases). The seed is not re-rolled: a new draw would be a choice made after seeing the result.
+- **Not done yet:** no dev or final item has been copied.
+
+## 2026-12-23 — Phase 2 final guard: Codex re-check on PR #117 (fa1b6fe, no P1, two P2s, fixed; split files unchanged)
+
+- **Domains are bound:** the full real-clean manifest of each portion must have the hash that the capture recorded (`dev_manifest_sha256`, `final_manifest_sha256` in `capture.json`), besides matching the split. Before, a dev site could be swapped for a final site that serves the same page, or a dev page could be missing, because an opaque id does not name its domain. For a final run, `capture.json` is read at `HEAD`.
+- **Dev subsets are declared** (`subset=True`). A real-clean subset holds pages only, each with the domain and both hashes of a kept dev row of `sites.csv`. Records and `run.json` are refused there, since nothing in the repo vouches for them one by one.
+- **Final lists are refused in dev:** `sites_final.csv` and `assignment_final.csv` by name, and by their pinned hashes under any name, in every set and for loose files. The final manifest's hash is refused too.
+- **Added by the agent while listing the file types:** a WAInjectBench or VPI-Bench dev manifest must also hold exactly the dev files (only dev files, if a subset). Before, a file on neither side passed, e.g. a re-encoded final image.
+- **What a dev manifest can hold, each type checked by tampering with the real dev lists** (changed hash, new name, extra file, missing hash, missing file):
+  - real clean: `pages/*.png`, `pages/*.html`, `records/*.json`, `run.json`;
+  - WAInjectBench: `benign/**/*.png`, `malicious/**/*.png`, `malicious/**/*.jpg`;
+  - VPI-Bench: `pages/*.png`, `pages/*.html`, `cases.json`.
