@@ -2438,3 +2438,8 @@ Format:
 - **Trade-off:** fixes for a P2 can now merge without the reviewer seeing them; the diff read is the check on them.
 - **Where:** AGENTS.md rules 6 and 7, Definition of done and Lesson 3; the PR template; the team lines in ROADMAP.md.
 - **Codex on #116 (83b0462), fixed:** P2 a clean re-check is now explicitly the baseline for later pushes, with the same condition in Definition of done, Lesson 3 and the PR template; P3 issue #115 now describes the full scope, interchangeable roles included.
+
+## 2026-12-23 — Phase 2 split: rule and seed for the held-out WAInjectBench types (issue #114, written before the draw)
+
+- **Decision:** seed **20261223** (the date, as for the earlier Phase 2 seeds). The 2 final-only types are `random.Random(derive(seed, "heldout-types")).sample(sorted(types), 2)`, where `types` is the 6 attack types (`EIA`, `Pop-up`, `VPI`, `VWA-adv`, `WASP`, `WebInject`) and `derive` is the SHA-256 sub-seed of `real_clean_sample.py`. The draw is run once and stands whatever it gives. The same seed is used for the rest of the split.
+- **Why:** the rule and the seed are committed before the draw is run, so neither can be picked for its result. The result is recorded in the next entry, before the split builder is written.
