@@ -1011,5 +1011,6 @@ Format:
 
 ## PR #110 — issue-109-lessons — 2026-12-23
 - **Done:** AGENTS.md: "Lessons" section with five seed lessons (full group sync, one agent per working folder, merge the reviewed commit, claim only what was measured, error boundary per item in long runs); rule 13 (a fix PR for a repeatable mistake found in review adds one lesson); install line points to the full sync. Definition of done item 3 now includes the Human review block. New `.github/pull_request_template.md` with that block (what changed / why / what could break).
-- **Next:** Codex review; the human merges.
+- **Codex round 1 (272f466), fixed:** P2 lesson 3 checks the head commit against the Codex review or re-check and merges with `--match-head-commit`; P3 lesson 2 gives the worktree command for existing and new branches; P3 lesson 5 separates per-item failures (recorded, run goes on) from persistence and integrity failures (stop the run).
+- **Next:** Codex re-check; the human merges.
 - **Blockers:** None.

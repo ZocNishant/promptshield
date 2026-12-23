@@ -45,7 +45,7 @@ One review round per PR plus one re-check of the fixes. After that the human mer
 Repeatable mistakes found in review, one line each (rule 13). Read them before starting work.
 
 1. **Sync every group:** `uv sync --group dev --group ml --group demo --group ocr --group hf --group api`. Plain `uv sync` removes the groups and breaks the tests. (`agent` conflicts with `ml`; sync it on its own, on Colab.)
-2. **One agent per working folder:** a second agent works in its own git worktree (`git worktree add ../promptshield-issue-N issue-N-<name>`).
-3. **Merge the commit that was reviewed:** before merging, check that the PR's latest commit (`gh pr view N --json headRefOid`) is the one the fix report names.
+2. **One agent per working folder:** a second agent works in its own git worktree. Existing branch: `git worktree add ../promptshield-issue-N issue-N-<name>`. New issue: `git worktree add -b issue-N-<name> ../promptshield-issue-N main`.
+3. **Merge the commit that was reviewed:** before merging, check that the PR's latest commit (`gh pr view N --json headRefOid`) is the commit named in the latest Codex review or re-check. From the CLI, merge with `gh pr merge N --match-head-commit <sha>`.
 4. **Claim only what was measured:** state a direction or a cause only with evidence for it; otherwise write "unknown".
-5. **Long runs wrap each item in an error boundary:** one failing item is recorded and the run goes on. A bug fix during a long capture means a restart.
+5. **Long runs wrap each item in an error boundary:** an item that fails is recorded and the run goes on. Persistence and integrity failures (a record write, an assignment conflict, a hash mismatch) stop the run. A bug fix during a long capture means a restart.
