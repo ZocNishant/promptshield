@@ -1029,5 +1029,6 @@ Format:
 
 ## PR #116 — issue-115-review-policy — 2026-12-23
 - **Done:** Review policy by role instead of by name: AGENTS.md rules 6 and 7, Definition of done and Lesson 3; a diff-read line in the PR template; matching team lines in ROADMAP.md; DECISIONS entry. Docs only.
-- **Next:** Codex review (Claude Code built this PR); the human merges. DECISIONS.md and PROGRESS.md conflict with PR #112 (both add entries at the end); whichever merges second keeps both.
+- **Codex round 1 (83b0462, no P1), fixed:** P2 the latest clean review or re-check is the baseline, and later pushes get a diff read from it; P3 issue #115 describes the full scope. Rebased on main after #112 merged.
+- **Next:** the human or the advisor reads the diff from 83b0462 to the head and notes it in the Human review block; the human merges.
 - **Blockers:** None.

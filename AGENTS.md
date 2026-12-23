@@ -26,16 +26,16 @@ A PR is done only when all of these are true:
 
 1. `uv run pytest` passes, run by the human in their own terminal.
 2. An agent that did not build the PR has reviewed it (rule 6); findings are handled per the severity rule (P1/P2 fixed, P3 at the human's discretion).
-3. The human has read the diff and filled in the PR's **Human review** block (what changed / why / what could break, and the diff read if there was one).
+3. The human has read the diff and filled in the PR's **Human review** block (what changed / why / what could break, and the diff read if commits followed the baseline).
 4. PROGRESS.md is updated.
 5. Only the human merges. Agents may open PRs but never merge.
 
 Review findings: P1 and P2 must be fixed before merge; P3 is optional at the human's discretion.
 
-One review round per PR. What happens after the fixes depends on that review:
+One review round per PR. What happens next depends on the **latest** review or re-check:
 
-- **It had a P1:** the reviewer re-checks the fixes, once.
-- **It had no P1:** no re-check is required. The human or the advisor reads the diff from the reviewed commit to the head and notes it in the Human review block (reviewed commit → head, who read it).
+- **It had a P1:** the reviewer re-checks the fixes.
+- **It had no P1 (clean):** the commit it names is the **baseline**, and no further re-check is required. If commits follow the baseline (fixes, a rebase, a conflict resolution), the human or the advisor reads the diff from the baseline to the head and notes it in the Human review block (baseline → head, who read it). A clean re-check replaces the earlier review as the baseline.
 
 After that the human merges; later findings go to a follow-up issue if they matter.
 
@@ -53,7 +53,7 @@ Repeatable mistakes found in review, one line each (rule 13). Read them before s
 
 1. **Sync every group:** `uv sync --group dev --group ml --group demo --group ocr --group hf --group api`. Plain `uv sync` removes the groups and breaks the tests. (`agent` conflicts with `ml`; sync it on its own, on Colab.)
 2. **One agent per working folder:** a second agent works in its own git worktree. Existing branch: `git worktree add ../promptshield-issue-N issue-N-<name>`. New issue: `git worktree add -b issue-N-<name> ../promptshield-issue-N main`.
-3. **Merge the commit that was reviewed:** before merging, check that the PR's latest commit (`gh pr view N --json headRefOid`) is the commit named in the latest review or re-check, or, when that review had no P1, the head of the diff read noted in the Human review block. A later push needs a new check in the same way. From the CLI, merge with `gh pr merge N --match-head-commit <sha>`.
+3. **Merge the commit that was reviewed:** before merging, check that the PR's latest commit (`gh pr view N --json headRefOid`) is the baseline (the commit named in the latest review or re-check, which had no P1), or the head of a diff read from the baseline that is noted in the Human review block. After another push, the diff is read again from the baseline to the new head. From the CLI, merge with `gh pr merge N --match-head-commit <sha>`.
 4. **Claim only what was measured:** state a direction or a cause only with evidence for it; otherwise write "unknown".
 5. **Long runs wrap each item in an error boundary:** an item that fails is recorded and the run goes on. Persistence and integrity failures (a record write, an assignment conflict, a hash mismatch) stop the run. A bug fix during a long capture means a restart.
 6. **Enforce what the output claims:** a property that a manifest or spec states ("network blocked", "attack visible") is enforced by code that fails the item, with a test, not only recorded or assumed.

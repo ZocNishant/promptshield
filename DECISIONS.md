@@ -2430,10 +2430,11 @@ Format:
 
 - **Decision (the human's):**
   - **Roles:** for each PR one agent builds and a different agent reviews, comment-only, with P1/P2/P3 findings. Codex or Claude Code can take either role, never both on the same PR.
-  - **Re-check:** required only after a P1. Otherwise the human or the advisor reads the diff from the reviewed commit to the head and notes it in the Human review block (reviewed commit → head, who read it).
+  - **Re-check:** required only after a P1. The latest review or re-check without a P1 is the baseline. If commits follow it, the human or the advisor reads the diff from the baseline to the head and notes it in the Human review block (baseline → head, who read it).
   - **The advisor** is the separate Claude chat that plans and checks. It reads the repo and never edits it.
   - **Codex as builder** edits files and runs tests; the human runs the git commands, because Codex's sandbox keeps `.git` read-only.
 - **Why:** Lesson 3 allowed merging only a commit named in a Codex review or re-check, which contradicted the human's policy for reviews without a P1. The rules also named Codex as the only reviewer, which did not fit PRs that Codex builds (#112).
 - **Unchanged:** P1 and P2 are fixed before merge, P3 is at the human's discretion, one review round per PR, and only the human merges.
 - **Trade-off:** fixes for a P2 can now merge without the reviewer seeing them; the diff read is the check on them.
 - **Where:** AGENTS.md rules 6 and 7, Definition of done and Lesson 3; the PR template; the team lines in ROADMAP.md.
+- **Codex on #116 (83b0462), fixed:** P2 a clean re-check is now explicitly the baseline for later pushes, with the same condition in Definition of done, Lesson 3 and the PR template; P3 issue #115 now describes the full scope, interchangeable roles included.

@@ -11,4 +11,4 @@ Closes #
 - **What changed:**
 - **Why:**
 - **What could break:**
-- **Diff read after the review** (if it had no P1 and commits followed; reviewed commit → head, who read it):
+- **Diff read** (if commits followed the baseline, i.e. the latest review or re-check, which had no P1; baseline → head, who read it):
