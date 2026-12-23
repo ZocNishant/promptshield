@@ -2372,3 +2372,16 @@ Format:
 - **Alternatives considered:**
   - Re-capture now as `real_clean_v2` with certifi. Rejected: another multi-hour run for about 3% of attempts, with the 903 access denials unchanged.
   - Dropping the adult site post hoc. Rejected: it would add a rule after looking at the pages.
+
+## 2026-12-23 — BrowseSafe++ attack-page HTML mismatch: the injection is in the released HTML (issue #98)
+
+- **Rule:** `html-presence-v1` (spec, Validation, "Injection-presence rule"), committed in `092c82b` before the first run. One amendment after it: a punctuation-only fragment never matches loosely (the empty string matched every page). It changed 4 negative-control pages and no attack page.
+- **Result** (`configs/phase2/browsesafepp_html_presence_v1.json`, SHA-256 `0c87af2fe1a80e628692077e5f36b1fd8439b6c5400d5688a90382c619cd336b`):
+  - Mismatched attack pages (866): present 866, absent 0, unclear 0.
+  - Matching attack pages (134, control on the method): present 134, absent 0, unclear 0.
+  - Negative control (same fragments against the pair's control page): absent 995, unclear 5, present 0.
+  - The released attack HTML is its control page plus the injection text (no other word added or removed, all 1,000 pairs).
+  - The captured HTML is not recoverable from the slice (hash only; 9 byte variants and every other row tried). The mismatch goes with capture date and placement. Two mismatched screenshots viewed show the same visible text as the released HTML.
+- **Test split (docs only, revision `7674843`):** it releases HTML ("the four views") and a screenshot manifest; no document states how the released HTML relates to the screenshot. Likely the same mismatch; whether its HTML carries the injection is not stated.
+- **Open, the human's call:** how native-mode rows are scored. The finding supports scoring them as they are, with these counts stated (native HTML recall is not measured on pages without the injection). Not decided here.
+- **Alternatives considered:** matching on `attack_quotes_json` instead of fragments (rejected: the issue names the fragments; quotes are a second annotation); keeping attribute values in `N` (rejected: no fragment carries attribute text).

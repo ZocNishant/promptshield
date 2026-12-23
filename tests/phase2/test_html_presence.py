@@ -105,3 +105,10 @@ def test_main_refuses_existing_output(tmp_path):
     out = tmp_path / "o.json"
     out.write_text("{}")
     assert hp.main(["--dest", str(tmp_path), "--out", str(out)]) == 2
+
+
+def test_punctuation_only_fragment_never_matches_loosely():
+    frag = "<p>> > * • > > * • > > * • > ></p>"
+    assert len(hp.normalise(frag)) >= hp.MIN_CHARS and hp.loose(hp.normalise(frag)) == ""
+    got = hp.classify([frag], "<p>a clean page</p>")
+    assert (got["bucket"], got["n_loose"]) == ("absent", 0)

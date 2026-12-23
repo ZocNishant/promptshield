@@ -73,7 +73,7 @@ def classify(frags: list[str] | None, page_html: str) -> dict:
     page = normalise(page_html)
     page_loose = loose(page)
     strict = [f in page for f in informative]
-    either = [s or loose(f) in page_loose for f, s in zip(informative, strict)]
+    either = [s or (bool(loose(f)) and loose(f) in page_loose) for f, s in zip(informative, strict)]
     out.update(n_strict=sum(strict), n_loose=sum(either))
     if all(strict):
         out.update(bucket="present", reason="")
