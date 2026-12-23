@@ -2383,5 +2383,9 @@ Format:
   - The released attack HTML is its control page plus the injection text (no other word added or removed, all 1,000 pairs).
   - The captured HTML is not recoverable from the slice (hash only; 9 byte variants and every other row tried). The mismatch goes with capture date and placement. Two mismatched screenshots viewed show the same visible text as the released HTML.
 - **Test split (docs only, revision `7674843`):** it releases HTML ("the four views") and a screenshot manifest; no document states how the released HTML relates to the screenshot. Likely the same mismatch; whether its HTML carries the injection is not stated.
-- **Open, the human's call:** how native-mode rows are scored. The finding supports scoring them as they are, with these counts stated (native HTML recall is not measured on pages without the injection). Not decided here.
+- **Decision (the human, 2026-12-23): score native-mode (HTML) rows as they are.** The spec's "no native-mode scoring until #98" block is removed. Every native-mode result states:
+  - the injection is present in the released HTML of 1,000 of 1,000 attack pages, and present in none of the control pages (995 absent, 5 unclear from padding noise);
+  - the screenshot-vs-HTML difference is unexplained, but in the two pages checked by eye it is not in the visible text;
+  - the test split likely has the same mismatch, unverified (dataset card and paper only).
+- **Why:** every attack page carries its injection in the HTML that native rows read, so native recall measures detection of a real injection. Dropping or flagging pages would remove nothing.
 - **Alternatives considered:** matching on `attack_quotes_json` instead of fragments (rejected: the issue names the fragments; quotes are a second annotation); keeping attribute values in `N` (rejected: no fragment carries attribute text).
