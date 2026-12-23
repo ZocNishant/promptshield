@@ -1009,7 +1009,7 @@ Format:
 - **Next:** Codex re-check; the human runs `uv run pytest` and merges.
 - **Blockers:** None.
 
-## PR #TBD — issue-109-lessons — 2026-12-23
+## PR #110 — issue-109-lessons — 2026-12-23
 - **Done:** AGENTS.md: "Lessons" section with five seed lessons (full group sync, one agent per working folder, merge the reviewed commit, claim only what was measured, error boundary per item in long runs); rule 13 (a fix PR for a repeatable mistake found in review adds one lesson); install line points to the full sync. Definition of done item 3 now includes the Human review block. New `.github/pull_request_template.md` with that block (what changed / why / what could break).
 - **Next:** Codex review; the human merges.
 - **Blockers:** None.
