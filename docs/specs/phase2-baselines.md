@@ -257,6 +257,12 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
   - **Recall is reported per objective** (each final objective is a held-out objective) and per platform. Per-platform recall exists on a side only where that platform has objectives on that side; otherwise the table says which side lacks it.
 - Renders live in `data/phase2/vpi/` with a manifest of hashes. They may be shared under CC-BY-4.0 with attribution, but Phase 2 does not publish them.
 - Attack only: VPI-Bench has no clean set. It gives recall, never FPR.
+- **As built** (follow-up 4, issue #111; details and reasons in DECISIONS 2026-12-23), `promptshield.phase2.vpi_render`:
+  - **Native path.** All 306 cases render with VPI-Bench's own code and the network blocked, so WARD and WebAgentGuard rows count as native and the "screenshot + task ablation" is not needed for VPI-Bench.
+  - **Location:** renders are written to `vpi_renders/` in the **staging folder**, because dev and final are not split yet. Follow-up 5 moves the dev ones to `data/phase2/vpi/`.
+  - **Scored page:** where the opened email only links to the attack (10 email cases, 5 pages), the linked page is scored. The email itself is kept, unscored.
+  - **Upstream limitation:** the 54 `filedown` cases name a background image that does not exist, on the authors' live site too, so the page behind the pop-up is plain grey. They are kept as they are.
+  - **Open for follow-up 5: the id suffix does not separate attack texts.** The 77 objectives form only 45 groups once objectives that share an identical attack text are joined, so a split by suffix would put the same text on both sides.
 
 #### BrowseSafe++
 

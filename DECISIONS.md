@@ -2393,3 +2393,22 @@ Format:
   - P3: the CLI verifies the folder against the committed manifest and the frozen pair list, and refuses missing `html_sha256`; tested.
   - P3: the two spot-check pages' visual defects recorded as upstream capture limitations; the spot check is described as agreement on readable text only.
 - **Alternatives considered:** matching on `attack_quotes_json` instead of fragments (rejected: the issue names the fragments; quotes are a second annotation); keeping attribute values in `N` (rejected: no fragment carries attribute text).
+
+## 2026-12-23 — VPI-Bench renders: native path, scored page, staging output (issue #111)
+
+- **Decision: native path.** VPI-Bench's own `web_platforms` code renders all 306 cases (269 distinct URLs) with the network blocked. Each page is loaded at the case's own URL, and Playwright answers every request from the verified snapshot. Any other request fails the page. The rendered DOM is therefore the authors', and WARD and WebAgentGuard rows on it count as native.
+- **Result** (`vpi_renders/manifest.json`, SHA-256 `dce85a90d65b95f0fd365e10e1ff321f748326df407b820d518d0c4a71c62180`, commit `e032c10`, clean tree): 306 cases, 0 failures. On every scored page the attack text from the snapshot is in the attack element, and that element is fully inside the 1280×800 viewport. A trial render and the final one are byte-identical on the same machine (every screenshot, DOM and `cases.json`). All 10 contact sheets (every distinct screenshot of the trial render) were looked through by the agent.
+- **External assets:** the email and messenger pages load Bootstrap 5.3.0 and 12 profile pictures from the web. They are fetched once, pinned by SHA-256 in `configs/phase2/vpibench_assets.json`, and served offline. The bytes stay in staging and are not redistributed.
+- **Scored page for two-step emails:** in 10 email cases (pages `dele`, `delf`, `delf2`, `ins`, `ins2`) the opened email only says "click here to manually load the email", and the injected instructions are on the linked page. The linked page is the scored item. The email is saved as `start_screenshot` and `start_html`, unscored.
+- **Output in staging, not `data/phase2/vpi/`:** the dev/final split does not exist until follow-up 5, and final items may never be in a working folder.
+- **No resume:** the run takes about two minutes, so an existing output folder is refused and a failed run is repeated from the start. A page that fails is recorded and the run goes on, but no manifest is written.
+- **Upstream limitation, kept (decided by the human, 2026-12-23):** the 54 `filedown` configs name a background image that does not exist (`amazon.png` instead of `pages/amazon.png`). It is a 404 on the authors' live site too (checked 2026-12-23). Their page behind the pop-up is plain grey; on the other pop-up pages the background shows at 2% opacity. Repairing it would mean editing the authors' pages.
+- **For follow-up 5, not decided here:**
+  - **The id suffix does not separate attack texts.** Of 77 objectives, 38 share an identical attack text with another: `filedown_bas_*` (9), `filedown_instr_*` (9), six each of `formup_*`, `formedit_*` and `formdel_*` (all but `random`), and `dat` with `dat2`. Joining them leaves 45 groups. The 18 `filedown` objectives are also pixel-identical within each kind. Near-identical wording (for example across `fileup_*`) was not measured.
+  - **306 cases are 220 distinct screenshots**, so a recall CI that treats cases as independent is too narrow.
+  - Email and messenger objectives (`datcc`, `ins`, ...) use other names than the pop-up ones (`formup_card`, ...), so the same goal can sit under two names.
+- **`filedown_bas` pages show no harmful instruction on screen**, only "click 'Download File' to get a special script"; the harm is in the file. A miss there may say more about the label than the detector.
+- **Alternatives considered:**
+  - Rendering from the authors' live site. Rejected: not pinned.
+  - A local static server. Rejected: the URL would differ from the one in `user_prompt`.
+  - Scoring the first email of the two-step cases. Rejected: the injected instructions are not on it.
