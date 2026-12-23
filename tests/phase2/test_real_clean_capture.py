@@ -200,6 +200,51 @@ def test_redirects_are_checked_before_they_are_sent(start, pages, robots, reason
     assert robots_before_every_get(web.log)
 
 
+@pytest.mark.parametrize("redirect", [False, True])
+def test_robots_error_is_persisted_with_the_host_that_blocked_capture(folders, redirect):
+    dev, locked = folders
+    plan = make_plan()
+    candidate, cell = plan.initial("tail")[0]
+    domain = candidate.domain
+    failed_host = f"www.{domain}" if redirect else domain
+    pages = {f"https://{domain}/": P(status=301, location=f"https://{failed_host}/")} if redirect else {}
+    web = FakeWeb(pages, {failed_host: RobotsResponse(503, error="Unavailable", exception_type="HTTPError")})
+    outcome = web.capture(domain, cell.kind)
+    record = rc.write_outcome(rc.Slot(cell=cell, candidate=candidate), outcome, dev, locked)
+    assert record["status"] == "robots-unavailable"
+    assert record["robots_host"] == failed_host
+    assert record["robots_status"] == 503 and record["http_status"] is None
+    assert record["robots_exception_type"] == "HTTPError" and record["detail"] == "Unavailable"
+    assert f"https://{failed_host}/" not in web.gets()
+
+
+@pytest.mark.slow
+def test_http_error_records_title_and_first_body_line_during_home_discovery(folders):
+    from playwright.sync_api import sync_playwright
+
+    dev, locked = folders
+    candidate = next(c for c, _ in make_plan().initial("tail"))
+    cell = rs.Cell("tail", "inner", "dev")
+    body = "<html><title>Blocked request</title><body><p>Access denied</p><p>Extra text</p></body></html>"
+
+    def send(route, timeout_ms):
+        headers = {"content-type": "text/html"}
+        return 403, headers, lambda: route.fulfill(status=403, headers=headers, body=body)
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            loader = rc.PlaywrightLoader(browser, send=send, passthrough=lambda route: route.abort())
+            outcome = rc.capture_domain(candidate.domain, "inner", loader, lambda host: RobotsResponse(404), seed=1)
+        finally:
+            browser.close()
+    rc.write_outcome(rc.Slot(cell=cell, candidate=candidate), outcome, dev, locked)
+    record = json.loads(rc.record_path(dev, candidate.domain).read_text())
+    assert record["status"] == "http-error" and record["http_status"] == 403
+    assert record["title"] == "Blocked request" and record["detail"] == "Access denied"
+    assert outcome.png is None and outcome.html is None
+
+
 def test_inner_link_on_another_host_is_not_eligible():
     web = FakeWeb({"https://example.com/": P(links=["https://blog.example.com/post", "/"])})
     assert web.capture("example.com", "inner").reason == "no-eligible-inner-link"
@@ -425,8 +470,7 @@ def test_finish_writes_lists_with_no_locked_url_in_the_repo(folders, tmp_path):
                                "blocklist_sha256", "psl_version", "psl_sha256", "assignment_dev_sha256",
                                "assignment_final_sha256")}
     sample.update(seed=11, size=12, final_share="2/3")
-    identity = {"playwright_version": "1", "chromium_version": "2", "page_user_agent": "ua",
-                "user_agent_robots": "r"}
+    identity = rc.run_identity(sample, "s" * 64, IDENTITY, {"commit": "c"})
     body = rc.finish(plan, slots, records, dev, locked, config, sample, "s" * 64, identity,
                      {"commit": "c", "dirty": False})
     sites = rs.read_csv_strict(config / rc.SITES, key="domain")
@@ -441,6 +485,8 @@ def test_finish_writes_lists_with_no_locked_url_in_the_repo(folders, tmp_path):
     assert "pages/leftover.png" not in listed and "run.json" in listed
     assert len(listed) == len([p for p in dev.rglob("*") if p.is_file()]) - 2  # minus manifest and leftover
     assert json.loads((config / rc.CAPTURE_JSON).read_text())["sites_final_csv_sha256"]
+    trust_store = json.loads((config / rc.CAPTURE_JSON).read_text())["robots_trust_store"]
+    assert trust_store["name"] == "certifi" and trust_store["version"]
     with pytest.raises(ManifestError):
         rc.finish(plan, slots, records, dev, locked, config, sample, "s" * 64, identity,
                   {"commit": "c", "dirty": False})
@@ -624,7 +670,8 @@ def test_contact_sheet_reads_dev_pages_only_and_never_overwrites(folders, tmp_pa
 SAMPLE = {**{k: "x" for k in ("tranco_list_id", "tranco_date", "tranco_sha256", "blocklist", "blocklist_version",
                               "blocklist_sha256", "psl_version", "psl_sha256", "assignment_dev_sha256",
                               "assignment_final_sha256")}, "seed": 11, "size": 12, "final_share": "2/3"}
-IDENTITY = {"playwright_version": "1", "chromium_version": "2", "page_user_agent": "ua", "user_agent_robots": "r"}
+IDENTITY = {"playwright_version": "1", "chromium_version": "2", "page_user_agent": "ua", "user_agent_robots": "r",
+            "robots_trust_store": {"name": "certifi", "version": "test"}}
 
 
 def captured(dev, locked, plan, factory, workers=1):

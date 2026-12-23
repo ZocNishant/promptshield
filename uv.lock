@@ -5344,6 +5344,7 @@ name = "promptshield"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "certifi" },
     { name = "jinja2" },
     { name = "pillow" },
     { name = "playwright" },
@@ -5387,6 +5388,7 @@ ocr = [
 
 [package.metadata]
 requires-dist = [
+    { name = "certifi" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "playwright", specifier = ">=1.65.2" },

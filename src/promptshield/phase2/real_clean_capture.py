@@ -180,13 +180,15 @@ class Guard:
     def __init__(self, domain: str, robots_fetch: Callable[[str], RobotsResponse]):
         self.domain = domain
         self.robots_fetch = robots_fetch
-        self.cache: dict[str, Robots | None] = {}
+        self.cache: dict[str, tuple[Robots | None, RobotsResponse]] = {}
+        self.unavailable: tuple[str, RobotsResponse] | None = None
         self.lock = threading.Lock()
 
-    def robots(self, host: str) -> Robots | None:
+    def robots(self, host: str) -> tuple[Robots | None, RobotsResponse]:
         with self.lock:
             if host not in self.cache:
-                self.cache[host] = interpret(self.robots_fetch(host))
+                response = self.robots_fetch(host)
+                self.cache[host] = interpret(response), response
             return self.cache[host]
 
     def check(self, url: str) -> str | None:
@@ -204,8 +206,9 @@ class Guard:
                 return "off-domain redirect"
         except psl.PSLError:
             return "off-domain redirect"
-        robots = self.robots(host)
+        robots, response = self.robots(host)
         if robots is None:
+            self.unavailable = self.unavailable or (host, response)
             return "robots-unavailable"
         if not robots.allowed(url):
             return "robots-disallowed"
@@ -250,6 +253,9 @@ class Outcome:
     captured_at: str = ""
     html: str | None = None
     png: bytes | None = None
+    robots_host: str = ""
+    robots_status: int | None = None
+    robots_exception_type: str = ""
 
 
 def load_once_retried(loader: Loader, url: str, guard: Guard, capture: bool, out: Outcome) -> tuple[LoadResult,
@@ -286,6 +292,13 @@ def capture_domain(domain: str, kind: str, loader: Loader, robots_fetch: Callabl
             out.detail = res.detail or out.detail
             out.http_status = res.status if out.http_status is None else out.http_status
             out.redirect_hosts = [host_of(u) for u in res.requested]
+            if reason == "http-error":
+                out.title = res.title
+                out.detail = res.detail or (f"HTTP {res.status}" if res.status is not None else "No HTTP status")
+        if reason == "robots-unavailable" and guard.unavailable is not None:
+            out.robots_host, response = guard.unavailable
+            out.robots_status, out.robots_exception_type = response.status, response.exception_type
+            out.detail = response.error
         out.captured_at = now()
         return out
 
@@ -298,7 +311,7 @@ def capture_domain(domain: str, kind: str, loader: Loader, robots_fetch: Callabl
     out.landing_host = host_of(home.final_url)
     page = home
     if kind == "inner":
-        robots = guard.robots(out.landing_host)
+        robots, _ = guard.robots(out.landing_host)
         links = eligible_links(home.links, home.final_url, robots) if robots is not None else []
         if not links:
             return drop("no-eligible-inner-link")
@@ -484,6 +497,18 @@ def collect(page, capture: bool, res: LoadResult, state: dict) -> None:
     (Codex P2 on #104). A Playwright error during the read is a network error unless a route callback failed."""
     from playwright.sync_api import Error as PwError
 
+    if res.status is not None and res.status >= 400:
+        # Keep a confirmed HTTP failure even if the document closes before we can read it.
+        res.detail = f"HTTP {res.status}"
+        with suppress(PwError):
+            title = page.title()
+            if isinstance(title, str):
+                res.title = title.strip()[:300]
+            text = page.evaluate("() => document.body?.innerText.trim().split(/\\r?\\n/, 1)[0].slice(0, 300)")
+            if isinstance(text, str) and text.strip():
+                res.detail = text.splitlines()[0].strip()[:300] or res.detail
+        reraise(state)
+        return
     try:
         read_page(page, capture, res)
     except PwError as exc:
@@ -624,6 +649,9 @@ def write_outcome(slot: Slot, out: Outcome, dev_out: Path, final_dir: Path) -> d
            "url": out.final_url, "redirect_hosts": out.redirect_hosts, "http_status": out.http_status,
            "title": out.title, "language": out.language, "loads": out.loads, "captured_at": out.captured_at,
            "screenshot_sha256": "", "html_sha256": ""}
+    if out.reason == "robots-unavailable":
+        rec.update(robots_host=out.robots_host, robots_status=out.robots_status,
+                   robots_exception_type=out.robots_exception_type)
     if kept:
         png_path, html_path = page_paths(root, slot.candidate.domain)
         rec["screenshot_sha256"] = _atomic(png_path, out.png)
@@ -704,7 +732,8 @@ def check_dev_out(dev_out: Path, final_dir: Path) -> Path:
 def run_identity(sample_body: dict, sample_sha: str, versions: dict, git: dict) -> dict:
     return {"sample_json_sha256": sample_sha, "seed": sample_body["seed"], "settings": SETTINGS,
             "drop_reasons": list(DROP_REASONS), "user_agent_robots": ROBOTS_USER_AGENT,
-            "git_commit": git["commit"], **versions}
+            "git_commit": git["commit"], **versions,
+            "robots_trust_store": {"name": "certifi", "version": importlib.metadata.version("certifi")}}
 
 
 def check_identity(folder: Path, identity: dict) -> None:
@@ -832,6 +861,7 @@ def finish(plan: rs.Plan, slots: list[Slot], records: dict[str, dict], dev_out: 
                                        "size", "final_share")},
         "playwright_version": identity["playwright_version"], "chromium_version": identity["chromium_version"],
         "page_user_agent": identity["page_user_agent"], "robots_user_agent": identity["user_agent_robots"],
+        "robots_trust_store": identity["robots_trust_store"],
         "os": platform.platform(), "git_commit": git["commit"], "git_dirty": git["dirty"],
         "capture_window": {"first": times[0] if times else None, "last": times[-1] if times else None},
         "settings": SETTINGS,

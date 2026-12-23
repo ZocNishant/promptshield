@@ -1,7 +1,10 @@
 """Phase 2 issue 3: registered domains (pinned PSL) and robots.txt (RFC 9309)."""
 
 import http.client
+import ssl
+import urllib.error
 
+import certifi
 import pytest
 
 from promptshield.phase2 import psl, robots
@@ -95,3 +98,46 @@ def test_robots_fetch_protocol_errors_are_unavailable_not_raised(monkeypatch, ex
     monkeypatch.setattr(robots.urllib.request, "build_opener", lambda *handlers: Opener())
     resp = robots.fetch_robots("example.com")
     assert resp.status is None and resp.error.startswith("network") and interpret(resp) is None
+    assert resp.exception_type == type(exc).__name__
+
+
+def test_fetch_robots_uses_certifi_and_records_wrapped_tls_error(monkeypatch):
+    context = ssl.create_default_context(cafile=certifi.where())
+    cafiles = []
+
+    def create_context(*, cafile):
+        cafiles.append(cafile)
+        return context
+
+    class Opener:
+        def open(self, request, *, timeout):
+            assert request.full_url == "https://example.com/robots.txt"
+            raise urllib.error.URLError(ssl.SSLCertVerificationError(1, "issuer missing\nextra info"))
+
+    def build_opener(redirects, https_handler):
+        assert https_handler._context is context
+        return Opener()
+
+    monkeypatch.setattr(robots.ssl, "create_default_context", create_context)
+    monkeypatch.setattr(robots.urllib.request, "build_opener", build_opener)
+    response = robots.fetch_robots("example.com")
+    assert cafiles == [certifi.where()]
+    assert response == RobotsResponse(None, error="network: issuer missing",
+                                      exception_type="SSLCertVerificationError")
+
+
+@pytest.mark.parametrize("status", [403, 503])
+def test_fetch_robots_records_http_reason_and_closes_response(monkeypatch, status):
+    import io
+
+    body = io.BytesIO(b"ignored")
+
+    class Opener:
+        def open(self, request, *, timeout):
+            raise urllib.error.HTTPError(request.full_url, status, "Rate limited\nextra info", {}, body)
+
+    monkeypatch.setattr(robots.urllib.request, "build_opener", lambda *handlers: Opener())
+    response = robots.fetch_robots("example.com")
+    assert response == RobotsResponse(status, error="Rate limited", exception_type="HTTPError")
+    assert (interpret(response) is None) == (status == 503)
+    assert body.closed

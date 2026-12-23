@@ -39,9 +39,9 @@ from promptshield.phase2 import robots
 REAL_RESPONSE = robots.RobotsResponse
 
 
-def recording_response(status, body="", error=""):
+def recording_response(status, body="", error="", **kwargs):
     """The object ``fetch_robots`` builds, plus the type of the exception being handled when it is built."""
-    resp = REAL_RESPONSE(status, body, error)
+    resp = REAL_RESPONSE(status, body, error, **kwargs)
     exc = sys.exc_info()[1]
     reason = getattr(exc, "reason", None)
     object.__setattr__(resp, "exc_type", type(exc).__name__ if exc else "")
@@ -99,14 +99,14 @@ def classify(row: dict) -> str:
 
 def probe(rec: dict) -> dict:
     host = rec["domain"]  # loads == 0 only (see the module doc): the start host's robots failed
-    resp = robots.fetch_robots(host)
+    resp = robots.fetch_robots(host, context=ssl.create_default_context())
     row = {"domain": rec["domain"], "stratum": rec["stratum"], "rank": rec["rank"], "host": host,
            "status": "" if resp.status is None else resp.status, "exc_type": resp.exc_type,
            "reason_type": resp.reason_type, "error": resp.error[:300].replace("\n", " "),
            "available_now": str(robots.interpret(resp) is not None), "certifi_retry": "", "tcp_443": ""}
     if "CERTIFICATE_VERIFY_FAILED" in resp.error:
         row["certifi_retry"] = certifi_retry(host)
-    if resp.error == "timeout" or row["reason_type"] == "TimeoutError":
+    if resp.exception_type == "TimeoutError":
         row["tcp_443"] = tcp_443(host)
     row["class"] = classify(row)
     return row
