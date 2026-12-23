@@ -53,6 +53,7 @@ def certifi_retry(host: str) -> str:
     import certifi
 
     ctx = ssl.create_default_context(cafile=certifi.where())
+    ctx.set_alpn_protocols(["http/1.1"])
     req = urllib.request.Request(f"https://{host}/robots.txt", headers={"User-Agent": robots.USER_AGENT})
     try:
         with urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx)).open(
@@ -90,9 +91,9 @@ def classify(row: dict) -> str:
         return "other TLS error (wrong version number, unexpected EOF, alert)"
     if row["reason_type"] == "gaierror":
         return "DNS resolution failed from this client"
-    if e == "timeout" or row["reason_type"] == "TimeoutError":
+    if "TimeoutError" in (row["exc_type"], row["reason_type"]):
         if row["tcp_443"] == "tcp-ok":
-            return "TCP connect to 443 succeeded; robots request timed out"
+            return "TCP accepted then stalled (timeout)"
         return "TCP connect timeout from this client (port 443)"
     return "connection closed or reset"
 

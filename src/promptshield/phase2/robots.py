@@ -133,6 +133,7 @@ def fetch_robots(host: str, timeout: float = TIMEOUT_S, *, context: ssl.SSLConte
     req = urllib.request.Request(f"https://{host}/robots.txt", headers={"User-Agent": USER_AGENT})
     if context is None:
         context = ssl.create_default_context(cafile=certifi.where())
+    context.set_alpn_protocols(["http/1.1"])
     opener = urllib.request.build_opener(_Redirects(), urllib.request.HTTPSHandler(context=context))
     try:
         with opener.open(req, timeout=timeout) as resp:

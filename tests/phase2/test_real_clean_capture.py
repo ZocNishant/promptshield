@@ -219,16 +219,17 @@ def test_robots_error_is_persisted_with_the_host_that_blocked_capture(folders, r
 
 
 @pytest.mark.slow
-def test_http_error_records_title_and_first_body_line_during_home_discovery(folders):
+@pytest.mark.parametrize("line", ["Access denied", "a" * 299 + "😀extra"])
+def test_http_error_records_title_and_first_body_line_during_home_discovery(folders, line):
     from playwright.sync_api import sync_playwright
 
     dev, locked = folders
     candidate = next(c for c, _ in make_plan().initial("tail"))
     cell = rs.Cell("tail", "inner", "dev")
-    body = "<html><title>Blocked request</title><body><p>Access denied</p><p>Extra text</p></body></html>"
+    body = f"<html><title>Blocked request</title><body><p>{line}</p><p>Extra text</p></body></html>"
 
     def send(route, timeout_ms):
-        headers = {"content-type": "text/html"}
+        headers = {"content-type": "text/html; charset=utf-8"}
         return 403, headers, lambda: route.fulfill(status=403, headers=headers, body=body)
 
     with sync_playwright() as p:
@@ -241,7 +242,7 @@ def test_http_error_records_title_and_first_body_line_during_home_discovery(fold
     rc.write_outcome(rc.Slot(cell=cell, candidate=candidate), outcome, dev, locked)
     record = json.loads(rc.record_path(dev, candidate.domain).read_text())
     assert record["status"] == "http-error" and record["http_status"] == 403
-    assert record["title"] == "Blocked request" and record["detail"] == "Access denied"
+    assert record["title"] == "Blocked request" and record["detail"] == line[:300]
     assert outcome.png is None and outcome.html is None
 
 
@@ -1073,6 +1074,27 @@ def test_capture_error_mid_capture_through_capture_domain_is_dropped(folders):
     slots, records = rc.run(plan, fixed(capture), dev, locked, log=lambda _: None)
     assert records[victim]["status"] == "capture-error" and records[victim]["detail"] == "KeyError: 'lang'"
     assert any(s.replaces == victim for s in slots)
+
+
+def test_bad_page_text_cannot_abort_a_wave(folders):
+    dev, locked = folders
+    plan = make_plan()
+    first, second = [c.domain for c, _ in plan.initial("tail")[:2]]
+    normal = scripted(set())
+
+    def capture(domain, kind):
+        if domain == first:
+            return rc.Outcome(domain, kind, "http-error", title="A\ud800", detail="B\udfff")
+        out = normal(domain, kind)
+        if domain == second:
+            out.final_url = "https://example.com/\ud800"
+        return out
+
+    _, records = rc.run(plan, fixed(capture), dev, locked, workers=1, log=lambda _: None)
+    assert records[first]["title"] == "A\ufffd" and records[first]["detail"] == "B\ufffd"
+    assert records[second]["status"] == "capture-error"
+    assert records[second]["detail"].startswith("UnicodeEncodeError")
+    assert not any(path.exists() for root in folders for path in rc.page_paths(root, second))
 
 
 def test_own_file_errors_still_stop_the_run(folders, monkeypatch):

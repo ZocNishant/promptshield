@@ -504,7 +504,7 @@ def collect(page, capture: bool, res: LoadResult, state: dict) -> None:
             title = page.title()
             if isinstance(title, str):
                 res.title = title.strip()[:300]
-            text = page.evaluate("() => document.body?.innerText.trim().split(/\\r?\\n/, 1)[0].slice(0, 300)")
+            text = page.evaluate("() => document.body?.innerText.trim().split(/\\r?\\n/, 1)[0]")
             if isinstance(text, str) and text.strip():
                 res.detail = text.splitlines()[0].strip()[:300] or res.detail
         reraise(state)
@@ -613,7 +613,7 @@ def assignment(plan: rs.Plan, decided: dict[str, bool]) -> list[Slot]:
     return out
 
 
-def _atomic(path: Path, data: bytes) -> str:
+def _atomic(path: Path, data: bytes) -> None:
     """Temp file, fsync, rename (replacing a leftover from an unfinished attempt at the same item)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
@@ -627,7 +627,6 @@ def _atomic(path: Path, data: bytes) -> str:
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise
-    return hashlib.sha256(data).hexdigest()
 
 
 def record_path(root: Path, domain: str) -> Path:
@@ -649,15 +648,23 @@ def write_outcome(slot: Slot, out: Outcome, dev_out: Path, final_dir: Path) -> d
            "url": out.final_url, "redirect_hosts": out.redirect_hosts, "http_status": out.http_status,
            "title": out.title, "language": out.language, "loads": out.loads, "captured_at": out.captured_at,
            "screenshot_sha256": "", "html_sha256": ""}
+    # Page scripts and exception messages can supply lone surrogates even before truncation.
+    for key in ("title", "detail"):
+        rec[key] = re.sub(r"[\ud800-\udfff]", "\ufffd", rec[key])
     if out.reason == "robots-unavailable":
         rec.update(robots_host=out.robots_host, robots_status=out.robots_status,
                    robots_exception_type=out.robots_exception_type)
+    # Encode everything before writing so a bad field cannot leave files for a dropped page.
+    if kept:
+        html = out.html.encode("utf-8")
+        rec["screenshot_sha256"] = hashlib.sha256(out.png).hexdigest()
+        rec["html_sha256"] = hashlib.sha256(html).hexdigest()
+    record = (json.dumps(rec, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
     if kept:
         png_path, html_path = page_paths(root, slot.candidate.domain)
-        rec["screenshot_sha256"] = _atomic(png_path, out.png)
-        rec["html_sha256"] = _atomic(html_path, out.html.encode("utf-8"))
-    _atomic(record_path(root, slot.candidate.domain), (json.dumps(rec, ensure_ascii=False, indent=1) + "\n")
-            .encode("utf-8"))
+        _atomic(png_path, out.png)
+        _atomic(html_path, html)
+    _atomic(record_path(root, slot.candidate.domain), record)
     return rec
 
 
@@ -916,17 +923,20 @@ def run(plan: rs.Plan, factory: CapturerFactory, dev_out: Path, final_dir: Path,
 def capture_guarded(capture: Capturer, domain: str, kind: str) -> Outcome:
     """The per-domain error boundary (issue #103). Any exception while capturing this one domain, or a capturer
     result that is not an ``Outcome`` for it, is the drop ``capture-error`` with the exception's type and first
-    line. ``KeyboardInterrupt`` and other ``BaseException``s still stop the run; so does anything outside the
-    capture (writing records, the assignment), which the caller does not wrap."""
+    line. Interrupts, file I/O and assignment errors still stop the run."""
     try:
         out = capture(domain, kind)
         if not isinstance(out, Outcome) or out.domain != domain:
             raise TypeError(f"the capturer returned {type(out).__name__}, not an Outcome for {domain}")
         return out
     except Exception as exc:  # noqa: BLE001 - this is the boundary
-        name, msg = type(exc).__name__, first_line(exc, CAPTURE_ERROR_DETAIL_CHARS)  # first line only (P3 on #104)
-        return Outcome(domain, kind, CAPTURE_ERROR, detail=name if msg == name else f"{name}: {msg}",
-                       start_url=f"https://{domain}/", captured_at=now())
+        return capture_error(domain, kind, exc)
+
+
+def capture_error(domain: str, kind: str, exc: Exception) -> Outcome:
+    name, msg = type(exc).__name__, first_line(exc, CAPTURE_ERROR_DETAIL_CHARS)
+    return Outcome(domain, kind, CAPTURE_ERROR, detail=name if msg == name else f"{name}: {msg}",
+                   start_url=f"https://{domain}/", captured_at=now())
 
 
 def run_wave(pending: list[Slot], factory: CapturerFactory, dev_out: Path, final_dir: Path, workers: int,
@@ -954,7 +964,11 @@ def run_wave(pending: list[Slot], factory: CapturerFactory, dev_out: Path, final
                 with factory() as capture:
                     while slot is not None and not stop.is_set():
                         out = capture_guarded(capture, slot.candidate.domain, slot.cell.kind)
-                        rec = write_outcome(slot, out, dev_out, final_dir)  # our files: errors stop the run
+                        try:
+                            rec = write_outcome(slot, out, dev_out, final_dir)
+                        except UnicodeEncodeError as exc:  # bad page text only; disk errors remain fatal
+                            failure = capture_error(slot.candidate.domain, slot.cell.kind, exc)
+                            rec = write_outcome(slot, failure, dev_out, final_dir)
                         failed = rec["status"] == CAPTURE_ERROR
                         log(f"{slot.cell.name()} {slot.candidate.domain}: {rec['status']}"
                             + (f" ({rec['detail']})" if failed else ""))

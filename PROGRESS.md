@@ -1021,7 +1021,8 @@ Format:
 - **Next:** `uv run pytest` by the human; Codex re-check; merge. Follow-up 5 is issue #114 (unique renders counted once). Follow-up 5 must group objectives by attack text before it splits VPI-Bench (DECISIONS 2026-12-23).
 - **Blockers:** none.
 
-## Issue #106 — issue-106-robots-certifi — 2026-12-23
+## PR #112 — issue-106-robots-certifi — 2026-12-23
 
-- **Done:** Robots HTTPS uses certifi and records the bundle version in capture metadata. Drop records include the failed robots host and fetch diagnostics, or the HTTP error page title and first line. Added regression coverage for initial and redirected robots failures and HTTP error pages.
-- **Next:** Independent review and the human’s test run.
+- **Done:** Robots HTTPS uses certifi and records the bundle version in capture metadata. Drop records include the failed robots host and fetch diagnostics, or the HTTP error page title and first line. Added regression coverage for initial and redirected robots failures and HTTP error pages. Addressed the review findings on Unicode handling, per-domain encoding failures, probe timeouts and HTTP/1.1 ALPN.
+- **Next:** Review re-check and the human’s test run.
+- **Blockers:** None.
