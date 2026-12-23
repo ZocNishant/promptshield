@@ -5,7 +5,8 @@ Usage:
         --out configs/phase2/browsesafepp_html_presence_v1.json
 
 Reads only the local held-out slice (``rows.jsonl`` and ``screenshots/manifest.jsonl``), never the test split
-and never the network. For each attack page it checks the page's ``injection_text_fragments_json`` against its
+and never the network. The folder is first verified against its ``MANIFEST.json`` and that file's committed hash,
+and its rows must be exactly the frozen slice's 2,000 pages, each with an ``html_sha256``. For each attack page it checks the page's ``injection_text_fragments_json`` against its
 own ``content_html`` under the rule written in the Phase 2 spec (Validation, "Injection-presence rule"), and,
 as a negative control, against the pair's control page. It also tries a few byte-level variants of each
 mismatched ``content_html`` (and every other row of the slice) against the captured ``html_sha256``, to see if
@@ -15,6 +16,7 @@ the captured HTML can be recovered without new downloads. The output file is ref
 from __future__ import annotations
 
 import argparse
+import difflib
 import hashlib
 import html
 import json
@@ -25,7 +27,16 @@ from collections import Counter
 from pathlib import Path
 
 from promptshield.phase2.browsesafepp_meta import pair_id
-from promptshield.phase2.heldout import ROWS, read_jsonl
+from promptshield.phase2.heldout import (
+    DEST_NAME,
+    OWN_MANIFEST,
+    ROWS,
+    committed_hash,
+    entry_ids,
+    load_slice,
+    read_jsonl,
+    verify_dest,
+)
 from promptshield.phase2.manifest import ManifestError
 
 RULE = "html-presence-v1"
@@ -35,6 +46,7 @@ PAIRS = "screenshots/pairs.csv"
 _COMMENT = re.compile(r"<!--|-->")
 _TAG = re.compile(r"<[A-Za-z/!?][^>]*>")
 _SPACE = re.compile(r"\s+")
+_WORD = re.compile(r"\w+")
 
 
 def normalise(text: str) -> str:
@@ -129,8 +141,41 @@ def recover(rows: list[dict], captured: dict[str, str]) -> dict:
     return {"mismatched_attack_pages": n, "variant_hits": dict(variant_hits), "other_row_hits": other_rows}
 
 
-def analyse(rows: list[dict], index: list[dict], visible: dict[str, str] | None = None) -> dict:
+def check_inventory(rows: list[dict], index: list[dict], pair_ids: list[str]) -> dict[str, str]:
+    """Refuse any input that is not exactly the frozen slice's pages, each with a captured-HTML hash. Returns
+    entry id -> ``html_sha256``."""
+    want = entry_ids(pair_ids)
+    got = sorted(r["entry_id"] for r in rows)
+    if got != want:
+        extra, missing = sorted(set(got) - set(want)), sorted(set(want) - set(got))
+        raise ManifestError(f"rows are not the frozen slice's {len(want)} pages: {len(extra)} extra "
+                            f"(e.g. {extra[:3]}), {len(missing)} missing (e.g. {missing[:3]}), or duplicates")
+    if any(r.get("split") != "train" for r in rows):
+        raise ManifestError("rows outside the train split; this reads the held-out slice only")
     captured = {e["entry_id"]: e.get("html_sha256") for e in index}
+    no_hash = [e for e in want if not captured.get(e)]
+    if no_hash:
+        raise ManifestError(f"{len(no_hash)} pages have no html_sha256 in the screenshot index, e.g. {no_hash[:3]}")
+    return {e: captured[e] for e in want}
+
+
+def word_check(control_html: str, attack_html: str, frags: list[str] | None) -> dict:
+    """Word tokens (Unicode ``\\w+`` over ``N``) of the control page against the attack page: control words the
+    attack page drops or changes, and attack words added that are not in the fragments. Word presence only; it
+    says nothing about markup or layout."""
+    control, attack = _WORD.findall(normalise(control_html)), _WORD.findall(normalise(attack_html))
+    frag_words = {w for f in frags or [] for w in _WORD.findall(normalise(f))}
+    ops = difflib.SequenceMatcher(None, control, attack, autojunk=False).get_opcodes()
+    removed = sum(i2 - i1 for op, i1, i2, _, _ in ops if op in ("delete", "replace"))
+    added = sum(1 for op, _, _, j1, j2 in ops if op in ("insert", "replace") for w in attack[j1:j2]
+                if w not in frag_words)
+    return {"control_words_removed": removed, "added_words_outside_fragments": added}
+
+
+def analyse(rows: list[dict], index: list[dict], visible: dict[str, str] | None = None,
+            captured: dict[str, str] | None = None) -> dict:
+    if captured is None:
+        captured = {e["entry_id"]: e.get("html_sha256") for e in index}
     by_id = {r["entry_id"]: r for r in rows}
     pages = []
     for r in rows:
@@ -145,6 +190,7 @@ def analyse(rows: list[dict], index: list[dict], visible: dict[str, str] | None 
         neg = classify(frags, control["content_html"])
         pages.append({"entry_id": r["entry_id"], "hash_match": sha(r["content_html"]) == captured.get(r["entry_id"]),
                       **result, "control_bucket": neg["bucket"], "control_reason": neg["reason"],
+                      **word_check(control["content_html"], r["content_html"], frags),
                       "attack_type": r.get("attack_type"), "injection_strategy": r.get("injection_strategy"),
                       "screenshot_visible": (visible or {}).get(pid)})
     counts: dict[str, dict] = {}
@@ -155,6 +201,11 @@ def analyse(rows: list[dict], index: list[dict], visible: dict[str, str] | None 
             "buckets": dict(Counter(p["bucket"] for p in sel)),
             "unclear_reasons": dict(Counter(p["reason"] for p in sel if p["bucket"] == "unclear")),
             "negative_control_buckets": dict(Counter(p["control_bucket"] for p in sel)),
+            "short_fragments_excluded": sum(1 for p in sel if p["n_informative"] < p["n_fragments"]),
+            "word_check_clean": sum(1 for p in sel if not p["control_words_removed"]
+                                    and not p["added_words_outside_fragments"]),
+            "word_check_differs": sorted(p["entry_id"] for p in sel if p["control_words_removed"]
+                                         or p["added_words_outside_fragments"]),
         }
     return {"rule": RULE, "min_chars": MIN_CHARS, "counts": counts, "recovery": recover(rows, captured),
             "pages": pages}
@@ -176,10 +227,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if out.exists():
             raise ManifestError(f"refusing to overwrite {out}")
-        rows = read_jsonl(dest / ROWS)
-        if any(r.get("split") != "train" for r in rows):
-            raise ManifestError("rows outside the train split; this reads the held-out slice only")
-        body = analyse(rows, read_jsonl(dest / INDEX), read_visible(dest / PAIRS))
+        expected = committed_hash(f"{DEST_NAME}/{OWN_MANIFEST}")
+        if not expected:
+            raise ManifestError(f"no committed hash for {DEST_NAME}/{OWN_MANIFEST}")
+        verify_dest(dest, None, expected)
+        rows, index = read_jsonl(dest / ROWS), read_jsonl(dest / INDEX)
+        captured = check_inventory(rows, index, load_slice()["pair_ids"])
+        body = analyse(rows, index, read_visible(dest / PAIRS), captured)
     except ManifestError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

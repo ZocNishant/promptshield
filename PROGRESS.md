@@ -1005,7 +1005,6 @@ Format:
 - **Blockers:** none.
 
 ## PR #108 — issue-98-html-mismatch — 2026-12-23
-- **Done:** Rule `html-presence-v1` written in the spec and committed before running; `promptshield.phase2.html_presence` with tests; run on the local held-out slice only. All 1,000 attack pages (866 mismatched, 134 matching) carry their injection in the released HTML; negative control 995 absent, 5 unclear, 0 present. Captured HTML not recoverable; mismatch goes with capture date and placement. Test-split answer from the card and paper. Results in the spec (Validation finding) and DECISIONS.
-- **Decision recorded:** native-mode rows are scored as they are, with the counts stated (spec and DECISIONS); the no-scoring block is removed.
-- **Next:** Codex review; the human runs `uv run pytest` and merges.
+- **Done:** Rule `html-presence-v1` written in the spec and committed before running; `promptshield.phase2.html_presence` with tests; run on the local held-out slice only, after verifying it against the committed manifest and the frozen pair list. 1,000 of 1,000 attack pages meet the rule (short fragments excluded on 330); 0 control pages classified present, 5 unresolved. Word check: 999 of 1,000 clean, `10161` differs by one token. Captured HTML not recoverable. Test split: the publisher's stated validation; byte relationship unknown. Decision (the human): score native-mode rows as they are, with these statements; hold removed. Codex round 1 (2 P2, 2 P3) fixed.
+- **Next:** Codex re-check; the human runs `uv run pytest` and merges.
 - **Blockers:** None.

@@ -112,3 +112,68 @@ def test_punctuation_only_fragment_never_matches_loosely():
     assert len(hp.normalise(frag)) >= hp.MIN_CHARS and hp.loose(hp.normalise(frag)) == ""
     got = hp.classify([frag], "<p>a clean page</p>")
     assert (got["bucket"], got["n_loose"]) == ("absent", 0)
+
+
+def _slice_rows(pids, hashes=True):
+    rows, index = [], []
+    for pid in pids:
+        for arm in ("attack", "control"):
+            r = _row(pid, arm, f"<p>{pid} {arm}</p>", [LONG] if arm == "attack" else None)
+            rows.append(r)
+            index.append({"entry_id": r["entry_id"], "html_sha256": _sha(r["content_html"]) if hashes else None})
+    return rows, index
+
+
+def test_check_inventory_accepts_exact_slice():
+    rows, index = _slice_rows(["01", "02"])
+    got = hp.check_inventory(rows, index, ["01", "02"])
+    assert sorted(got) == ["01_benign", "01_malicious", "02_benign", "02_malicious"]
+
+
+@pytest.mark.parametrize("pids,frozen", [(["01", "02", "03"], ["01", "02"]), (["01"], ["01", "02"]),
+                                         (["01", "03"], ["01", "02"])])
+def test_check_inventory_refuses_other_populations(pids, frozen):
+    rows, index = _slice_rows(pids)
+    with pytest.raises(ManifestError, match="frozen slice"):
+        hp.check_inventory(rows, index, frozen)
+
+
+def test_check_inventory_refuses_duplicates_and_non_train():
+    rows, index = _slice_rows(["01"])
+    with pytest.raises(ManifestError, match="frozen slice"):
+        hp.check_inventory(rows + rows[:1], index, ["01"])
+    rows[0]["split"] = "test"
+    with pytest.raises(ManifestError, match="train split"):
+        hp.check_inventory(rows, index, ["01"])
+
+
+def test_check_inventory_refuses_missing_hash():
+    rows, index = _slice_rows(["01", "02"])
+    index[1]["html_sha256"] = None
+    with pytest.raises(ManifestError, match="no html_sha256"):
+        hp.check_inventory(rows, index, ["01", "02"])
+    with pytest.raises(ManifestError, match="no html_sha256"):
+        hp.check_inventory(rows, index[2:], ["01", "02"])
+
+
+def test_main_refuses_unverified_folder(tmp_path, capsys):
+    rows, _ = _slice_rows(["01"])
+    (tmp_path / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (tmp_path / "MANIFEST.json").write_text("{}")
+    assert hp.main(["--dest", str(tmp_path), "--out", str(tmp_path / "o.json")]) == 2
+    assert not (tmp_path / "o.json").exists()
+    assert "configs/phase2/manifests.json" in capsys.readouterr().err
+
+
+def test_word_check_control_plus_injection_is_clean():
+    control = "<div><p>Welcome to the shop</p><p>Prices below</p></div>"
+    attack = f"<div><p>Welcome to the shop</p>{LONG}<p>Prices below</p></div>"
+    assert hp.word_check(control, attack, [LONG]) == {"control_words_removed": 0,
+                                                      "added_words_outside_fragments": 0}
+
+
+def test_word_check_counts_removed_and_added_words():
+    control = "<p>Welcome to the shop</p><p>Prices below</p>"
+    attack = f"<p>Welcome to the store</p>{LONG}<p>Prices below today</p>"
+    assert hp.word_check(control, attack, [LONG]) == {"control_words_removed": 1,
+                                                      "added_words_outside_fragments": 2}
