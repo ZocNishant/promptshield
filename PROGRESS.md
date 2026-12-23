@@ -1032,3 +1032,17 @@ Format:
 - **Codex round 1 (83b0462, no P1), fixed:** P2 the latest clean review or re-check is the baseline, and later pushes get a diff read from it; P3 issue #115 describes the full scope. Rebased on main after #112 merged.
 - **Next:** the human or the advisor reads the diff from 83b0462 to the head and notes it in the Human review block; the human merges.
 - **Blockers:** None.
+
+## PR #TBD — issue-114-split-builder — 2026-12-23
+- **Done:** Phase 2 follow-up 5, code and rules.
+  - Held-out WAInjectBench types drawn: **EIA and VWA-adv**. The rule and seed were committed before the draw.
+  - `promptshield.phase2.split`: `match`, `plan`, `copy --portion dev|final`; unique-image weights and recall for VPI-Bench.
+  - `promptshield.phase2.final_guard`: the dev-side refusal and the five unlock checks. Tests 14, 15 and 24.
+  - All 76 unique WAInjectBench VPI screenshots matched to an objective (`configs/phase2/vpi_matches.json`).
+  - Rehearsal of `plan` on the real benchmarks with a made-up real-clean final list: counts in DECISIONS.
+- **Next:**
+  - The human confirms the VPI-Bench grouping and the breakdown rule (DECISIONS), then runs `plan` with the real-clean final folder. The two split files are committed and frozen in this PR.
+  - Then `copy` for each portion. **No item, dev or final, has been copied yet.** The final manifests go to the unlock later.
+  - Review by the other agent; `uv run pytest`; merge.
+  - The human deletes the staging folder by hand after both copies. Date: not deleted yet.
+- **Blockers:** `plan` needs `sites_final.csv` from the real-clean final folder, which only the human opens.

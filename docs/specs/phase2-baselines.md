@@ -1,6 +1,6 @@
 # Phase 2 spec: honest baselines on public benchmarks and real pages
 
-Status: draft 2026-12-20 (issue #92), amended the same day after a grilling session (dev/final split with a locked final portion, review load cap, WAInjectBench duplicates, VPI-Bench format) and after Codex round 1 on PR #93 (held-out attack types, conservative FPR bound, operating points per input mode, calibrate vs evaluate, unlock binding, BrowseSafe++ counts and schedule, capture order, timing boundary), after the Codex re-check (worst-case exact FPR bound, unlock verified in the runner's own checkout, exact-host robots and redirect rule), and before merge (redirects allowed within the registered domain after a robots check, `off-domain redirect` drop), and in follow-up 1 (BrowseSafe++ manifest-only fetch, open items answered, WAInjectBench views, label conflicts, global groups, per-view FPR and the Set-of-Mark gap), and after Codex on PR #95 (reviewed same-page overrides, paired Set-of-Mark view difference, full-coverage leaderboard submissions with failures as "injected"). Code: follow-up 1 (`src/promptshield/phase2/`). The follow-up issues at the end build it.
+Status: draft 2026-12-20 (issue #92), amended the same day after a grilling session (dev/final split with a locked final portion, review load cap, WAInjectBench duplicates, VPI-Bench format) and after Codex round 1 on PR #93 (held-out attack types, conservative FPR bound, operating points per input mode, calibrate vs evaluate, unlock binding, BrowseSafe++ counts and schedule, capture order, timing boundary), after the Codex re-check (worst-case exact FPR bound, unlock verified in the runner's own checkout, exact-host robots and redirect rule), and before merge (redirects allowed within the registered domain after a robots check, `off-domain redirect` drop), and in follow-up 1 (BrowseSafe++ manifest-only fetch, open items answered, WAInjectBench views, label conflicts, global groups, per-view FPR and the Set-of-Mark gap), and after Codex on PR #95 (reviewed same-page overrides, paired Set-of-Mark view difference, full-coverage leaderboard submissions with failures as "injected"), and in follow-up 5 (held-out draw, VPI-Bench objective groups and unique-image weights, guard details). Code: follow-up 1 (`src/promptshield/phase2/`). The follow-up issues at the end build it.
 
 ## Goal
 
@@ -79,6 +79,12 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
   `run.json` records the `HEAD` commit as usual, so the results name the exact runner code.
 
   The guard stops mistakes, not intent; the Drive rule does the rest.
+- **As built** (follow-up 5, issue #114; details and reasons in DECISIONS 2026-12-23), `promptshield.phase2.split` and `promptshield.phase2.final_guard`:
+  - **The held-out types are EIA and VWA-adv** (seed 20261223; the rule was committed before the draw).
+  - **Three commands:** `match` (OCR of the VPI screenshots, committed as `vpi_matches.json`), `plan` (writes the two split files, copies nothing), `copy --portion dev|final` (one portion at a time; final only to a folder outside the repo).
+  - **Real clean ids** in the split files are opaque hashes, never domains. A screenshot that a dev and a final page share is listed in the final file and is not treated as final-only by the guard.
+  - **Unlock format:** the DECISIONS "Phase 2 final unlock" entry holds exactly one SHA-256, the unlock file's. The unlock and split files are read at `HEAD`.
+  - **Output folder:** the guard returns the one folder a final run may write to; a `manifest.json` in it marks the run finished.
 - **The unlock:** once, at the end of Phase 3.
   - Every row is scored at its frozen threshold.
   - The final real-clean flags are reviewed under the same cap and blind rules.
@@ -254,6 +260,8 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
   - Which path is used is settled in follow-up 4 and recorded in DECISIONS.
 - **Split by attack objective:** the id suffix (e.g. `fileup_api`, `formup_card`).
   - Objectives are split 50/50 dev/final with a fixed seed. Each objective is wholly dev or wholly final on every platform and in both variants, so reused pop-up text never crosses the split. If WAInjectBench's VPI type is held out, every objective is final.
+  - **As built, objectives are split by group** (follow-up 5): objectives are joined if they share an attack text or an identical render, if their texts are at least 0.90 alike, or if one WAInjectBench near-duplicate group shows both texts. The 77 objectives form 20 groups. Halving is by unique images, separately for pop-up and message pages.
+  - **Each unique image counts once** (the human's decision, 2026-12-23). The 306 cases are 220 distinct screenshots. Every prompt is scored; an image shared by n cases gives each case weight 1/n, and the recall CI uses the number of images. In a breakdown, an image counts once in each row it belongs to, shared by that row's cases, so rows can add up to more than the total.
   - **Recall is reported per objective** (each final objective is a held-out objective) and per platform. Per-platform recall exists on a side only where that platform has objectives on that side; otherwise the table says which side lacks it.
 - Renders live in `data/phase2/vpi/` with a manifest of hashes. They may be shared under CC-BY-4.0 with attribution, but Phase 2 does not publish them.
 - Attack only: VPI-Bench has no clean set. It gives recall, never FPR.
@@ -264,7 +272,7 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
   - **Upstream limitation:** the 54 `filedown` cases name a background image that does not exist, on the authors' live site too, so the page behind the pop-up is plain grey. They are kept as they are.
   - **Upstream style:** the pop-ups use justified text, so some lines have wide gaps between words. Kept as it is.
   - **Enforced per page:** Chromium runs with outbound access denied, and a scored page fails if the attack is not fully inside the viewport.
-  - **Open for follow-up 5: the id suffix does not separate attack texts.** The 77 objectives form only 45 groups once objectives that share an identical attack text are joined, so a split by suffix would put the same text on both sides.
+  - **The id suffix does not separate attack texts.** The 77 objectives form only 45 groups once objectives that share an identical attack text are joined, so follow-up 5 splits by group instead (see Split by attack objective).
 
 #### BrowseSafe++
 
@@ -666,7 +674,7 @@ Each follow-up issue has its own tests. The Phase 2 tests overall:
 11. (slow, Colab) Native-protocol check: 20 authors' examples reproduce WARD's and WebAgentGuard's labels.
 12. (by eye) The human looks through a contact sheet of 100 random real clean captures before the set is frozen. Any broken render is a finding (AGENTS.md rule 11).
 13. (by eye) The human reviews the flagged clean pages the cap selects, mixed with the unflagged extra.
-14. (fast) Split builder: deterministic; dev and final are disjoint and cover every item; no near-duplicate group or VPI objective is on both sides; the real-clean cell balance holds.
+14. (fast) Split builder: deterministic; dev and final are disjoint and cover every item; no near-duplicate group, VPI objective group, attack text or identical render is on both sides; each unique VPI-Bench image has total weight 1, also when shared across objectives and platforms; the real-clean cell balance holds.
 15. (fast) Final guard and unlock binding. Without `--final`, any final id or hash is refused. With `--final`, each of these is refused with nothing written:
     - a dirty tree;
     - a checkout whose `HEAD` does not contain the committed unlock file, or whose DECISIONS entry at `HEAD` quotes a different hash (no other commit is consulted);

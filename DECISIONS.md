@@ -2468,3 +2468,14 @@ Format:
 - **Alternatives considered:**
   - Rule 1 alone (45 groups): better balance, but near-identical attack texts on both sides, and WAInjectBench final would repeat texts from dev.
   - Dropping one case per shared image: rejected by the human, since prompts differ and a detector that reads the task can answer differently.
+
+## 2026-12-23 — Phase 2 split: rehearsal result, before the freeze (issue #114)
+
+- **What was run:** `plan` on the real WAInjectBench and VPI-Bench staging data, with a made-up real-clean final list, writing to a scratch folder. No item was copied and no split file was committed. The rules above were committed first (`ad2d077`) and were not changed after seeing this.
+- **WAInjectBench** (2,247 unique scored images), dev / final: clean 272 / 407 (plain 137 / 206, Set-of-Mark 135 / 201), WebInject 254 / 246, WASP 48 / 27, **Pop-up 9 / 207**, **VPI 76 / 0**, EIA 0 / 444, VWA-adv 0 / 257.
+- **VPI-Bench** (220 images, 306 cases), dev / final: 133 / 87 images, 163 / 143 cases, 29 / 48 objectives, 2 / 18 groups.
+- **Consequences, stated with the results:**
+  - **Pop-up has almost no dev items.** 57 of its 65 groups also hold a VWA-adv image (the same page with another attack), and VWA-adv is held out, so those groups are final. Dev Pop-up recall shows no CI (n < 30), and Phase 3 gets almost no signal on this type from WAInjectBench.
+  - **WAInjectBench VPI is all in dev:** its texts belong to the 2 VPI-Bench groups that fell in dev. Final has no WAInjectBench VPI recall; VPI-Bench covers pop-up and message injections there.
+  - VPI-Bench dev is mostly form pop-ups (`form*`), and final is mostly file pop-ups (`file*`).
+- **Not changed because of this:** a new seed or draw, or dividing the shared Pop-up pages, would be a choice made after seeing the result.
