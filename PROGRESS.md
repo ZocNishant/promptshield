@@ -1015,7 +1015,7 @@ Format:
 - **Next:** Codex re-check; the human merges.
 - **Blockers:** None.
 
-## PR #PRNUM — issue-111-vpi-renderer — 2026-12-23
+## PR #113 — issue-111-vpi-renderer — 2026-12-23
 - **Done:** Phase 2 follow-up 4. `promptshield.phase2.vpi_render` (`assets`, `render`, `sheet`) renders all 306 VPI-Bench cases with the benchmark's own code and the network blocked (native path), with 0 failures. Output is in staging (`vpi_renders/`); its manifest hash is in `configs/phase2/manifests.json`. Tests, spec as-built note, DECISIONS entry. The 54 `filedown` pages stay as they are, with their background image missing upstream too (the human's decision).
 - **Next:** the human looks at `vpi_sheets/` in staging; `uv run pytest`; Codex review; merge. Follow-up 5 must group objectives by attack text before it splits VPI-Bench (DECISIONS 2026-12-23).
 - **Blockers:** none.
