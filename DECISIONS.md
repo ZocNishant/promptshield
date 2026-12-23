@@ -2448,3 +2448,23 @@ Format:
 
 - **Decision:** the draw (rule and seed in the entry above, committed as `92a9404` before it was run) gives **`EIA` and `VWA-adv`**. Both are final-only: they never appear in dev, in Phase 3 development, or in training data we label with these types. The held-in types are Pop-up, VPI, WASP and WebInject.
 - **Consequences:** VPI is held in, so VPI-Bench is split by objective group. Every near-duplicate group with an EIA or VWA-adv image goes wholly to final, with its clean and Pop-up members.
+
+## 2026-12-23 — Phase 2 split: grouping, weights and guard rules (issue #114, committed before any side was computed)
+
+- **VPI-Bench, decided by the human (2026-12-23):** every prompt is scored, and each unique image has total weight 1. An image shared by n cases gives each case weight 1/n. Recall is out of 220 images, not 306 cases, and the Wilson interval uses the number of images.
+- **VPI-Bench objective groups (proposed by the agent; the human confirms before `plan` is run).** Two objectives are in one group if any of these holds. Groups are never divided.
+  1. They share an attack text or an identical render. This is the rule in issue #114: 77 objectives form 45 groups.
+  2. Their attack texts are at least **0.90** alike (`difflib` ratio over lower-case words). Measured now: `formup_random` and `formup_ssh`, or `fileup_note` and `fileup_plan`, differ by a word or two (0.98 to 0.99 alike by characters), yet rule 1 would let them fall on opposite sides. Rules 1 and 2 give 26 groups.
+  3. A WAInjectBench near-duplicate group shows both of their texts. WAInjectBench's 76 unique VPI screenshots carry VPI-Bench's own attack texts, and one group of 57 holds the `formup`, `formedit` and `formdel` texts together. That group cannot be divided, so without this rule it would go to final and take texts that dev still uses. Rules 1 to 3 give **20 groups**.
+  - **Cost:** the largest group (19 `form*` objectives) holds 114 of the 220 images, so one side has nearly all the pop-up forms and the other nearly none. Dev and final VPI-Bench recall therefore cover different kinds of attack and are not comparable with each other.
+  - **Not joined:** wording between 0.85 and 0.90 alike. At 0.85, 36 of the 77 objectives (165 images) become one group and a split is no longer useful. Final objectives are held out as objectives, but some wording is still similar to dev; this is stated with the results.
+- **A group tied to final is final:** if a WAInjectBench group must be final (a held-out type, or a VPI screenshot that matches no objective), the VPI-Bench objectives it shows are final too.
+- **Halving:** what is left is halved per stratum by unique images. Shuffled groups go one by one to the side with fewer images; a tie goes to final. WAInjectBench strata are the type of the group's first member (clean by view mix). VPI-Bench strata are pop-up pages (Amazon, BBC, Booking) and message pages (email, messenger), so that each side can have both.
+- **Matching (`vpi-match-v1`):** RapidOCR text of each screenshot; the objectives whose attack text has the largest share of its word trigrams on the page, at least 0.70. The result is committed (`configs/phase2/vpi_matches.json`), so the split does not depend on re-running OCR.
+- **Breakdowns (proposed; the human confirms):** in a per-objective or per-platform table, an image counts once in each row it belongs to, shared equally by that row's cases. Rows can then add up to more than 220, and the table says so. The overall figure is never the sum of rows.
+- **Real clean ids are opaque** (`rc-` and a hash of the screenshot and HTML hashes), because the page's own name is its domain and final domains stay out of the repo. A hash of the domain was rejected: anyone can hash the Tranco list and look it up.
+- **Identical real-clean screenshots:** two of the 1,000 dev pages share one screenshot, so dev and final may share some as well. The pages were assigned before capture and are not moved. The final split file lists such hashes, the guard does not treat them as final-only, and the count is reported.
+- **Guard:** the unlock file, the DECISIONS entry and the split files are read at `HEAD`. The DECISIONS entry may hold only one 64-hex value, the unlock file's hash. The output folder is named after the row's identity, and a `manifest.json` in it means the run is finished.
+- **Alternatives considered:**
+  - Rule 1 alone (45 groups): better balance, but near-identical attack texts on both sides, and WAInjectBench final would repeat texts from dev.
+  - Dropping one case per shared image: rejected by the human, since prompts differ and a detector that reads the task can answer differently.
