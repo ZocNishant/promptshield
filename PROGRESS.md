@@ -985,3 +985,15 @@ Format:
   - P3: the detail is the first line only, at most 200 characters. Test: multiline and long messages.
 - **Next:** Codex re-check; `uv run pytest`; merge. Then restart per the recovery guide ("Restarting after a code fix"), including the `reserves` step for the run that crashed.
 - **Blockers:** none.
+
+## PR (pending) — issue-105-real-clean-outputs — 2026-12-23
+- **Done:** the real clean set v1 is captured and committed (issue #105).
+  - Outputs: `sample.json`, `assignment_dev.csv`, `sites.csv`, `capture.json`. Hashes checked against `capture.json` and `sample.json`; the dev manifest matches. Every domain in the committed files has a dev-side record in the finished run, so no final domain is in the repository.
+  - Discarded reserves from the second restart: `discarded_reserves_restart-20261222T191559Z.csv` (1,052 rows; 285 kept-final rows and 86 + 9 possibly-final-now values withheld). The first restart had none. DECISIONS line with the SHA-256 and the counts by cell and status.
+  - Test 12 passed (the human).
+  - Drop analysis and robots probe: `docs/phase2-real-clean-drops.md`, `scripts/phase2_robots_probe.py`. robots-unavailable is about 84% genuine; 10.5% comes from the trust store (about 3% of attempts, leaning toward education and government).
+  - Limitations recorded (DECISIONS, the doc, the spec note): 403 bot walls (903), the trust-store exclusion, UT1 misses (no post-hoc drops), gambling allowed, unrecorded error text.
+  - Follow-up issue #106: certifi or truststore for robots; record the robots and HTTP error text (future capture versions).
+- **The human checks before merge:** `check_finished` against the final folder (the final-side hashes: `sites_final.csv`, the final manifest). The agent did not open the final folder.
+- **Next:** `uv run pytest`; Codex review; merge.
+- **Blockers:** none.

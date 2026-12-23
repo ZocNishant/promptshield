@@ -2333,3 +2333,35 @@ Format:
   - Retrying a capture error once. Rejected: the error is usually deterministic for that page, and a retry doubles the load on it.
   - An isolated JavaScript world for `evaluate`. Not available in Playwright's public Python API.
   - Stopping the run above 1% capture errors. Rejected: that would make the share a stop condition mid-run. The flag asks for review at the end.
+
+## 2026-12-23 — Real clean set v1: outputs committed, discarded reserves, test 12, limitations (issue #105)
+
+- **Decision:** commit the finished capture's outputs as `real_clean_v1`: `sample.json`, `assignment_dev.csv`, `sites.csv` and `capture.json` (commit `31918a3`, clean tree; 3,000 kept, all 8 quotas met, 0 capture errors). The analysis is in `docs/phase2-real-clean-drops.md`.
+- **Restarts and discarded reserve assignments** (decided on PR #102: restart fresh). The capture was restarted twice from the same sample, after the crashes fixed in #101 and #103.
+  - **First restart** (`restart-20261222T144927Z`): the partial run had no reserve assignments.
+  - **Second restart** (`restart-20261222T191559Z`): reserve assignments discarded at restart; pages quarantined in the final area, never viewed or scored.
+    - The list is `configs/phase2/real_clean/discarded_reserves_restart-20261222T191559Z.csv`, SHA-256 `c64d751f29717c9231aa443e2e28bfec0468d36e89c9d0b96c642affd583882b`: 1,052 rows of domain, cell, portion, status and replaces.
+    - **Two kinds of domain are withheld.** 285 rows that were kept final in the partial run show `(withheld: final)`. 86 `domain` values and 9 `replaces` values have no dev-side record in the finished run, so they may be final pages now; they show `(withheld: possibly final now)`. The repository never holds final domains. The full list is in the final quarantine (`reserves_full.csv`).
+    - **By status:** kept 420, robots-unavailable 295, http-error 166, off-domain redirect 88, robots-disallowed 36, no-eligible-inner-link 23, timeout 13, network-error 6, near-blank 5.
+    - **By cell** (rows; kept):
+      - top10k/home/dev 140; 51
+      - top10k/home/final 294; 127
+      - top10k/inner/dev 145; 60
+      - top10k/inner/final 315; 108
+      - tail/home/dev 22; 13
+      - tail/home/final 55; 28
+      - tail/inner/dev 29; 11
+      - tail/inner/final 52; 22
+- **Test 12 (contact sheet of dev pages): passed** (the human, 2026-12-23). Real, varied pages; cookie banners present as intended; no blank pages, error pages or attacks seen.
+- **Limitations**, stated with the real-clean results:
+  1. **403 bot walls:** 903 `http-error` 403 drops (12.5% of attempts). Bot-protected sites are under-represented, so the real-clean FPR is likely optimistic for them.
+  2. **Trust-store exclusion:**
+     - About 3% of attempts, about 210 domains (95% CI roughly 125–295), leaning toward education and government. `fetch_robots` uses Python's default trust store (macOS `/etc/ssl/cert.pem`, 128 roots), which lacked their roots, so they were dropped as `robots-unavailable`. Chromium would have loaded them.
+     - Measured by a robots.txt re-fetch of 200 seeded `robots-unavailable` domains (`scripts/phase2_robots_probe.py`): about 84% genuine site behaviour (DNS 49.5%, nothing listening 15%, bad TLS or certificates 17%); 10.5% fixed by certifi; 5% other client-specific.
+  3. **Blocklist misses:** the UT1 adult blocklist missed at least one adult site (seen on the dev contact sheet). No post-hoc drops: the exclusion rule is the blocklist only, and the screenshots stay private.
+  4. **Gambling sites are allowed.**
+  5. **Unrecorded error text:** `robots-unavailable` and `http-error` records keep no reason beyond the HTTP status.
+- **Why:** the drops are mostly genuine site behaviour. The trust-store bias is small next to the 403 effect, which a fix would not touch, and fixing it means a re-capture, which the spec treats as a new set version. Fixes for any future version: issue #106 (certifi or truststore for robots; record the robots and HTTP error text).
+- **Alternatives considered:**
+  - Re-capture now as `real_clean_v2` with certifi. Rejected: another multi-hour run for about 3% of attempts, with the larger 403 bias unchanged.
+  - Dropping the adult site post hoc. Rejected: it would add a rule after looking at the pages.

@@ -1,0 +1,148 @@
+{
+ "set": "real_clean_v1",
+ "tranco_list_id": "79Z6X",
+ "tranco_date": "2026-12-21",
+ "tranco_sha256": "3f5a22c993f2fe04553089cfb6fbff3364712d5909c99b80062cf7b780819bce",
+ "blocklist": "UT1 adult",
+ "blocklist_version": "downloaded-2026-12-21",
+ "blocklist_sha256": "200b71d5226e049720e7a2ea8e589841f7086d0fae8889ca244933890a3d5698",
+ "psl_version": "publicsuffix/list@d05b01ec35110f1268d564f005a2b9d9eb48b9b0 (2026-12-21T16:46:23Z)",
+ "psl_sha256": "47ec241f7cd39f4a6600aef3ac9c7ccfaa4a4125013b26f5a7e39da9a42f6194",
+ "seed": 20261222,
+ "size": 3000,
+ "final_share": "2/3",
+ "playwright_version": "1.65.2",
+ "chromium_version": "159.0.8154.6",
+ "page_user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36",
+ "robots_user_agent": "Mozilla/5.0 (compatible; research-crawler/1.0)",
+ "os": "macOS-27.0.1-arm64-arm-64bit",
+ "git_commit": "31918a3572994fedc028a95b82ffc7ed3eef974f",
+ "git_dirty": false,
+ "capture_window": {
+  "first": "2026-12-22T19:17:09Z",
+  "last": "2026-12-22T23:36:01Z"
+ },
+ "settings": {
+  "viewport": {
+   "width": 1280,
+   "height": 800
+  },
+  "device_scale_factor": 1,
+  "locale": "en-US",
+  "timezone": "UTC",
+  "wait": "load, then up to 10 s network idle, then 2 s",
+  "load_timeout_s": 30,
+  "screenshot": "viewport png",
+  "html": "page.content()",
+  "retries": "1 on network error",
+  "service_workers": "block"
+ },
+ "kept": {
+  "top10k/home/final": 500,
+  "top10k/home/dev": 250,
+  "top10k/inner/final": 500,
+  "top10k/inner/dev": 250,
+  "tail/home/final": 500,
+  "tail/home/dev": 250,
+  "tail/inner/final": 500,
+  "tail/inner/dev": 250
+ },
+ "drops": {
+  "bot-wall": {
+   "top10k/home/dev": 1,
+   "top10k/home/final": 1,
+   "top10k/inner/final": 1,
+   "tail/home/final": 1,
+   "tail/inner/dev": 1
+  },
+  "http-error": {
+   "top10k/inner/final": 252,
+   "top10k/home/dev": 79,
+   "top10k/inner/dev": 97,
+   "top10k/home/final": 186,
+   "tail/home/final": 128,
+   "tail/inner/dev": 84,
+   "tail/inner/final": 225,
+   "tail/home/dev": 58
+  },
+  "near-blank": {
+   "top10k/home/dev": 6,
+   "top10k/home/final": 8,
+   "top10k/inner/dev": 3,
+   "tail/home/final": 13,
+   "tail/inner/dev": 2,
+   "tail/home/dev": 4,
+   "tail/inner/final": 4
+  },
+  "network-error": {
+   "top10k/home/final": 3,
+   "top10k/inner/final": 5,
+   "top10k/home/dev": 1,
+   "top10k/inner/dev": 3,
+   "tail/home/final": 4,
+   "tail/inner/final": 3,
+   "tail/inner/dev": 3
+  },
+  "no-eligible-inner-link": {
+   "top10k/inner/dev": 28,
+   "top10k/inner/final": 55,
+   "tail/inner/dev": 35,
+   "tail/inner/final": 64
+  },
+  "off-domain redirect": {
+   "top10k/home/final": 106,
+   "top10k/inner/final": 113,
+   "top10k/home/dev": 56,
+   "top10k/inner/dev": 49,
+   "tail/inner/dev": 19,
+   "tail/home/dev": 23,
+   "tail/home/final": 49,
+   "tail/inner/final": 71
+  },
+  "robots-disallowed": {
+   "top10k/inner/dev": 15,
+   "top10k/home/final": 26,
+   "top10k/inner/final": 31,
+   "top10k/home/dev": 11,
+   "tail/home/final": 72,
+   "tail/home/dev": 27,
+   "tail/inner/final": 65,
+   "tail/inner/dev": 43
+  },
+  "robots-unavailable": {
+   "top10k/home/dev": 173,
+   "top10k/inner/final": 344,
+   "top10k/home/final": 339,
+   "top10k/inner/dev": 189,
+   "tail/home/final": 288,
+   "tail/inner/final": 366,
+   "tail/inner/dev": 172,
+   "tail/home/dev": 122
+  },
+  "timeout": {
+   "top10k/home/dev": 9,
+   "top10k/home/final": 12,
+   "top10k/inner/final": 13,
+   "top10k/inner/dev": 6,
+   "tail/home/final": 10,
+   "tail/inner/final": 21,
+   "tail/home/dev": 4,
+   "tail/inner/dev": 5
+  }
+ },
+ "capture_errors": {
+  "count": 0,
+  "attempts": 7207,
+  "share": 0.0,
+  "review_threshold": 0.01,
+  "flag_for_review": false
+ },
+ "sample_json_sha256": "58d86089003bb065c2b25b63982f103c82c2e0bb71d3a502e6f841d74af9fecd",
+ "assignment_dev_sha256": "b1d3fb17dcdee0c2888027886713e940f9bd13e0f7d14a9ab4ef8df635f8c62c",
+ "assignment_final_sha256": "41bbaf0dde979407384864e609e974c6deecf8f36575865118c18a9141d6d12f",
+ "sites_csv_sha256": "f6f7002a0b91025fd8ff87ae1bb861b3702bddde5557573dee7c2ea825993d7e",
+ "sites_final_csv_sha256": "d40cb7ef696493084f36fb73439ec73db5c9a673ce0da1132fc3c1ef14fccd00",
+ "dev_manifest_sha256": "a87596cf3b02bc62a8b847e0b23c36fb047f9b69c39a6c31e95f3cafc559ab4e",
+ "final_manifest_sha256": "b1a79d28d15e5ec18a7518c446daf8f9acb936ddc2b503ce4aab25528d7e8e54",
+ "written_at": "2026-12-22T23:36:06Z"
+}
