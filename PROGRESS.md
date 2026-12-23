@@ -1027,7 +1027,7 @@ Format:
 - **Next:** Review re-check and the human’s test run.
 - **Blockers:** None.
 
-## PR #PRNUM — issue-115-review-policy — 2026-12-23
+## PR #116 — issue-115-review-policy — 2026-12-23
 - **Done:** Review policy by role instead of by name: AGENTS.md rules 6 and 7, Definition of done and Lesson 3; a diff-read line in the PR template; matching team lines in ROADMAP.md; DECISIONS entry. Docs only.
 - **Next:** Codex review (Claude Code built this PR); the human merges. DECISIONS.md and PROGRESS.md conflict with PR #112 (both add entries at the end); whichever merges second keeps both.
 - **Blockers:** None.
