@@ -9,8 +9,10 @@ Rules for every AI agent (Claude, Gemini, Codex, Copilot, etc.) working in this 
 3. **Never modify data splits.** Train/validation/test splits are fixed once created. Do not regenerate, reshuffle, re-seed, move, or edit them. If a split looks wrong, stop and tell the human.
 4. **Log choices in DECISIONS.md.** Any non-obvious choice (model, hyperparameter, library, threshold, data format, metric) gets a dated entry in [DECISIONS.md](DECISIONS.md) with what was chosen and why.
 5. **Authoring sessions end by updating PROGRESS.md.** If your session changed files on a branch, update [PROGRESS.md](PROGRESS.md) before you stop: what was done, what's left, and anything blocking. Keep **one entry per PR**: update that PR's entry rather than adding another. A PROGRESS.md update may be its own commit in the PR.
-6. **Codex reviews on GitHub and edits nothing.** Codex posts one GitHub review per round with `gh pr review <n> --comment`, each finding tagged P1, P2 or P3. It never edits files (including PROGRESS.md) and never commits.
-7. **Codex is the only independent reviewer.** Agents do not start extra reviewer subagents.
+6. **Roles, not names.** For each PR one agent builds and a different agent reviews. Codex or Claude Code can take either role, never both on the same PR.
+   - **The reviewer is comment-only.** It posts one GitHub review per round with `gh pr review <n> --comment`, names the commit it reviewed, and tags each finding P1, P2 or P3. It never edits files (including PROGRESS.md) and never commits.
+   - **Codex as builder** edits files and runs tests; the human runs the git commands (Codex's sandbox keeps `.git` read-only).
+7. **The PR's reviewer is its only independent reviewer.** Agents do not start extra reviewer subagents. **The advisor** is the separate Claude chat that plans and checks; it reads the repo and never edits it.
 8. **Sync before editing.** Run `git pull --ff-only` before editing an existing branch; the human may have pushed to it.
 9. **Historical plans are frozen; ROADMAP.md is living.** PLAN.md and merged specs are frozen; later changes go to the spec and DECISIONS.md. ROADMAP.md is living: phase changes ('Now') and targets are updated there by PR.
 10. **New specs start from [docs/specs/TEMPLATE.md](docs/specs/TEMPLATE.md).** Fill every required heading.
@@ -23,14 +25,19 @@ Rules for every AI agent (Claude, Gemini, Codex, Copilot, etc.) working in this 
 A PR is done only when all of these are true:
 
 1. `uv run pytest` passes, run by the human in their own terminal.
-2. Codex has reviewed the PR; findings are handled per the severity rule (P1/P2 fixed, P3 at the human's discretion).
-3. The human has read the diff and filled in the PR's **Human review** block (what changed / why / what could break).
+2. An agent that did not build the PR has reviewed it (rule 6); findings are handled per the severity rule (P1/P2 fixed, P3 at the human's discretion).
+3. The human has read the diff and filled in the PR's **Human review** block (what changed / why / what could break, and the diff read if there was one).
 4. PROGRESS.md is updated.
 5. Only the human merges. Agents may open PRs but never merge.
 
 Review findings: P1 and P2 must be fixed before merge; P3 is optional at the human's discretion.
 
-One review round per PR plus one re-check of the fixes. After that the human merges; later findings go to a follow-up issue if they matter.
+One review round per PR. What happens after the fixes depends on that review:
+
+- **It had a P1:** the reviewer re-checks the fixes, once.
+- **It had no P1:** no re-check is required. The human or the advisor reads the diff from the reviewed commit to the head and notes it in the Human review block (reviewed commit → head, who read it).
+
+After that the human merges; later findings go to a follow-up issue if they matter.
 
 ## Project basics
 
@@ -46,7 +53,7 @@ Repeatable mistakes found in review, one line each (rule 13). Read them before s
 
 1. **Sync every group:** `uv sync --group dev --group ml --group demo --group ocr --group hf --group api`. Plain `uv sync` removes the groups and breaks the tests. (`agent` conflicts with `ml`; sync it on its own, on Colab.)
 2. **One agent per working folder:** a second agent works in its own git worktree. Existing branch: `git worktree add ../promptshield-issue-N issue-N-<name>`. New issue: `git worktree add -b issue-N-<name> ../promptshield-issue-N main`.
-3. **Merge the commit that was reviewed:** before merging, check that the PR's latest commit (`gh pr view N --json headRefOid`) is the commit named in the latest Codex review or re-check. From the CLI, merge with `gh pr merge N --match-head-commit <sha>`.
+3. **Merge the commit that was reviewed:** before merging, check that the PR's latest commit (`gh pr view N --json headRefOid`) is the commit named in the latest review or re-check, or, when that review had no P1, the head of the diff read noted in the Human review block. A later push needs a new check in the same way. From the CLI, merge with `gh pr merge N --match-head-commit <sha>`.
 4. **Claim only what was measured:** state a direction or a cause only with evidence for it; otherwise write "unknown".
 5. **Long runs wrap each item in an error boundary:** an item that fails is recorded and the run goes on. Persistence and integrity failures (a record write, an assignment conflict, a hash mismatch) stop the run. A bug fix during a long capture means a restart.
 6. **Enforce what the output claims:** a property that a manifest or spec states ("network blocked", "attack visible") is enforced by code that fails the item, with a test, not only recorded or assumed.
