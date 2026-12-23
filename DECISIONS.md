@@ -2497,3 +2497,12 @@ Format:
 - **Inventory hash:** both split files carry `inventory_sha256`, one hash over every item and file with its side, taken from the inputs. It is checked on every load. Before, a final row lost from the file would have silently left the dev guard.
 - **Exact real-clean manifests:** every page needs both its PNG and its HTML, identical pages are counted one by one, and a file that is neither a page nor one of the capture's own lists is refused. Before, a second copy of a page or a lone HTML file passed.
 - **Split read from the commit:** with `--final`, both split files are parsed from the bytes at `HEAD`, the same bytes whose hash is checked. Before, membership came from the checkout, which git can convert without showing a change.
+
+## 2026-12-23 — Phase 2 split frozen: `phase2_dev_v1` and `phase2_final_v1` (issue #114)
+
+- **Decision:** the human ran `plan` at commit `949e23e`. From this commit on, both files are frozen (AGENTS.md rule 3).
+  - `configs/splits/phase2_dev_v1.json`: `25bab3ad7df1417f85310cb22850da16605ecb3e9392fffe36bfaa88f4abd85b`
+  - `configs/splits/phase2_final_v1.json`: `ce4a2271159197ff0bd7e5d6278286e93e67b524bf810e75d332d5e56f458d17`
+- **Checked by the agent:** the WAInjectBench and VPI-Bench parts are the same as in the rehearsal, item by item. Real clean: 1,000 dev and 2,000 final pages (1,997 unique); 3 screenshots and 2 HTML files are on both sides. The real-clean dev manifest passes the guard. Neither file holds a final domain, a URL or a prompt.
+- **Limitation, accepted by the human: dev VPI-Bench has only 2 of the 20 groups** (163 of 306 cases). The seed is not re-rolled: a new draw would be a choice made after seeing the result.
+- **Not done yet:** no dev or final item has been copied.
