@@ -1033,7 +1033,7 @@ Format:
 - **Next:** the human or the advisor reads the diff from 83b0462 to the head and notes it in the Human review block; the human merges.
 - **Blockers:** None.
 
-## PR #TBD — issue-114-split-builder — 2026-12-23
+## PR #117 — issue-114-split-builder — 2026-12-23
 - **Done:** Phase 2 follow-up 5, code and rules.
   - Held-out WAInjectBench types drawn: **EIA and VWA-adv**. The rule and seed were committed before the draw.
   - `promptshield.phase2.split`: `match`, `plan`, `copy --portion dev|final`; unique-image weights and recall for VPI-Bench.
