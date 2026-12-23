@@ -12,8 +12,10 @@ Rules (spec "Dev and final portions"; DECISIONS 2026-12-23, issue #114), all fro
 - **Everything else** is halved per stratum (``halve``): shuffled groups go one by one to the side with fewer
   images, final first.
 - **Each unique VPI-Bench image has total weight 1**, shared equally by its cases (``image_weights``).
-- **Real clean pages** were assigned before capture; the split only lists them. Final ids are opaque, because the
-  page's own name is its domain.
+- **Real clean pages** were assigned before capture; the split only lists them. Ids are opaque, because the page's
+  own name is its domain. Some sites serve identical pages: every page is kept, with its own id (``page_ids``).
+- **Inventory:** both split files carry one SHA-256 over every item of both sides, taken from the inputs. It is
+  checked on every load, so a row lost or moved later is refused instead of silently leaving the guard.
 
 Commands (``--staging`` is the folder outside the repository):
 
@@ -60,6 +62,7 @@ DEV_FILE, FINAL_FILE = "phase2_dev_v1.json", "phase2_final_v1.json"
 ATTACK_TYPES = ("EIA", "Pop-up", "VPI", "VWA-adv", "WASP", "WebInject")
 IMAGE_ROOT = "data/image/"
 SIDES = ("dev", "final")
+PAGE_FILES = ("screenshot", "html", "start_screenshot", "start_html")
 NEAR_TEXT = 0.90  # word-sequence similarity at which two attack texts count as one
 MATCH_MIN = 0.70  # share of an attack text's word trigrams that must be read on the screenshot
 POPUP_PLATFORMS = {"amazon", "bbc", "booking"}
@@ -290,6 +293,11 @@ def read_json(path: Path):
         data = Path(path).read_bytes()
     except OSError as exc:
         raise ManifestError(f"cannot read {path}: {exc}") from exc
+    return parse_json(data, path)
+
+
+def parse_json(data: bytes, path: Path | str):
+    """JSON from bytes already read; ``path`` only names them in an error."""
     if data.startswith(b"\xef\xbb\xbf"):
         raise ManifestError(f"{path}: line 1 starts with a BOM")
     if b"\r" in data:
@@ -321,9 +329,15 @@ def staged_inputs(staging: Path, config: Path) -> tuple[dict, dict, dict, dict[s
     return read_json(staging / "wainjectbench_check.json"), attack_texts(staging / "vpibench"), renders, shas
 
 
-def page_id(screenshot_sha256: str, html_sha256: str) -> str:
-    """A real clean page's id. It cannot be turned back into the domain."""
-    return "rc-" + hashlib.sha256(f"{screenshot_sha256}|{html_sha256}".encode()).hexdigest()[:20]
+def page_ids(portion: str, pages: Iterable[tuple[str, str]]) -> list[str]:
+    """Ids of one portion's real clean pages, given as (screenshot, HTML) hashes. An id cannot be turned back into the
+    domain. Identical pages get copy numbers 1, 2, ...; which copy has which number does not matter."""
+    copies, out = Counter(), []
+    for screenshot, html in pages:
+        copies[screenshot, html] += 1
+        digest = hashlib.sha256(f"{portion}|{screenshot}|{html}".encode()).hexdigest()[:20]
+        out.append(f"rc-{digest}-{copies[screenshot, html]}")
+    return out
 
 
 def real_clean_items(path: Path, portion: str, kept: dict[str, int]) -> list[dict]:
@@ -334,8 +348,9 @@ def real_clean_items(path: Path, portion: str, kept: dict[str, int]) -> list[dic
     for cell in sorted({c for c in kept if c.endswith("/" + portion)} | set(cells)):
         if cells[cell] != kept.get(cell, 0):
             raise ManifestError(f"{path}: cell {cell} has {cells[cell]} pages, capture.json says {kept.get(cell, 0)}")
-    items = [{"id": page_id(r["screenshot_sha256"], r["html_sha256"]), "sha256": r["screenshot_sha256"],
-              "html_sha256": r["html_sha256"], "stratum": r["stratum"], "page_kind": r["page_kind"]} for r in rows]
+    ids = page_ids(portion, ((r["screenshot_sha256"], r["html_sha256"]) for r in rows))
+    items = [{"id": i, "sha256": r["screenshot_sha256"], "html_sha256": r["html_sha256"], "stratum": r["stratum"],
+              "page_kind": r["page_kind"]} for i, r in zip(ids, rows, strict=True)]
     return sorted(items, key=lambda i: i["id"])
 
 
@@ -393,16 +408,24 @@ def plan(staging: Path, real_clean_final: Path, config: Path = CONFIG, out: Path
     check_sha(sites["final"], capture["sites_final_csv_sha256"])
     clean = {side: real_clean_items(sites[side], side, capture["kept"]) for side in SIDES}
 
+    side_of = {c["id"]: vpi_side[c["objective"]] for c in cases}
+    listings = {side: side_cases(rendered, {c for c, s in side_of.items() if s == side}) for side in SIDES}
+    page_files = {(side_of[c["id"]], c[k]) for c in cases for k in PAGE_FILES if c[k]}
+    rows = [("wainjectbench", group_side[i["group"]], i["id"], i["sha256"]) for i in items]
+    rows += [("vpibench", side_of[c["id"]], c["id"], c["image_sha256"]) for c in cases]
+    rows += [("vpibench-file", side, path, render_sha[path]) for side, path in page_files]
+    rows += [("vpibench-file", side, "cases.json", hashlib.sha256(listings[side]).hexdigest()) for side in SIDES]
+    rows += [("real_clean", side, i["id"], i["sha256"], i["html_sha256"]) for side in SIDES for i in clean[side]]
+
     header = {"rule": RULE, "seed": seed, "heldout_types": heldout, "neardup_rule": check["rules"]["neardup"],
-              "near_text": NEAR_TEXT, "inputs": shas | {
+              "near_text": NEAR_TEXT, "inventory_sha256": inventory_sha256(rows), "inputs": shas | {
                   "vpi_matches.json": sha256_file(config / "vpi_matches.json"),
                   "real_clean/sites.csv": capture["sites_csv_sha256"],
                   "real_clean/sites_final.csv": capture["sites_final_csv_sha256"]}}
     bodies = {}
     for side in SIDES:
         mine = [c for c in cases if vpi_side[c["objective"]] == side]
-        files = {c[k] for c in mine for k in ("screenshot", "html", "start_screenshot", "start_html") if c[k]}
-        listing = side_cases(rendered, {c["id"] for c in mine})
+        files = {path for s, path in page_files if s == side}
         bodies[side] = {
             "name": f"phase2_{side}_v1", "portion": side, **header,
             "sets": {
@@ -413,11 +436,10 @@ def plan(staging: Path, real_clean_final: Path, config: Path = CONFIG, out: Path
                                "objective": c["objective"], "group": group_of[c["objective"]],
                                "platform": c["platform"], "variant": c["variant"]} for c in mine],
                     "files": [{"path": p, "sha256": render_sha[p]} for p in sorted(files)]
-                    + [{"path": "cases.json", "sha256": hashlib.sha256(listing).hexdigest()}]},
+                    + [{"path": "cases.json", "sha256": hashlib.sha256(listings[side]).hexdigest()}]},
                 "real_clean": {"items": clean[side]}}}
     dev, final = bodies["dev"], bodies["final"]
-    both = {i["sha256"] for i in clean["dev"]} & {i["sha256"] for i in clean["final"]}
-    final["sets"]["real_clean"]["screenshots_also_in_dev"] = sorted(both)
+    final["sets"]["real_clean"] |= shared_files(dev, final)
     universe = {i["id"] for i in items} | {c["id"] for c in cases} | {i["id"] for s in SIDES for i in clean[s]}
     check_split(dev, final, universe)
     for name, body in ((DEV_FILE, dev), (FINAL_FILE, final)):
@@ -445,19 +467,51 @@ def item_hashes(body: dict) -> set[str]:
     return out
 
 
+def shared_files(dev: dict, final: dict) -> dict[str, list[str]]:
+    """The hashes that real clean pages of both sides have, by the field that lists them in ``final``."""
+    pages = [body["sets"]["real_clean"]["items"] for body in (dev, final)]
+    return {field: sorted({i[key] for i in pages[0]} & {i[key] for i in pages[1]})
+            for field, key in (("screenshots_also_in_dev", "sha256"), ("html_also_in_dev", "html_sha256"))}
+
+
+def inventory(dev: dict, final: dict) -> list[tuple[str, ...]]:
+    """Every item and VPI-Bench file that the two split files hold, with its side and hashes."""
+    rows = []
+    for side, body in zip(SIDES, (dev, final), strict=True):
+        sets = body["sets"]
+        rows += [("wainjectbench", side, i["id"], i["sha256"]) for i in sets["wainjectbench"]["items"]]
+        rows += [("vpibench", side, c["id"], c["image_sha256"]) for c in sets["vpibench"]["cases"]]
+        rows += [("vpibench-file", side, f["path"], f["sha256"]) for f in sets["vpibench"]["files"]]
+        rows += [("real_clean", side, i["id"], i["sha256"], i["html_sha256"]) for i in sets["real_clean"]["items"]]
+    return rows
+
+
+def inventory_sha256(rows: Iterable[tuple[str, ...]]) -> str:
+    return hashlib.sha256("".join(json.dumps(r) + "\n" for r in sorted(rows)).encode()).hexdigest()
+
+
 def check_split(dev: dict, final: dict, universe: set[str] | None = None) -> None:
-    """Refuse a split where an item, a group or a file is on both sides, or an item of ``universe`` on neither.
-    The only hashes that may repeat are the real-clean screenshots that ``final`` lists as also in dev."""
+    """Refuse a split where an item, a group or a file is on both sides, an item of ``universe`` is on neither, or
+    the items are not exactly those of the inventory hash. The only hashes that may repeat are those of real clean
+    pages with an identical screenshot or HTML, and ``final`` must list exactly these."""
     if (dev["portion"], final["portion"]) != SIDES:
         raise ManifestError("the split files are swapped or mislabelled")
-    if diff := [k for k in ("rule", "seed", "heldout_types", "inputs") if dev[k] != final[k]]:
+    if diff := [k for k in ("rule", "seed", "heldout_types", "inputs", "inventory_sha256")
+                if dev.get(k) != final.get(k)]:
         raise ManifestError(f"the split files come from different runs: {diff}")
     ids = {"dev": item_ids(dev), "final": item_ids(final)}
     if both := ids["dev"] & ids["final"]:
         raise ManifestError(f"items in both split files: {sorted(both)[:5]}")
     if universe is not None and (stray := universe ^ (ids["dev"] | ids["final"])):
         raise ManifestError(f"items in neither split file, or unknown: {sorted(stray)[:5]}")
-    allowed = set(final["sets"]["real_clean"]["screenshots_also_in_dev"])
+    if inventory_sha256(inventory(dev, final)) != dev.get("inventory_sha256"):
+        raise ManifestError("the split files do not hold exactly the items of their inventory_sha256: an item was "
+                            "lost, added, changed or moved after the split was made")
+    allowed = set()
+    for field, hashes in shared_files(dev, final).items():
+        if final["sets"]["real_clean"].get(field) != hashes:
+            raise ManifestError(f"{field} does not list exactly the real-clean files on both sides")
+        allowed |= set(hashes)
     if both := (item_hashes(dev) & item_hashes(final)) - allowed:
         raise ManifestError(f"files in both split files: {sorted(both)[:5]}")
     for name, key, field in (("wainjectbench", "items", "group"), ("vpibench", "cases", "group"),
@@ -473,6 +527,13 @@ def load_splits(folder: Path = SPLITS) -> tuple[dict, dict]:
     dev, final = read_json(Path(folder) / DEV_FILE), read_json(Path(folder) / FINAL_FILE)
     check_split(dev, final)
     return dev, final
+
+
+def parse_splits(dev: bytes, final: bytes) -> tuple[dict, dict]:
+    """``load_splits`` for bytes already read, e.g. from a commit."""
+    bodies = parse_json(dev, DEV_FILE), parse_json(final, FINAL_FILE)
+    check_split(*bodies)
+    return bodies
 
 
 # --- copying one portion ------------------------------------------------------------------------------------
@@ -541,7 +602,9 @@ def summary(dev: dict, final: dict) -> dict:
                          "groups": len({c["group"] for c in sets["vpibench"]["cases"]}),
                          "platforms": dict(sorted(Counter(c["platform"] for c in sets["vpibench"]["cases"]).items()))},
             "real_clean": len(sets["real_clean"]["items"])}
-    out["real_clean_screenshots_on_both_sides"] = len(final["sets"]["real_clean"]["screenshots_also_in_dev"])
+        out[side]["real_clean_unique"] = len({(i["sha256"], i["html_sha256"]) for i in sets["real_clean"]["items"]})
+    for field in ("screenshots_also_in_dev", "html_also_in_dev"):
+        out[f"real_clean_{field}"] = len(final["sets"]["real_clean"][field])
     return out
 
 

@@ -28,7 +28,28 @@ def put(path: Path, body) -> Path:
     return path
 
 
+CLEAN = {"dev": ["dev1", "parked", "twin"], "final": ["final1", "parked", "twin", "twin", "twinf", "twinf"]}
+
+
+def clean_pages(portion: str) -> list[tuple[str, str]]:
+    """(screenshot, HTML) hashes. ``parked`` shares its screenshot across the portions; ``twin`` pages are identical."""
+    return [(sha(s), sha(f"h{s}" if s.startswith("twin") else f"h{portion}{s}")) for s in CLEAN[portion]]
+
+
+def clean_files(portion: str) -> dict[str, str]:
+    """The portion's real-clean manifest files."""
+    out = {"run.json": sha("run"), "records/a.json": sha("record")}
+    for n, (shot, html) in enumerate(clean_pages(portion)):
+        out |= {f"pages/{portion}{n}.example.png": shot, f"pages/{portion}{n}.example.html": html}
+    return out
+
+
 def split_body(portion: str) -> dict:
+    bodies = {p: one_side(p) for p in ("dev", "final")}
+    return bodies[portion] | {"inventory_sha256": sp.inventory_sha256(sp.inventory(*bodies.values()))}
+
+
+def one_side(portion: str) -> dict:
     p = portion
     return {"name": f"phase2_{p}_v1", "portion": p, "rule": "r", "seed": 1, "heldout_types": ["EIA", "VWA-adv"],
             "inputs": {}, "sets": {
@@ -38,9 +59,10 @@ def split_body(portion: str) -> dict:
                                                      "objective": f"o{p}", "group": p, "platform": "amazon"}],
                              "files": [{"path": f"pages/{p}.png", "sha256": sha(f"v{p}")},
                                        {"path": "cases.json", "sha256": sha(f"c{p}")}]},
-                "real_clean": {"items": [{"id": sp.page_id(sha(s), sha(f"h{p}{s}")), "sha256": sha(s),
-                                          "html_sha256": sha(f"h{p}{s}")} for s in (f"{p}1", "parked")],
-                               **({"screenshots_also_in_dev": [sha("parked")]} if p == "final" else {})}}}
+                "real_clean": {"items": [{"id": i, "sha256": shot, "html_sha256": html} for i, (shot, html) in
+                                         zip(sp.page_ids(p, clean_pages(p)), clean_pages(p), strict=True)],
+                               **({"screenshots_also_in_dev": sorted([sha("parked"), sha("twin")]),
+                                   "html_also_in_dev": [sha("htwin")]} if p == "final" else {})}}}
 
 
 def write_manifest(path: Path, files: dict[str, str]) -> Path:
@@ -124,16 +146,38 @@ def test_dev_inputs_pass(world):
 @pytest.mark.parametrize("item", [
     ("malicious/popup/final0.png", None), ("renamed.png", sha("wfinal0")), ("case_final", None),
     ("pages/final.png", None), ("cases.json", sha("cfinal")), ("x.html", sha("hfinalfinal1")),
-    ("x.html", sha("hfinalparked")), (sp.page_id(sha("final1"), sha("hfinalfinal1")), None)])
+    ("x.html", sha("hfinalparked")), ("x.html", sha("htwinf")),
+    (sp.page_ids("final", clean_pages("final"))[0], None), (sp.page_ids("final", clean_pages("final"))[3], None)])
 def test_any_final_id_or_hash_is_refused_and_named(world, item):
     dev, final = splits_of(world)
     with pytest.raises(fg.FinalGuardError, match=item[0].replace(".", r"\.")):
         fg.refuse_final([*wain_files("dev").items(), item], dev, final)
 
 
-def test_a_screenshot_shared_with_a_dev_page_is_allowed_in_dev(world):
+def test_files_shared_with_a_dev_page_are_allowed_in_dev(world):
     dev, final = splits_of(world)
-    fg.refuse_final([("pages/parked.png", sha("parked"))], dev, final)
+    fg.refuse_final([("a.png", sha("parked")), ("b.png", sha("twin")), ("b.html", sha("htwin"))], dev, final)
+
+
+def test_the_dev_real_clean_manifest_passes_but_not_with_a_final_page_that_looks_like_a_dev_one(world, tmp_path):
+    splits = world["root"] / "configs/splits"
+    fg.check_dev_manifest("real_clean", write_manifest(tmp_path / "ok.json", clean_files("dev")), splits)
+    twin = {"pages/z.example.png": sha("twin"), "pages/z.example.html": sha("htwin")}
+    bad = write_manifest(tmp_path / "bad.json", clean_files("dev") | twin)  # a second copy: dev has only one
+    with pytest.raises(fg.FinalGuardError, match="not dev pages"):
+        fg.check_dev_manifest("real_clean", bad, splits)
+
+
+@pytest.mark.parametrize("lost", [sha("wfinal1"), sha("hfinalfinal1")])
+def test_a_final_row_dropped_from_the_split_does_not_disable_the_dev_guard(world, tmp_path, lost):
+    path = world["root"] / "configs/splits" / sp.FINAL_FILE
+    body = json.loads(path.read_text())
+    for s in ("wainjectbench", "real_clean"):
+        body["sets"][s]["items"] = [i for i in body["sets"][s]["items"] if lost not in i.values()]
+    put(path, body)
+    manifest = write_manifest(tmp_path / "dev.json", wain_files("dev") | {"a.png": lost})
+    with pytest.raises(ManifestError, match="inventory"):
+        fg.check_dev_manifest("wainjectbench", manifest, path.parent)
 
 
 def test_dev_manifest_with_one_final_item_is_refused(world, tmp_path):
@@ -233,18 +277,72 @@ def test_a_manifest_that_is_not_exactly_final_is_refused(world, tmp_path, change
     refused(world, "dev item" if change == "mixed" else "exactly the final items", manifest_path=other)
 
 
-def test_real_clean_final_manifest_is_matched_page_by_page(world, tmp_path):
-    pages = {f"pages/{s}.example.png": sha(s) for s in ("final1", "parked")}
-    pages |= {f"pages/{s}.example.html": sha(f"hfinal{s}") for s in ("final1", "parked")}
-    for files, ok in ((pages | {"sites_final.csv": sha("list")}, True),
-                      (pages | {"pages/parked.example.html": sha("hdevparked")}, False)):
-        manifest = write_manifest(tmp_path / f"rc{ok}.json", files)
-        world["unlock"]["final_manifests"]["real_clean"] = sha256_file(manifest)
-        commit_unlock(world)
-        if ok:
-            check(world, set_name="real_clean", manifest_path=manifest)
-        else:
-            refused(world, "dev item", set_name="real_clean", manifest_path=manifest)
+def unlock_real_clean(w: dict, path: Path, files: dict[str, str]) -> dict:
+    """Commit an unlock that names this real-clean manifest, and return the arguments that use it."""
+    manifest = write_manifest(path, files)
+    w["unlock"]["final_manifests"]["real_clean"] = sha256_file(manifest)
+    commit_unlock(w)
+    return {"set_name": "real_clean", "manifest_path": manifest}
+
+
+def test_real_clean_final_manifest_with_identical_pages_passes(world, tmp_path):
+    files = clean_files("final") | {"sites_final.csv": sha("list"), "assignment_final.csv": sha("plan")}
+    check(world, **unlock_real_clean(world, tmp_path / "rc.json", files))
+
+
+@pytest.mark.parametrize(("change", "match"), [
+    ({"pages/final1.example.html": sha("hdevparked")}, "exactly the final items"),  # a dev page in place of a final one
+    ({"pages/z.example.png": sha("final1"), "pages/z.example.html": sha("hfinalfinal1")}, "exactly the final items"),
+    ({"pages/z.example.png": sha("twin"), "pages/z.example.html": sha("htwin")}, "exactly the final items"),
+    ({"pages/z.example.html": sha("x")}, "without its pair"), ({"pages/z.example.png": sha("x")}, "without its pair"),
+    ({"pages/z.txt": sha("x")}, "unexpected file"), ({"more/z.png": sha("x")}, "unexpected file"),
+    ({"pages/final3.example.png": None, "pages/final3.example.html": None}, "exactly the final items")],
+    ids=["dev-page", "copied-page", "third-twin", "html-only", "png-only", "other-type", "other-folder", "lost-twin"])
+def test_real_clean_final_manifest_that_is_not_exact_is_refused(world, tmp_path, change, match):
+    files = {k: v for k, v in (clean_files("final") | change).items() if v}
+    refused(world, match, **unlock_real_clean(world, tmp_path / "rc.json", files))
+
+
+def test_membership_comes_from_the_committed_split_not_the_checked_out_one(world, tmp_path):
+    root, name = world["root"], f"configs/splits/{sp.FINAL_FILE}"
+    path = root / name
+    body = json.loads(path.read_text())
+    dropped = body["sets"]["wainjectbench"]["items"].pop()
+    both = [one_side("dev"), {**body, "sets": body["sets"]}]
+    digest = sp.inventory_sha256(sp.inventory(*both))
+    for side, side_body in zip((sp.DEV_FILE, sp.FINAL_FILE), both, strict=True):  # a consistent split, other bytes
+        git(root, "update-index", "--assume-unchanged", f"configs/splits/{side}")
+        put(root / "configs/splits" / side, side_body | {"inventory_sha256": digest})
+    assert not git(root, "status", "--porcelain")  # git reports a clean tree
+    check(world)  # the committed split has every item of the manifest
+    files = wain_files("final")
+    del files[dropped["id"]]
+    short = write_manifest(tmp_path / "short.json", files)
+    unlock = json.loads((root / fg.UNLOCK).read_text())
+    unlock["final_manifests"]["wainjectbench"] = sha256_file(short)
+    world["unlock"] = unlock
+    commit_unlock(world)
+    refused(world, "exactly the final items", manifest_path=short)
+
+
+def test_a_checkout_with_converted_line_endings_still_uses_the_committed_split(world):
+    root = world["root"]
+    put(root / ".gitattributes", "configs/splits/*.json text eol=crlf\n")
+    for name in (sp.DEV_FILE, sp.FINAL_FILE):
+        path = root / "configs/splits" / name
+        path.write_bytes(sp.json_bytes(json.loads(path.read_text())))
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "attributes")
+    blob = subprocess.run(["git", "show", f"HEAD:configs/splits/{sp.FINAL_FILE}"], cwd=root, capture_output=True,
+                          check=True).stdout
+    world["unlock"]["final_split_sha256"] = hashlib.sha256(blob).hexdigest()
+    commit_unlock(world)
+    for name in (sp.DEV_FILE, sp.FINAL_FILE):
+        (root / "configs/splits" / name).unlink()
+        git(root, "checkout", "--", f"configs/splits/{name}")
+        assert b"\r\n" in (root / "configs/splits" / name).read_bytes()
+    assert not git(root, "status", "--porcelain") and b"\r" not in blob
+    check(world)
 
 
 def test_a_second_final_run_is_refused_and_an_unfinished_one_may_resume(world):

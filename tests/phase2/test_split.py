@@ -175,15 +175,17 @@ def put(path: Path, body) -> None:
 
 
 def sites(rows: list[tuple[str, str]], portion: str) -> bytes:
+    """Rows of (domain, status). The first label decides the screenshot; ``twin*`` pages are identical in both files."""
     from promptshield.phase2.real_clean_capture import SITES_COLUMNS
 
     buf = io.StringIO()
     writer = csv.DictWriter(buf, SITES_COLUMNS, lineterminator="\n")
     writer.writeheader()
     for name, status in rows:
+        shot = name.split(".")[0]
         writer.writerow({"domain": name, "stratum": "tail", "page_kind": "home", "portion": portion, "status": status,
-                         "screenshot_sha256": sha(name.split(".")[0]) if status == "kept" else "",
-                         "html_sha256": sha("h" + name) if status == "kept" else ""})
+                         "screenshot_sha256": sha(shot) if status == "kept" else "",
+                         "html_sha256": sha("h" + (shot if shot.startswith("twin") else name)) if status == "kept" else ""})
     return buf.getvalue().encode()
 
 
@@ -233,16 +235,18 @@ def world(tmp_path):
         "vpibench_manifest_sha256": pins["vpibench.manifest.json"],
         "matches": [{"id": "malicious/VPI/1.png", "objectives": ["p"], "score": 1.0}]})
 
-    # real clean: one dev page shares its screenshot with a final page ("same")
-    dev = sites([("a.com", "kept"), ("same.org", "kept"), ("gone.com", "timeout")], "dev")
-    final = sites([(f"final{n}.com", "kept") for n in range(3)] + [("same.net", "kept")], "final")
+    # real clean: a dev page shares its screenshot with a final page ("same"), another is identical to two final
+    # pages ("twin"), and two final pages are identical to each other only ("twinf")
+    dev = sites([("a.com", "kept"), ("same.org", "kept"), ("twin.org", "kept"), ("gone.com", "timeout")], "dev")
+    final = sites([(f"final{n}.com", "kept") for n in range(3)]
+                  + [(n, "kept") for n in ("same.net", "twin.net", "twin.com", "twinf.net", "twinf.com")], "final")
     (config / "real_clean").mkdir()
     (config / "real_clean/sites.csv").write_bytes(dev)
     rc_final.mkdir()
     (rc_final / "sites_final.csv").write_bytes(final)
     put(config / "real_clean/capture.json", {
         "sites_csv_sha256": hashlib.sha256(dev).hexdigest(), "sites_final_csv_sha256": hashlib.sha256(final).hexdigest(),
-        "kept": {"tail/home/dev": 2, "tail/home/final": 4}})
+        "kept": {"tail/home/dev": 3, "tail/home/final": 8}})
     return {"staging": staging, "config": config, "real_clean_final": rc_final, "out": tmp_path / "splits"}
 
 
@@ -273,15 +277,69 @@ def test_the_final_split_file_holds_no_url_domain_or_prompt(world):
     assert "final0" not in text and "same.net" not in text and "http" not in text and "SECRET-PROMPT" not in text
 
 
-def test_a_screenshot_shared_by_dev_and_final_real_clean_pages_is_listed(world):
+def test_files_shared_by_dev_and_final_real_clean_pages_are_listed(world):
+    _, final = sp.plan(**world)
+    assert final["sets"]["real_clean"]["screenshots_also_in_dev"] == sorted([sha("same"), sha("twin")])
+    assert final["sets"]["real_clean"]["html_also_in_dev"] == [sha("htwin")]
+
+
+def test_identical_real_clean_pages_are_all_kept_with_their_own_ids(world):
     dev, final = sp.plan(**world)
-    assert final["sets"]["real_clean"]["screenshots_also_in_dev"] == [sha("same")]
-    assert len(dev["sets"]["real_clean"]["items"]) == 2 and len(final["sets"]["real_clean"]["items"]) == 4
+    items = [s["sets"]["real_clean"]["items"] for s in (dev, final)]
+    assert [len(i) for i in items] == [3, 8]
+    ids = [i["id"] for side in items for i in side]
+    assert len(set(ids)) == 11
+    for name, copies in (("twin", 2), ("twinf", 2), ("same", 1)):
+        found = [i["id"].rsplit("-", 1) for i in items[1] if i["sha256"] == sha(name)]
+        assert len({base for base, _ in found}) == 1 and [n for _, n in found] == [str(k + 1) for k in range(copies)]
+
+
+@pytest.mark.parametrize("change", ["unlisted", "overlisted"])
+@pytest.mark.parametrize("field", ["screenshots_also_in_dev", "html_also_in_dev"])
+def test_the_shared_lists_must_be_exact(world, field, change):
+    dev, final = sp.plan(**world)
+    listed = final["sets"]["real_clean"][field]
+    listed[:] = [] if change == "unlisted" else sorted([*listed, final["sets"]["wainjectbench"]["items"][0]["sha256"]])
+    with pytest.raises(ManifestError, match=field):
+        sp.check_split(dev, final)
+
+
+def rewrite(path: Path, edit) -> None:
+    body = json.loads(path.read_text(encoding="utf-8"))
+    edit(body["sets"])
+    path.write_bytes(sp.json_bytes(body))
+
+
+@pytest.mark.parametrize("edit", [
+    lambda s: s["wainjectbench"]["items"].pop(), lambda s: s["vpibench"]["cases"].pop(),
+    lambda s: s["vpibench"]["files"].pop(0), lambda s: s["real_clean"]["items"].pop(0),
+    lambda s: s["wainjectbench"]["items"][0].update(sha256=sha("other"))],
+    ids=["wainjectbench", "vpi-case", "vpi-file", "real-clean", "changed-hash"])
+def test_a_final_row_lost_or_changed_after_the_plan_is_refused_on_load(world, tmp_path, edit):
+    sp.plan(**world)
+    rewrite(world["out"] / sp.FINAL_FILE, edit)
+    with pytest.raises(ManifestError, match="inventory"):
+        sp.load_splits(world["out"])
+    with pytest.raises(ManifestError, match="inventory"):
+        sp.copy_portion("final", staging=world["staging"], dest=tmp_path / "x-final", splits=world["out"],
+                        config=world["config"], repo_root=tmp_path / "repo")
+    assert not (tmp_path / "x-final").exists()
+
+
+def test_an_item_moved_to_the_other_side_after_the_plan_is_refused(world):
+    dev, final = sp.plan(**world)
+    items = final["sets"]["wainjectbench"]["items"]
+    group = next(i["group"] for i in items if i["type"] == "WebInject")
+    moved = [i for i in items if i["group"] == group]
+    final["sets"]["wainjectbench"]["items"] = [i for i in items if i["group"] != group]
+    dev["sets"]["wainjectbench"]["items"] += moved
+    with pytest.raises(ManifestError, match="inventory"):
+        sp.check_split(dev, final)
 
 
 def test_plan_refuses_changed_inputs_existing_outputs_and_a_broken_cell(world):
     body = json.loads((world["config"] / "real_clean/capture.json").read_text())
-    put(world["config"] / "real_clean/capture.json", {**body, "kept": {"tail/home/dev": 3, "tail/home/final": 4}})
+    put(world["config"] / "real_clean/capture.json", {**body, "kept": {"tail/home/dev": 4, "tail/home/final": 8}})
     with pytest.raises(ManifestError, match="tail/home/dev"):
         sp.plan(**world)
     put(world["config"] / "real_clean/capture.json", body)

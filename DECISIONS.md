@@ -2479,3 +2479,21 @@ Format:
   - **WAInjectBench VPI is all in dev:** its texts belong to the 2 VPI-Bench groups that fell in dev. Final has no WAInjectBench VPI recall; VPI-Bench covers pop-up and message injections there.
   - VPI-Bench dev is mostly form pop-ups (`form*`), and final is mostly file pop-ups (`file*`).
 - **Not changed because of this:** a new seed or draw, or dividing the shared Pop-up pages, would be a choice made after seeing the result.
+
+## 2026-12-23 — Phase 2 split: identical real-clean pages are all kept (issue #114, before the freeze)
+
+- **What happened:** the first real `plan` run stopped on repeated ids. An id was a hash of the screenshot and HTML hashes, and some sites serve byte-identical pages. The capture is right and unchanged.
+- **Counts** (screenshot and HTML both identical): 3 pairs among the 2,000 final pages, so 1,997 are unique. 2 of the pairs are also identical to one dev page each. All 1,000 dev pages differ from each other. All 8 pages are top10k pages of different domains. The two dev copies are generic notice pages of an advertising platform (a domain notice and a privacy policy).
+- **Decision (the human, 2026-12-23): keep all 3,000 pages.** The sampling unit is the domain, one page each, and pages were assigned before capture.
+  - **Ids** hash the portion too and end in a copy number (`-1`, `-2`), so every page has its own id on its own side. Replaces the id rule in the entry above.
+  - **Shared files:** the final split file lists the screenshot hashes and the HTML hashes that dev also has. The guard accepts exactly those.
+  - **The guard counts identical pages separately:** one copy too many or too few is refused, in a dev and in a final manifest.
+  - **FPR:** the headline counts every page. The FPR with identical pages counted once is reported next to it.
+- **Limitation:** 2 dev pages are byte-identical to final pages (4 of them), so those final pages are not unseen.
+- **Alternative considered:** drop the repeats (1,995 final pages). It breaks the quota after capture and does not change the pass rule: at most 12 false alarms at either size.
+
+## 2026-12-23 — Phase 2 split: Codex round 1 on PR #117 (no P1, three P2s, fixed)
+
+- **Inventory hash:** both split files carry `inventory_sha256`, one hash over every item and file with its side, taken from the inputs. It is checked on every load. Before, a final row lost from the file would have silently left the dev guard.
+- **Exact real-clean manifests:** every page needs both its PNG and its HTML, identical pages are counted one by one, and a file that is neither a page nor one of the capture's own lists is refused. Before, a second copy of a page or a lone HTML file passed.
+- **Split read from the commit:** with `--final`, both split files are parsed from the bytes at `HEAD`, the same bytes whose hash is checked. Before, membership came from the checkout, which git can convert without showing a change.

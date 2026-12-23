@@ -1041,8 +1041,10 @@ Format:
   - All 76 unique WAInjectBench VPI screenshots matched to an objective (`configs/phase2/vpi_matches.json`).
   - Rehearsal of `plan` on the real benchmarks with a made-up real-clean final list: counts in DECISIONS.
   - The human confirmed the 20 VPI-Bench groups and the overlapping breakdown rows. Limitation added to the spec: Pop-up has only 9 dev items, so Phase 3 gets little dev signal on it.
+  - First real `plan` run refused: some sites serve identical pages, and ids were content hashes. Fixed: all 3,000 pages are kept, with the portion and a copy number in the id (DECISIONS). No split file was written by that run.
+- **Codex round 1 (e317605, no P1), fixed:** P2 an inventory hash is checked on every load; P2 real-clean manifests must match page by page, PNG and HTML; P2 with `--final` the split is read from the commit, not the checkout.
 - **Next:**
-  - The human runs `plan` with the real-clean final folder. The two split files are committed and frozen in this PR.
+  - The human runs `plan` again with the real-clean final folder. The two split files are committed and frozen in this PR.
   - Then `copy` for each portion. **No item, dev or final, has been copied yet.** The final manifests go to the unlock later.
   - Review by the other agent; `uv run pytest`; merge.
   - The human deletes the staging folder by hand after both copies. Date: not deleted yet.

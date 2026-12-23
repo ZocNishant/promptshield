@@ -27,7 +27,16 @@ from pathlib import Path
 
 from promptshield.phase2.fetch import REPO_ROOT
 from promptshield.phase2.manifest import ManifestError, read_manifest, sha256_file
-from promptshield.phase2.split import FINAL_FILE, SPLITS, item_hashes, item_ids, load_splits, page_id
+from promptshield.phase2.split import (
+    DEV_FILE,
+    FINAL_FILE,
+    SPLITS,
+    item_hashes,
+    item_ids,
+    load_splits,
+    page_ids,
+    parse_splits,
+)
 
 UNLOCK = "configs/phase2/final_unlock.json"
 FINAL_RESULTS = "results/phase2/final"
@@ -35,6 +44,9 @@ SETS = ("wainjectbench", "vpibench", "real_clean")
 ROW_FIELDS = ("baseline", "model_revision", "weights_sha256", "input_mode", "adapter_config_sha256",
               "thresholds_sha256")
 UNLOCK_TITLE = re.compile(r"## \d{4}-\d{2}-\d{2} — Phase 2 final unlock\b")
+PAGE = re.compile(r"pages/([^/]+)\.(png|html)")
+# What a real-clean manifest may hold besides pages
+CLEAN_LISTS = re.compile(r"run\.json|sites_final\.csv|assignment_final\.csv|records/[^/]+\.json")
 HEX64 = re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
 
 
@@ -52,7 +64,7 @@ def _paths(body: dict) -> set[str]:
 
 def refuse_final(inputs: Iterable[tuple[str, str | None]], dev: dict, final: dict) -> None:
     """Refuse if any ``(id, sha256)`` is final. The hash may be ``None`` for an id that is not a file. A hash that dev
-    holds too is a page both portions captured identically (``screenshots_also_in_dev``)."""
+    holds too is a file both portions captured identically (``*_also_in_dev``)."""
     ids = item_ids(final) | _paths(final)
     hashes = item_hashes(final) - item_hashes(dev)
     if found := [name for name, sha in inputs if name in ids or sha in hashes]:
@@ -63,26 +75,32 @@ def refuse_final_files(paths: Iterable[Path], dev: dict, final: dict) -> None:
     refuse_final(((str(p), sha256_file(p)) for p in paths), dev, final)
 
 
-def manifest_items(set_name: str, manifest: dict) -> dict[str, str]:
-    """The manifest's items as id -> hash. Real clean pages get their opaque id; the set's lists are not items."""
+def manifest_items(set_name: str, manifest: dict, portion: str) -> dict[str, str]:
+    """The manifest's items as id -> hash. Real clean pages get the opaque ids of ``portion``, identical pages one
+    each, so an extra copy shows up as an extra id. The set's own lists are not items; any other file is refused."""
     files = {e["path"]: e["sha256"] for e in manifest["files"]}
     if set_name != "real_clean":
         return files
-    out = {}
+    pages: dict[str, dict[str, str]] = {}
     for path, sha in files.items():
-        if path.startswith("pages/") and path.endswith(".png"):
-            html = files.get(path.removesuffix(".png") + ".html")
-            if html is None:
-                raise FinalGuardError(f"no HTML for {path} in the manifest")
-            out[page_id(sha, html)] = sha
-    return out
+        if match := PAGE.fullmatch(path):
+            pages.setdefault(match[1], {})[match[2]] = sha
+        elif not CLEAN_LISTS.fullmatch(path):
+            raise FinalGuardError(f"unexpected file in a real-clean manifest: {path}")
+    if alone := [name for name, page in pages.items() if len(page) != 2]:
+        raise FinalGuardError(f"{len(alone)} pages in the manifest have a PNG or HTML without its pair")
+    hashes = [(p["png"], p["html"]) for p in pages.values()]
+    return dict(zip(page_ids(portion, hashes), (png for png, _ in hashes), strict=True))
 
 
 def check_dev_manifest(set_name: str, manifest_path: Path, splits: Path = SPLITS) -> None:
     dev, final = load_splits(splits)
     manifest = read_manifest(manifest_path)
-    refuse_final([*manifest_items(set_name, manifest).items(), *((e["path"], e["sha256"]) for e in manifest["files"])],
-                 dev, final)
+    items = manifest_items(set_name, manifest, "dev")
+    refuse_final([*items.items(), *((e["path"], e["sha256"]) for e in manifest["files"])], dev, final)
+    if set_name == "real_clean" and (extra := sorted(set(items) - set(_files(dev, set_name)))):
+        # a final page identical to a dev page has no final-only hash; it shows only as one copy too many
+        raise FinalGuardError(f"not dev pages: {extra[:5]} ({len(extra)} in all)")
 
 
 # --- with --final -----------------------------------------------------------------------------------------
@@ -167,12 +185,14 @@ def check_final_run(row: dict, set_name: str, manifest_path: Path, repo_root: Pa
     check_row(row, unlock["rows"])
 
     split_path = f"configs/splits/{FINAL_FILE}"
-    if hashlib.sha256(_at_head(root, split_path)).hexdigest() != unlock["final_split_sha256"]:
+    final_split = _at_head(root, split_path)
+    if hashlib.sha256(final_split).hexdigest() != unlock["final_split_sha256"]:
         raise FinalGuardError(f"the split file {split_path} is not the unlocked one")
     if sha256_file(manifest_path) != unlock["final_manifests"][set_name]:
         raise FinalGuardError(f"manifest {manifest_path} is not the unlocked one for {set_name}")
-    dev, final = load_splits(root / "configs" / "splits")
-    got = manifest_items(set_name, read_manifest(manifest_path))
+    # the committed bytes that were just checked, not the checkout's: git can convert files without showing a change
+    dev, final = parse_splits(_at_head(root, f"configs/splits/{DEV_FILE}"), final_split)
+    got = manifest_items(set_name, read_manifest(manifest_path), "final")
     items = {name: _files(body, set_name) for name, body in (("dev", dev), ("final", final))}
     if mixed := [i for i, sha in got.items() if items["dev"].get(i) == sha and items["final"].get(i) != sha]:
         raise FinalGuardError(f"the manifest holds a dev item: {mixed[:5]}")
