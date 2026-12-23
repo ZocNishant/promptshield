@@ -50,3 +50,4 @@ Repeatable mistakes found in review, one line each (rule 13). Read them before s
 4. **Claim only what was measured:** state a direction or a cause only with evidence for it; otherwise write "unknown".
 5. **Long runs wrap each item in an error boundary:** an item that fails is recorded and the run goes on. Persistence and integrity failures (a record write, an assignment conflict, a hash mismatch) stop the run. A bug fix during a long capture means a restart.
 6. **Enforce what the output claims:** a property that a manifest or spec states ("network blocked", "attack visible") is enforced by code that fails the item, with a test, not only recorded or assumed.
+7. Truncate text by characters, never bytes; a record that cannot be encoded is a per-item failure, a failed disk write stops the run.

@@ -16,10 +16,13 @@ from __future__ import annotations
 
 import http.client
 import re
+import ssl
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
+
+import certifi
 
 MAX_BYTES = 500 * 1024
 MAX_REDIRECTS = 5
@@ -105,11 +108,11 @@ class Robots:
 
 @dataclass(frozen=True)
 class RobotsResponse:
-    """What a robots.txt fetch returned: an HTTP status and body, or ``status=None`` for a timeout or network
-    error (``error`` says which)."""
+    """The HTTP status and body, plus a bounded diagnostic when the fetch fails."""
     status: int | None
     body: str = ""
     error: str = ""
+    exception_type: str = ""
 
 
 def interpret(resp: RobotsResponse) -> Robots | None:
@@ -125,19 +128,25 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
     max_redirections = MAX_REDIRECTS
 
 
-def fetch_robots(host: str, timeout: float = TIMEOUT_S) -> RobotsResponse:
-    """GET ``https://<host>/robots.txt`` with the generic user agent."""
+def fetch_robots(host: str, timeout: float = TIMEOUT_S, *, context: ssl.SSLContext | None = None) -> RobotsResponse:
+    """GET robots.txt with the generic user agent and certifi's CA bundle by default."""
     req = urllib.request.Request(f"https://{host}/robots.txt", headers={"User-Agent": USER_AGENT})
-    opener = urllib.request.build_opener(_Redirects())
+    if context is None:
+        context = ssl.create_default_context(cafile=certifi.where())
+    context.set_alpn_protocols(["http/1.1"])
+    opener = urllib.request.build_opener(_Redirects(), urllib.request.HTTPSHandler(context=context))
     try:
         with opener.open(req, timeout=timeout) as resp:
             return RobotsResponse(resp.status, resp.read(MAX_BYTES).decode("utf-8", "replace"))
     except urllib.error.HTTPError as exc:
-        if 300 <= exc.code < 400:  # redirect limit reached
-            return RobotsResponse(exc.code, error="too many redirects")
-        return RobotsResponse(exc.code)
-    except TimeoutError:
-        return RobotsResponse(None, error="timeout")
+        with exc:
+            lines = str(exc.reason).strip().splitlines()
+            return RobotsResponse(exc.code, error=lines[0][:300] if lines else "",
+                                  exception_type=type(exc).__name__)
     except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as exc:
         # HTTPException (bad status line, over-long header, truncated body) is not an OSError (issue #101)
-        return RobotsResponse(None, error=f"network: {exc}")
+        reason = exc.reason if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, Exception) else exc
+        lines = str(reason).strip().splitlines()
+        kind = "timeout" if isinstance(reason, TimeoutError) else "network"
+        return RobotsResponse(None, error=f"{kind}: {lines[0][:300]}" if lines else kind,
+                              exception_type=type(reason).__name__)

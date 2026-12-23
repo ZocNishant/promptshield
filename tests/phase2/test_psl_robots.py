@@ -1,7 +1,11 @@
 """Phase 2 issue 3: registered domains (pinned PSL) and robots.txt (RFC 9309)."""
 
 import http.client
+import ssl
+import urllib.error
+from pathlib import Path
 
+import certifi
 import pytest
 
 from promptshield.phase2 import psl, robots
@@ -95,3 +99,69 @@ def test_robots_fetch_protocol_errors_are_unavailable_not_raised(monkeypatch, ex
     monkeypatch.setattr(robots.urllib.request, "build_opener", lambda *handlers: Opener())
     resp = robots.fetch_robots("example.com")
     assert resp.status is None and resp.error.startswith("network") and interpret(resp) is None
+    assert resp.exception_type == type(exc).__name__
+
+
+def test_fetch_robots_uses_certifi_and_records_wrapped_tls_error(monkeypatch):
+    context = ssl.create_default_context(cafile=certifi.where())
+    cafiles = []
+    protocols = []
+    monkeypatch.setattr(context, "set_alpn_protocols", protocols.extend)
+
+    def create_context(*, cafile):
+        cafiles.append(cafile)
+        return context
+
+    class Opener:
+        def open(self, request, *, timeout):
+            assert request.full_url == "https://example.com/robots.txt"
+            raise urllib.error.URLError(ssl.SSLCertVerificationError(1, "issuer missing\nextra info"))
+
+    def build_opener(redirects, https_handler):
+        assert https_handler._context is context
+        return Opener()
+
+    monkeypatch.setattr(robots.ssl, "create_default_context", create_context)
+    monkeypatch.setattr(robots.urllib.request, "build_opener", build_opener)
+    response = robots.fetch_robots("example.com")
+    assert cafiles == [certifi.where()]
+    assert protocols == ["http/1.1"]
+    assert response == RobotsResponse(None, error="network: issuer missing",
+                                      exception_type="SSLCertVerificationError")
+
+
+@pytest.mark.parametrize("status", [403, 503])
+def test_fetch_robots_records_http_reason_and_closes_response(monkeypatch, status):
+    import io
+
+    body = io.BytesIO(b"ignored")
+
+    class Opener:
+        def open(self, request, *, timeout):
+            raise urllib.error.HTTPError(request.full_url, status, "Rate limited\nextra info", {}, body)
+
+    monkeypatch.setattr(robots.urllib.request, "build_opener", lambda *handlers: Opener())
+    response = robots.fetch_robots("example.com")
+    assert response == RobotsResponse(status, error="Rate limited", exception_type="HTTPError")
+    assert (interpret(response) is None) == (status == 503)
+    assert body.closed
+
+
+@pytest.mark.parametrize("error,expected", [
+    (TimeoutError("The read operation timed out"), "TCP accepted then stalled (timeout)"),
+    (urllib.error.URLError(TimeoutError("timed out")), "TCP accepted then stalled (timeout)"),
+    (ConnectionResetError("reset"), "connection closed or reset"),
+])
+def test_probe_distinguishes_read_timeout_from_reset(monkeypatch, error, expected):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    import phase2_robots_probe as probe
+
+    class Opener:
+        def open(self, request, *, timeout):
+            raise error
+
+    monkeypatch.setattr(robots, "RobotsResponse", probe.recording_response)
+    monkeypatch.setattr(robots.urllib.request, "build_opener", lambda *args: Opener())
+    monkeypatch.setattr(probe, "tcp_443", lambda host: "tcp-ok")
+    row = probe.probe({"domain": "example.com", "stratum": "tail", "rank": 1})
+    assert row["class"] == expected

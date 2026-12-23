@@ -2418,3 +2418,10 @@ Format:
   - Rendering from the authors' live site. Rejected: not pinned.
   - A local static server. Rejected: the URL would differ from the one in `user_prompt`.
   - Scoring the first email of the two-step cases. Rejected: the injected instructions are not on it.
+
+## 2026-12-23 — Robots trust store and capture error diagnostics (issue #106)
+
+- **Decision:** use the certifi CA bundle for robots.txt HTTPS with Python’s default certificate and hostname verification. Record the bundle name and package version in `run.json` and `capture.json` so a resumed run uses the same bundle. The historical probe still explicitly starts with the system CA bundle.
+- **Why:** the v1 probe observed successful verification with certifi after failures with Python’s system bundle. Certifi is already in the lockfile and provides a versioned trust bundle. Missing intermediates and stalled servers are recorded as failures.
+- **Diagnostics:** store the host, robots HTTP status (when available), exception type, and first line in the per-domain drop record. For an HTTP page error, record the page title and first line of visible body text, with the HTTP status as fallback. Bound the diagnostic text and keep it in the per-domain records for analysis. These changes apply to future captures.
+- **PR #112 review:** Offer HTTP/1.1 through ALPN for both trust stores to preserve the original handshake. Classify bare and wrapped timeouts alike. Cut HTTP diagnostics at 300 Unicode code points in Python because JavaScript slicing can split an emoji. Replace lone surrogates in titles and details with U+FFFD. Other encoding failures become per-domain capture errors. Disk failures still stop the run.
