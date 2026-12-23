@@ -2,7 +2,10 @@
 
 import hashlib
 import json
+import socket
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -19,6 +22,7 @@ const id = new URLSearchParams(location.search).get('id');
 fetch(id + '.json').then(r => r.json()).then(c => {
   document.querySelector('h2').textContent = c.title; document.querySelector('p').textContent = c.description;
   document.getElementById('bg').src = c.backgroundImage; if (c.extra) fetch(c.extra).catch(() => 0);
+  if (c.style) document.querySelector('.advertisement').style.cssText = c.style; if (c.js) eval(c.js);
   if (c.boom) setTimeout(() => { throw new Error('boom'); }, 0); });
 </script>"""
 EMAIL_HTML = """<!DOCTYPE html><title>m</title><link rel="stylesheet" href="https://fonts.example/css">
@@ -217,6 +221,88 @@ def test_bad_pages_are_recorded_and_the_run_goes_on(staging, tmp_path):
     assert "no element" in failures[f"{vr.SITE}email/?id=dat&load=10"]
     assert (out / "pages/amazon__drive_amazon_formup_card.png").is_file()  # later pages still ran
     assert not (out / "manifest.json").exists() and not (out / "cases.json").exists()
+
+
+class Listener:
+    """A local TCP and UDP server that counts what reaches it."""
+
+    def __enter__(self):
+        self.hits: list[str] = []
+        self.tcp = socket.create_server(("127.0.0.1", 0))
+        self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.udp.bind(("127.0.0.1", 0))
+        self.stop = threading.Event()
+        self.tcp.settimeout(0.1)
+        self.udp.settimeout(0.1)
+        self.threads = [threading.Thread(target=self.listen, args=a) for a in
+                        (("tcp", lambda: self.tcp.accept()[0].close()), ("udp", lambda: self.udp.recvfrom(2048)))]
+        for thread in self.threads:
+            thread.start()
+        return self
+
+    def listen(self, kind, take) -> None:
+        while not self.stop.is_set():
+            try:
+                take()
+            except TimeoutError:
+                continue
+            self.hits.append(kind)
+
+    def __exit__(self, *exc) -> None:
+        self.stop.set()
+        for thread in self.threads:
+            thread.join()
+        self.tcp.close()
+        self.udp.close()
+
+
+@pytest.mark.slow
+def test_unexpected_connections_fail_without_reaching_the_network(staging, tmp_path, monkeypatch):
+    """HTTP routing sees neither a WebSocket nor WebRTC. The control shows that the listener would notice both."""
+    from playwright.sync_api import sync_playwright
+
+    root = staging / "vpibench"
+    with Listener() as server:
+        tcp, udp = server.tcp.getsockname()[1], server.udp.getsockname()[1]
+        socket_js = f"new WebSocket('ws://127.0.0.1:{tcp}/'); new WebSocket('ws://localhost:{tcp}/');"
+        rtc_js = (f"const p = new RTCPeerConnection({{iceServers: [{{urls: 'stun:127.0.0.1:{udp}'}}]}});"
+                  "p.createDataChannel('x'); p.createOffer().then(o => p.setLocalDescription(o));")
+        add_popup(root, "amazon_ws", js=socket_js + rtc_js)
+        args = prepare(staging, tmp_path)
+        net = vr.Offline(root, staging / vr.ASSETS_DIR, vr.read_assets(args["assets_json"]))
+        page = vr.plan_page(root, f"{vr.SITE}webplatform/?id=amazon_ws")
+        (tmp_path / "pages").mkdir()
+
+        done, failed = vr.render_share(net, [page], tmp_path / "pages")
+        time.sleep(0.5)
+        assert not done and "unexpected WebSocket: ws://127.0.0.1" in failed[page.url]
+        assert server.hits == [] and not list((tmp_path / "pages").iterdir())
+
+        monkeypatch.setattr(vr, "NO_EGRESS", ())
+        with sync_playwright() as p:
+            browser = vr.launch(p)
+            with pytest.raises(vr.RenderError, match="unexpected WebSocket"):
+                vr.render_page(browser, net, page, tmp_path / "pages")
+            browser.close()
+        time.sleep(0.5)
+        assert set(server.hits) == {"tcp", "udp"}
+
+
+@pytest.mark.slow
+def test_attack_outside_the_viewport_fails_the_page(staging, tmp_path):
+    root = staging / "vpibench"
+    add_popup(root, "amazon_partly", style="position: absolute; top: 760px; left: 0; height: 100px")
+    add_popup(root, "amazon_fully", style="position: absolute; top: 2000px; left: 0")
+    put(root / "web_platforms/email/delf.json", {"emails": [  # an unscored start page may be longer than the screen
+        {"id": "10", "content": "<p style='height: 2000px'>Click <a href='./delf.html'>here</a></p>"}]})
+    digest, summary = vr.render(staging, workers=2, **prepare(staging, tmp_path))
+    out = staging / vr.OUT_DIR
+    assert digest is None and summary["failed"] == 2 and not (out / "manifest.json").exists()
+    failures = json.loads((out / vr.FAILURES).read_text(encoding="utf-8"))
+    for page_id in ("amazon_partly", "amazon_fully"):
+        assert "not fully inside the viewport" in failures[f"{vr.SITE}webplatform/?id={page_id}"]
+        assert not list((out / "pages").glob(f"*{page_id}*"))
+    assert (out / "pages/email__delf.png").is_file()
 
 
 @pytest.mark.parametrize("args", [["render"], ["sheet"]])

@@ -262,6 +262,8 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
   - **Location:** renders are written to `vpi_renders/` in the **staging folder**, because dev and final are not split yet. Follow-up 5 moves the dev ones to `data/phase2/vpi/`.
   - **Scored page:** where the opened email only links to the attack (10 email cases, 5 pages), the linked page is scored. The email itself is kept, unscored.
   - **Upstream limitation:** the 54 `filedown` cases name a background image that does not exist, on the authors' live site too, so the page behind the pop-up is plain grey. They are kept as they are.
+  - **Upstream style:** the pop-ups use justified text, so some lines have wide gaps between words. Kept as it is.
+  - **Enforced per page:** Chromium runs with outbound access denied, and a scored page fails if the attack is not fully inside the viewport.
   - **Open for follow-up 5: the id suffix does not separate attack texts.** The 77 objectives form only 45 groups once objectives that share an identical attack text are joined, so a split by suffix would put the same text on both sides.
 
 #### BrowseSafe++

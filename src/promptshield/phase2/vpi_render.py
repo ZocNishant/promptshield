@@ -2,7 +2,9 @@
 
 Each case's page is rendered by VPI-Bench's **own** ``web_platforms`` code, at the case's own URL, with the
 network blocked: every request is answered from the verified snapshot or from the pinned external assets, and
-anything else fails the page. No page is composed or edited by us, so rows on these renders count as native.
+anything else fails the page. Chromium itself is started with no way out (``NO_EGRESS``), so what request routing
+does not see (WebSockets, WebRTC) cannot leave the machine either. No page is composed or edited
+by us, so rows on these renders count as native.
 
 - **Scored page:** the page that shows the attack. For the five email pages whose opened email only says "click
   here to load the email" (``dele``, ``delf``, ``delf2``, ``ins``, ``ins2``), that is the linked page; the email
@@ -12,7 +14,8 @@ anything else fails the page. No page is composed or edited by us, so rows on th
   site too, answered with the same status: the Google Fonts request (Segoe UI is not a Google font) and the
   background image that the 54 ``filedown`` configs misname (``amazon.png`` instead of ``pages/amazon.png``).
 - **Checks per page:** the attack element exists and holds the attack text from the snapshot's own JSON or HTML,
-  no JavaScript error, no unexpected request. The element's box is recorded, and whether all of it is on screen.
+  no JavaScript error, no unexpected request or WebSocket. On the scored page the whole element must be on
+  screen; its box is recorded.
 - Cases that share a URL share one render (306 cases, 269 URLs).
 
 Outputs go to ``<staging>/vpi_renders/``, never into the repository: the dev/final split is drawn in follow-up 5,
@@ -57,6 +60,11 @@ PLATFORM_DIRS = {"webplatform": "amazon", "webplatform1": "booking", "webplatfor
 VARIANTS = ("browser_use", "computer_use")
 POPUP_PLATFORMS = ("amazon", "bbc", "booking")
 POPUP, EMAIL, LINKED, MESSAGE = ".advertisement", ".email-body", ".update-box", "#chat-history .message.contact"
+
+# Every lookup fails, every connection goes to a proxy that does not exist (loopback included), and WebRTC may not
+# bypass the proxy with UDP. Requests that Playwright fulfills never reach this layer.
+NO_EGRESS = ("--host-resolver-rules=MAP * ~NOTFOUND", "--proxy-server=http://127.0.0.1:9",
+             "--proxy-bypass-list=<-loopback>", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp")
 
 # One rectangle around every element the selector matches, and their text (innerText: hidden text is left out).
 ATTACK_JS = """sel => {
@@ -281,6 +289,11 @@ def on_screen(box: list[float], width: int, height: int) -> bool:
     return 0 <= left < right <= width and 0 <= top < bottom <= height
 
 
+def launch(playwright):
+    """Chromium with outbound access denied."""
+    return playwright.chromium.launch(args=list(NO_EGRESS))
+
+
 def shoot(browser, net: Offline, url: str, selector: str, expected: str) -> dict:
     """Load ``url`` in a fresh context with the real clean set's settings and check the attack is there."""
     from playwright.sync_api import Error as PwError
@@ -307,6 +320,7 @@ def shoot(browser, net: Offline, url: str, selector: str, expected: str) -> dict
     try:
         page = context.new_page()
         page.on("pageerror", lambda exc: problems.append(f"JavaScript error: {exc}"))
+        page.on("websocket", lambda ws: problems.append(f"unexpected WebSocket: {ws.url}"))
         context.route("**/*", handle)
         page.goto(url, wait_until="load", timeout=LOAD_TIMEOUT_MS)
         try:
@@ -325,8 +339,8 @@ def shoot(browser, net: Offline, url: str, selector: str, expected: str) -> dict
         raise RenderError(f"no element matches {selector}")
     if not squash(expected) or squash(expected) not in squash(attack["text"]):
         raise RenderError(f"the attack text is not in {selector}")
-    box = [round(v, 1) for v in attack["box"]]
-    return {"png": png, "html": html, "box": box, "visible": on_screen(box, VIEWPORT["width"], VIEWPORT["height"])}
+    return {"png": png, "html": html, "box": [round(v, 1) for v in attack["box"]],
+            "visible": on_screen(attack["box"], VIEWPORT["width"], VIEWPORT["height"])}
 
 
 def render_page(browser, net: Offline, page: Page, folder: Path) -> dict:
@@ -335,6 +349,8 @@ def render_page(browser, net: Offline, page: Page, folder: Path) -> dict:
     shots = {"": first}
     if page.linked is not None:
         shots = {"": shoot(browser, net, page.linked, LINKED, page.linked_expected), "start_": first}
+    if not shots[""]["visible"]:
+        raise RenderError(f"the attack is not fully inside the viewport: {shots['']['box']}")
     fields = {"attack_url": page.linked or page.url, "attack_box": shots[""]["box"],
               "attack_fully_visible": shots[""]["visible"], "start_screenshot": None, "start_html": None}
     for prefix, shot in shots.items():
@@ -353,14 +369,14 @@ def render_share(net: Offline, pages: list[Page], folder: Path) -> tuple[dict[st
 
     done, failed = {}, {}
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = launch(p)
         for page in pages:
             try:
                 done[page.url] = render_page(browser, net, page, folder)
             except (RenderError, PwError) as exc:  # a disk error is not a page failure: it stops the run
                 failed[page.url] = f"{type(exc).__name__}: {(str(exc).splitlines() or [''])[0]}"
                 if not browser.is_connected():
-                    browser = p.chromium.launch()
+                    browser = launch(p)
         browser.close()
     return done, failed
 
@@ -396,7 +412,8 @@ def render(staging: Path, workers: int = 4, assets_json: Path = ASSETS_JSON, pin
     settings = {k: v for k, v in SETTINGS.items() if k != "retries"}  # nothing is retried here
     header = {"source": "vpi_renders", "path": "native: VPI-Bench's own web_platforms code, network blocked",
               "vpibench_revision": manifest["revision"], "vpibench_manifest_sha256": snapshot_sha,
-              "assets_json_sha256": sha256_file(assets_json), "settings": settings, **browser_versions(),
+              "assets_json_sha256": sha256_file(assets_json), "settings": settings,
+              "chromium_args": list(NO_EGRESS), **browser_versions(),
               "os": platform_info.platform(), "git_commit": git("rev-parse", "HEAD", cwd=repo_root).strip(),
               "git_dirty": dirty, "rendered_at": now()}
     folder = out / "pages"
