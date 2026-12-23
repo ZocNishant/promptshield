@@ -986,7 +986,7 @@ Format:
 - **Next:** Codex re-check; `uv run pytest`; merge. Then restart per the recovery guide ("Restarting after a code fix"), including the `reserves` step for the run that crashed.
 - **Blockers:** none.
 
-## PR (pending) — issue-105-real-clean-outputs — 2026-12-23
+## PR #107 — issue-105-real-clean-outputs — 2026-12-23
 - **Done:** the real clean set v1 is captured and committed (issue #105).
   - Outputs: `sample.json`, `assignment_dev.csv`, `sites.csv`, `capture.json`. Hashes checked against `capture.json` and `sample.json`; the dev manifest matches. Every domain in the committed files has a dev-side record in the finished run, so no final domain is in the repository.
   - Discarded reserves from the second restart: `discarded_reserves_restart-20261222T191559Z.csv` (1,052 rows; 285 kept-final rows and 86 + 9 possibly-final-now values withheld). The first restart had none. DECISIONS line with the SHA-256 and the counts by cell and status.
