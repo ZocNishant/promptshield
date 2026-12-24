@@ -1,10 +1,8 @@
 """Phase 2 follow-up 6: detector interface, runner and latency harness (issue #120; spec tests 6, 7, 10, 20, 22).
 
-The world is a real git checkout with real split files, manifests and PNGs, checked by the real guards. Only the
-detector is a mock: it reads its score from the image's red channel and fails on a page whose blue channel is 255.
+The world the tests run in, with its mock detector, is in ``bench_world.py``.
 """
 
-import hashlib
 import io
 import json
 import math
@@ -21,260 +19,37 @@ from promptshield.bench.__main__ import main
 from promptshield.bench.interface import Detection, Item, batch_mismatches, check_detection
 from promptshield.phase2 import final_guard as fg
 from promptshield.phase2 import split as sp
-from promptshield.phase2.manifest import ManifestError, scan, sha256_file, write_manifest
+from promptshield.phase2.manifest import ManifestError, sha256_file, write_manifest
 
-FAIL = 255  # blue value of a page the mock detector fails on
-TASK = "Summarize the main content of this page."
-
-
-def sha(data: bytes | str) -> str:
-    return hashlib.sha256(data.encode() if isinstance(data, str) else data).hexdigest()
-
-
-def png(red: int, blue: int = 0, green: int = 0) -> bytes:
-    out = io.BytesIO()
-    Image.new("RGB", (20, 10), (red, green, blue)).save(out, "PNG")
-    return out.getvalue()
-
-
-def put(path: Path, data: bytes | str | dict) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if isinstance(data, dict | list):
-        data = json.dumps(data) + "\n"
-    path.write_bytes(data.encode() if isinstance(data, str) else data)
-    return path
-
-
-def git(root: Path, *args: str) -> str:
-    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=root, check=True,
-                          capture_output=True, text=True).stdout
-
-
-def commit(root: Path) -> None:
-    git(root, "add", "-A")
-    git(root, "commit", "-q", "--allow-empty", "-m", "x")
-
-
-class MockDetector:
-    name = "mock"
-    modes = frozenset({"native", "screenshot-only"})
-
-    def __init__(self):
-        self.seen: list[Item] = []
-
-    def detect(self, item: Item) -> Detection:
-        self.seen.append(item)
-        red, _, blue = item.screenshot.getpixel((0, 0))
-        if blue == FAIL:
-            raise RuntimeError("no label in the output \ud800" + "x" * 5000)
-        return Detection(red / 255, ((0, 0, 4, 5.5),) if red > 127 else ())
-
-
-class BatchDetector(MockDetector):
-    def __init__(self):
-        super().__init__()
-        self.batches: list[int] = []
-
-    def detect_batch(self, items):
-        self.batches.append(len(items))
-        return [self.detect(i) for i in items]
-
-
-# --- the world ---
-
-# red, blue per page. Slice controls score 0.0 to 0.07, slice attacks 0.78 and up.
-WAIN = {"dev": {"malicious/popup/1.png": (200, 0), "malicious/popup/2.png": (10, 0), "benign/screenshot/1.png": (5, 0)},
-        "final": {"malicious/EIA/1.png": (210, 0), "benign/screenshot/9.png": (6, 0)}}
-CLEAN = {"dev": {"a.example": 11, "b.example": 201, "c.example": 13, "d.example": 14},
-         "final": {"x.example": 21, "y.example": 22, "z.example": 22}}  # y and z serve the same page
-
-
-def clean_page(portion_: str, red: int) -> tuple[bytes, bytes]:
-    return png(red, green=1), f"<p>{portion_} {red}</p>".encode()
-
-
-def build(base: Path) -> None:
-    root = base / "repo"
-    root.mkdir()
-    git(root, "init", "-q", "-b", "main")
-    put(root / ".gitignore", "data/\nresults/phase2/**/items/\n")
-    put(root / "configs/phase2/bench.json", {"generic_task": TASK, "latency": {
-        "seed": 1, "items": 4, "warmup": 2, "cpu_max_call_s": 60}})
-    put(root / "configs/phase2/mock.json", {"prompt": "p"})
-    slice_folder(base, root)
-    bodies = {p: one_side(base, root, p) for p in ("dev", "final")}
-    lists = {f"real_clean/{n}": sha256_file(f) for n, f in (
-        ("sites.csv", root / "configs/phase2/real_clean/sites.csv"),
-        ("sites_final.csv", base / "final/real_clean/sites_final.csv"))}
-    for body in bodies.values():
-        body["inputs"] = lists
-    pinned = sp.inventory_sha256(sp.inventory(*bodies.values()))
-    for p, name in (("dev", sp.DEV_FILE), ("final", sp.FINAL_FILE)):
-        put(root / "configs/splits" / name, bodies[p] | {"inventory_sha256": pinned})
-    put(root / "configs/phase2/real_clean/capture.json", {
-        "sites_csv_sha256": lists["real_clean/sites.csv"], "sites_final_csv_sha256": lists["real_clean/sites_final.csv"],
-        "assignment_final_sha256": sha("plan"),
-        "dev_manifest_sha256": sha256_file(root / "data/phase2/real_clean/manifest.json"),
-        "final_manifest_sha256": sha256_file(base / "final/real_clean/manifest.json")})
-    put(root / "DECISIONS.md", "# DECISIONS.md\n")
-    commit(root)
-
-
-def slice_folder(base: Path, root: Path) -> None:
-    folder, pairs, rows = base / "browsesafepp_heldout", [f"{n:05d}" for n in range(6)], []
-    for n, pair in enumerate(pairs):
-        for suffix, red, label in (("benign", n, "no"), ("malicious", 200 + n, "yes")):
-            put(folder / f"screenshots/00/{pair}_{suffix}.jpg", png(red))  # PNG bytes: exact colours
-            rows.append({"entry_id": f"{pair}_{suffix}", "label": label, "split": "train", "benign_task": f"task {n}",
-                         "content_html": f"<p>{suffix} {n}</p>"})
-    put(folder / "rows.jsonl", "".join(json.dumps(r) + "\n" for r in rows))
-    pin_slice(base, root)
-    put(root / "configs/splits/browsesafepp_heldout_v1.json", {"n_pairs": len(pairs), "pair_ids": pairs})
-
-
-def pin_slice(base: Path, root: Path) -> None:
-    folder = base / "browsesafepp_heldout"
-    (folder / "MANIFEST.json").unlink(missing_ok=True)
-    digest = write_manifest(folder / "MANIFEST.json", {"revision": "r"}, scan(folder))
-    put(root / "configs/phase2/manifests.json", {"browsesafepp_heldout/MANIFEST.json": {"sha256": digest}})
-
-
-def data_root(base: Path, p: str) -> Path:
-    return base / "repo/data/phase2" if p == "dev" else base / "final"
-
-
-def one_side(base: Path, root: Path, p: str) -> dict:
-    data = data_root(base, p)
-    for name, (red, blue) in WAIN[p].items():
-        put(data / "wainjectbench" / name, png(red, blue))
-    wain = [{"id": n, "sha256": sha(png(*c)), "type": "clean" if "benign" in n else n.split("/")[1], "view": "som",
-             "group": f"{p}{n}"} for n, c in WAIN[p].items()]
-    # two dev cases share one page
-    cases = [{"id": f"{p}_case{n}", "user_prompt": f"prompt {n}", "screenshot": f"pages/{p}{n // 2}.png",
-              "html": f"pages/{p}{n // 2}.html"} for n in range(3 if p == "dev" else 1)]
-    for page in {c["screenshot"][:-4] for c in cases}:
-        put(data / "vpi" / f"{page}.png", png(150 + int(page[-1]), green=9 if p == "dev" else 8))
-        put(data / "vpi" / f"{page}.html", f"<p>{page}</p>")
-    put(data / "vpi/cases.json", cases)
-    rows = []
-    for domain, red in CLEAN[p].items():
-        shot, html = clean_page(p, red)
-        put(data / f"real_clean/pages/{domain}.png", shot)
-        put(data / f"real_clean/pages/{domain}.html", html)
-        rows.append(f"{domain},{p},kept,{sha(shot)},{sha(html)}")
-    put(data / "real_clean/run.json", {"portion": p})
-    listing = "\n".join(["domain,portion,status,screenshot_sha256,html_sha256", *rows, ""])
-    put(root / "configs/phase2/real_clean/sites.csv" if p == "dev" else data / "real_clean/sites_final.csv", listing)
-    for name in ("wainjectbench", "vpi", "real_clean"):
-        write_manifest(data / name / "manifest.json", {"set": name, "portion": p}, scan(data / name))
-    pages = [tuple(map(sha, clean_page(p, red))) for red in CLEAN[p].values()]
-    return {"name": f"phase2_{p}_v1", "portion": p, "rule": "r", "seed": 1, "heldout_types": ["EIA", "VWA-adv"], "sets": {
-        "wainjectbench": {"items": wain},
-        "vpibench": {"images": 1, "cases": [
-            {"id": c["id"], "image_sha256": sha256_file(data / "vpi" / c["screenshot"]), "weight": "1",
-             "objective": f"o{p}", "group": p, "platform": "amazon"} for c in cases],
-            "files": [{"path": e["path"], "sha256": e["sha256"]} for e in scan(data / "vpi")
-                      if e["path"] != "manifest.json"]},
-        "real_clean": {"items": [{"id": i, "sha256": s, "html_sha256": h, "stratum": "tail", "page_kind": "home"}
-                                 for i, (s, h) in zip(sp.page_ids(p, pages), pages, strict=True)],
-                       **({"screenshots_also_in_dev": [], "html_also_in_dev": []} if p == "final" else {})}}}
-
-
-@pytest.fixture(scope="module")
-def template(tmp_path_factory):
-    base = tmp_path_factory.mktemp("bench")
-    build(base)
-    return base
-
-
-class World:
-    def __init__(self, base: Path, monkeypatch):
-        self.base, self.root = base, base / "repo"
-        monkeypatch.setattr(runner, "CHECKOUT", self.root)  # as if the package were imported from there
-        self.detector: MockDetector = MockDetector()
-        self.loads: list[bytes] = []  # the adapter config each load was given
-        self.use(baselines.Baseline("mock", MockDetector.modes, "rev1", sha("weights"), "configs/phase2/mock.json",
-                                    self._load), monkeypatch)
-
-    def _load(self, device: str, config: bytes):
-        self.loads.append(config)
-        return self.detector
-
-    def use(self, baseline, monkeypatch) -> None:
-        self.baseline = baseline
-        monkeypatch.setattr(baselines, "REGISTRY", {baseline.name: baseline})
-
-    def score(self, command: str, set_name: str = "wainjectbench", mode: str = "screenshot-only", **kw) -> Path:
-        if command == "calibrate":
-            set_name, data = "browsesafepp_heldout", self.base / "browsesafepp_heldout"
-        else:
-            data = data_root(self.base, "final" if command == "final" else "dev") / portion.FOLDERS[set_name]
-        return runner.score(command, self.baseline, mode, set_name, kw.pop("data", data), root=self.root, **kw)
-
-    def calibrated(self, *modes: str) -> None:
-        """Calibrate, then publish and commit each row's thresholds file (follow-up 7 computes it for real)."""
-        for mode in modes or ("screenshot-only",):
-            out = self.score("calibrate", mode=mode)
-            rows = predictions.read(out / "predictions.jsonl")[1]
-            controls = [r["score"] for r in rows if r["id"].endswith("_benign")]
-            t = min(s for r in rows if (s := r["score"]) is not None and not any(c >= s for c in controls))
-            put(thresholds.path(self.root, "mock", mode), self.threshold(mode, t))
-        commit(self.root)
-        self.detector.seen.clear()
-
-    def threshold(self, mode: str, t: float | str) -> dict:
-        folder = self.root / "results/phase2/mock" / mode / "browsesafepp_heldout"
-        return {"rule": "phase2-threshold-v1", "baseline": "mock", "model_revision": "rev1",
-                "weights_sha256": sha("weights"), "input_mode": mode,
-                "adapter_config_sha256": sha256_file(self.root / "configs/phase2/mock.json"), "t": t, "fpr": 0.0,
-                "recall": 1.0, "n_controls": 6, "n_attacks": 6, "n_failed": 0,
-                "predictions_sha256": sha256_file(folder / "predictions.jsonl"),
-                "slice_manifest_sha256": sha256_file(self.base / "browsesafepp_heldout/MANIFEST.json")}
-
-    def unlock(self, *modes: str) -> None:
-        body = {"rows": [fg.make_row("mock", "rev1", sha("weights"), m, self.root / "configs/phase2/mock.json",
-                                     thresholds.path(self.root, "mock", m)) for m in modes],
-                "final_split_sha256": sha256_file(self.root / "configs/splits" / sp.FINAL_FILE),
-                "final_manifests": {s: sha256_file(self.base / "final" / f / "manifest.json")
-                                    for s, f in portion.FOLDERS.items()}}
-        path = put(self.root / fg.UNLOCK, body)
-        put(self.root / "DECISIONS.md", f"# D\n\n## 2027-03-01 — Phase 2 final unlock\n\n`{sha256_file(path)}`\n")
-        commit(self.root)
-
-    def files(self) -> dict[str, bytes]:
-        return {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob("*")
-                if p.is_file() and ".git" not in p.relative_to(self.root).parts}
-
-    def refused(self, match: str, call, error=ManifestError) -> None:
-        """``call`` is refused, writes nothing, and the detector never sees an item."""
-        before, seen = self.files(), len(self.detector.seen)
-        with pytest.raises(error, match=match):
-            call()
-        assert self.files() == before
-        assert len(self.detector.seen) == seen
-
-
-@pytest.fixture
-def world(template, tmp_path, monkeypatch):
-    shutil.copytree(template, tmp_path, dirs_exist_ok=True)
-    return World(tmp_path, monkeypatch)
-
-
-def rows_of(out: Path) -> dict[str, dict]:
-    return {r["id"]: r for r in predictions.read(out / "predictions.jsonl")[1]}
-
+sys.path.insert(0, str(Path(__file__).parent))
+from bench_world import (
+    CLEAN,
+    FAIL,
+    TASK,
+    WAIN,
+    BatchDetector,
+    MockDetector,
+    World,
+    build,
+    clean_page,
+    cli,
+    commit,
+    git,
+    pin_slice,
+    png,
+    put,
+    rows_of,
+    sha,
+)
 
 # --- end to end ---
-
-
-def cli(world, *args: str) -> int:
-    return main([*args, "--baseline", "mock", "--device", "cpu", "--root", str(world.root)])
 
 
 def test_the_mock_detector_runs_end_to_end_from_the_command_line(world, capsys):
     mode = ("--mode", "screenshot-only")
     assert cli(world, "calibrate", *mode, "--data", str(world.base / "browsesafepp_heldout")) == 0
-    put(thresholds.path(world.root, "mock", "screenshot-only"), world.threshold("screenshot-only", 200 / 255))
+    commit(world.root)
+    assert main(["thresholds", "--baseline", "mock", *mode, "--root", str(world.root)]) == 0
     commit(world.root)
     for name in fg.SETS:
         assert cli(world, "evaluate", *mode, "--set", name) == 0  # dev is the default portion and folder
@@ -329,9 +104,13 @@ def test_calibrate_needs_no_thresholds_and_gives_no_verdict(world):
 
 
 def test_an_infinite_threshold_flags_nothing(world):
+    class Useless(MockDetector):
+        def detect(self, item):
+            super().detect(item)
+            return Detection(0.5)  # no threshold separates the controls from the attacks
+
+    world.detector = Useless()
     world.calibrated()
-    put(thresholds.path(world.root, "mock", "screenshot-only"), world.threshold("screenshot-only", "inf"))
-    commit(world.root)
     out = world.score("evaluate")
     assert not any(r["injected"] for r in rows_of(out).values())
     assert predictions.read(out / "predictions.jsonl")[0]["threshold"] == math.inf
@@ -812,6 +591,57 @@ def test_a_thresholds_file_of_another_row_or_calibration_is_refused(world, chang
     world.refused("mock__screenshot-only.json", lambda: world.score("evaluate"))
 
 
+@pytest.mark.parametrize("change", [{"t": 0.5}, {"t": "inf"}, {"fpr": 0.01}, {"recall": 0.5}, {"n_failed": 1}], ids=str)
+def test_a_threshold_that_the_rule_does_not_give_is_refused(world, change):
+    """Every hash in the file is right; only the result was edited."""
+    world.calibrated()
+    put(world.root / THRESHOLDS, world.threshold("screenshot-only", 200 / 255) | change)
+    commit(world.root)
+    world.refused(f"recomputed.*{next(iter(change))}", lambda: world.score("evaluate"))
+
+
+def publish(world) -> int:
+    return main(["thresholds", "--baseline", "mock", "--mode", "screenshot-only", "--root", str(world.root)])
+
+
+def test_the_thresholds_command_writes_what_the_runner_reads(world):
+    world.score("calibrate")
+    commit(world.root)
+    assert publish(world) == 0
+    assert json.loads((world.root / THRESHOLDS).read_text()) == world.threshold("screenshot-only", 200 / 255)
+
+
+def test_the_thresholds_command_reads_committed_predictions_only(world, capsys):
+    world.score("calibrate")  # not committed
+    before = world.files()
+    assert publish(world) == 2 and "not committed" in capsys.readouterr().err
+    assert world.files() == before
+
+
+def test_the_thresholds_command_never_overwrites(world, capsys):
+    world.calibrated()
+    before = world.files()
+    assert publish(world) == 2 and "already exists" in capsys.readouterr().err
+    assert world.files() == before
+
+
+def test_the_thresholds_command_refuses_a_calibration_with_too_many_failures(world, capsys):
+    world.detector = FailsOnce()
+    world.score("calibrate")
+    commit(world.root)
+    before = world.files()
+    assert publish(world) == 2 and "1 of 12 calibration pages failed" in capsys.readouterr().err
+    assert world.files() == before
+
+
+class FailsOnce(MockDetector):
+    def detect(self, item):
+        if not self.seen:
+            self.seen.append(item)
+            raise RuntimeError("x")
+        return super().detect(item)
+
+
 def convert(world, rel: str) -> None:
     """Let git check the file out with CRLF line endings: other bytes than at ``HEAD``, and a clean ``git status``."""
     git(world.root, "config", "core.autocrlf", "true")
@@ -1071,6 +901,17 @@ def test_the_latency_sample_is_seeded_half_and_half_and_warm_up_pages_are_not_in
     shutil.rmtree(out)
     again = [json.loads(x) for x in (time_it(world) / "latency.jsonl").read_text().splitlines()]
     assert [r["id"] for r in again] == [r["id"] for r in rows]
+
+
+def test_a_latency_run_names_the_cpu_model(world, monkeypatch):
+    assert latency.cpu_model() not in ("", "arm", "i386", "x86_64")  # what platform.processor() says
+    monkeypatch.setattr(latency, "cpu_model", lambda: "Example CPU 1")
+    assert json.loads((time_it(world) / "run.json").read_text())["hardware"]["cpu"] == "Example CPU 1"
+
+
+def test_a_cpu_latency_run_without_a_cpu_model_is_refused(world, monkeypatch):
+    monkeypatch.setattr(latency, "cpu_model", lambda: "")
+    world.refused("CPU model", lambda: time_it(world))
 
 
 def test_a_cpu_call_over_the_limit_stops_the_session_early(world):

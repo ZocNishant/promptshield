@@ -11,6 +11,7 @@ import os
 import platform
 import random
 import re
+import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -36,6 +37,16 @@ def draw(portions: list[pt.Portion], items: int, warmup: int, seed: int) -> tupl
     return spare[:warmup], sample
 
 
+def cpu_model() -> str:
+    """The CPU's name, or "" if the system does not say. ``platform.processor()`` gives only "arm" on a Mac."""
+    if platform.system() == "Darwin":
+        done = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True, check=False)
+        return done.stdout.strip()
+    info = Path("/proc/cpuinfo")
+    found = re.search(r"^model name\s*:\s*(.+)$", info.read_text(encoding="utf-8"), re.MULTILINE) if info.is_file() else None
+    return found[1].strip() if found else ""
+
+
 def measure(baseline: Baseline, mode: str, slice_data: Path, real_clean: Path, *, root: Path | None = None,
             device: str = "cpu", items: int | None = None, clock: Callable[[], float] = time.perf_counter) -> Path:
     root = runner.check_root(root)
@@ -48,7 +59,10 @@ def measure(baseline: Baseline, mode: str, slice_data: Path, real_clean: Path, *
     portions = [pt.open_portion("evaluate", "real_clean", real_clean, root),
                 pt.open_portion("calibrate", pt.SLICE, slice_data, root)]
     warmup, sample = draw(portions, items, config["warmup"], config["seed"])
-    hardware = {"platform": platform.platform(), "cpu": platform.processor(), "cpu_count": os.cpu_count(),
+    cpu = cpu_model()
+    if env["gpu"] == "cpu" and not cpu:
+        raise ManifestError("the CPU model is unknown, and a CPU latency run must record it")
+    hardware = {"platform": platform.platform(), "cpu": cpu, "cpu_count": os.cpu_count(),
                 "omp_num_threads": os.environ.get("OMP_NUM_THREADS")}
     run = {"command": "latency", **row, "sets": {p.set_name: p.manifest_sha256 for p in portions}, "items": items,
            "hardware": hardware, **env}

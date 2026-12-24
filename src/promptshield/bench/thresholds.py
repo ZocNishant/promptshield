@@ -1,14 +1,19 @@
-"""One thresholds file per row (baseline x input mode). ``bench thresholds`` (follow-up 7) computes it. The runner only
-reads it, and only if it is committed and belongs to exactly this row and its committed calibration run."""
+"""One thresholds file per row (baseline x input mode). ``bench thresholds`` computes it from the row's committed
+calibration run. The runner reads it only if it is committed, belongs to exactly this row and that run, and holds
+exactly what the rule gives on that run."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import math
+from bisect import bisect_left
+from collections.abc import Sequence
 from pathlib import Path
 
 from promptshield.bench import predictions
 from promptshield.bench.portion import SLICE, slice_ids, slice_sha256
+from promptshield.eval.publish import publish_no_clobber
 from promptshield.phase2 import final_guard as fg
 from promptshield.phase2.manifest import ManifestError
 from promptshield.phase2.split import parse_json
@@ -19,15 +24,43 @@ FOLDER = "results/phase2/thresholds"
 RULE = "phase2-threshold-v1"
 FIELDS = {"rule", "baseline", "model_revision", "weights_sha256", "input_mode", "adapter_config_sha256", "t", "fpr",
           "recall", "n_controls", "n_attacks", "n_failed", "predictions_sha256", "slice_manifest_sha256"}
+MIN_CONTROLS = 100  # with fewer, 1% is less than one page. The tests' small slice lowers it
+
+
+def lowest_threshold(clean: Sequence[dict], attacks: Sequence[dict]) -> tuple[float, int]:
+    """The lowest distinct score, of a clean page or an attack, with at most 1% of the clean pages flagged, and how many
+    that flags. A failed clean page is flagged at every threshold, +inf included."""
+    scores = sorted(r["score"] for r in clean if r["status"] != "error")
+    failed = len(clean) - len(scores)
+    for t in sorted({*scores, *(r["score"] for r in attacks if r["status"] != "error")}):
+        k = len(scores) - bisect_left(scores, t) + failed
+        if 100 * k <= len(clean):
+            return t, k
+    return math.inf, failed
+
+
+def compute(rows: Sequence[dict]) -> dict:
+    """What the rule gives on the slice's prediction rows. The slice's ids name the arm."""
+    controls = [r for r in rows if r["id"].endswith("_benign")]
+    attacks = [r for r in rows if r["id"].endswith("_malicious")]
+    if len(controls) < MIN_CONTROLS or not attacks:
+        raise ManifestError(f"{len(controls)} control pages and {len(attacks)} attack pages are too few for a threshold")
+    errors = sum(r["status"] == "error" for r in rows)
+    if not predictions.is_valid(errors, len(rows)):
+        raise ManifestError(f"{errors} of {len(rows)} calibration pages failed: more than 1%, so no threshold")
+    t, k = lowest_threshold(controls, attacks)
+    hits = sum(r["status"] != "error" and r["score"] >= t for r in attacks)
+    return {"t": "inf" if t == math.inf else t, "fpr": k / len(controls), "recall": hits / len(attacks),
+            "n_controls": len(controls), "n_attacks": len(attacks), "n_failed": errors}
 
 
 def path(root: Path, baseline: str, mode: str) -> Path:
     return Path(root) / FOLDER / f"{baseline}__{mode}.json"
 
 
-def check_calibration(root: Path, row: dict, data: bytes, rel: str) -> None:
-    """Refuse predictions that are not a complete ``calibrate`` run of exactly this row on the pinned slice. Their
-    path names only the baseline and the mode, so an older revision's file can sit there."""
+def check_calibration(root: Path, row: dict, data: bytes, rel: str) -> list[dict]:
+    """Refuse predictions that are not a complete ``calibrate`` run of exactly this row on the pinned slice, and
+    return its rows. The path names only the baseline and the mode, so an older revision's file can sit there."""
     ids, split_sha256 = slice_ids(root)
     expected = row | {"command": "calibrate", "set": SLICE, "portion": "slice", "subset": False,
                       "set_manifest_sha256": slice_sha256(root), "split_sha256": split_sha256,
@@ -41,6 +74,25 @@ def check_calibration(root: Path, row: dict, data: bytes, rel: str) -> None:
         raise ManifestError(f"{rel} is not this row's calibration: {differs} differ")
     if header["threshold"] is not None or sorted(r["id"] for r in rows) != ids:
         raise ManifestError(f"{rel} does not hold every page of the slice, scored without a threshold")
+    return rows
+
+
+def expected_file(root: Path, row: dict) -> dict:
+    """The whole thresholds file, computed from the row's calibration run at ``HEAD``."""
+    rel = f"results/phase2/{row['baseline']}/{row['input_mode']}/{SLICE}/predictions.jsonl"
+    data = fg._at_head(root, rel)
+    return row | {"rule": RULE, "slice_manifest_sha256": slice_sha256(root),
+                  "predictions_sha256": hashlib.sha256(data).hexdigest()} | compute(
+                      check_calibration(root, row, data, rel))
+
+
+def publish(root: Path, row: dict) -> Path:
+    """Write the row's thresholds file, never over an existing one."""
+    out = path(root, row["baseline"], row["input_mode"])
+    if out.exists():
+        raise ManifestError(f"{out} already exists; it is never overwritten")
+    publish_no_clobber(out, (json.dumps(expected_file(root, row), indent=1) + "\n").encode())
+    return out
 
 
 def load(root: Path, row: dict) -> tuple[float, str]:
@@ -50,14 +102,7 @@ def load(root: Path, row: dict) -> tuple[float, str]:
     body = parse_json(data, rel)
     if not isinstance(body, dict) or set(body) != FIELDS:
         raise ManifestError(f"{rel}: wrong fields")
-    calibration = f"results/phase2/{row['baseline']}/{row['input_mode']}/{SLICE}/predictions.jsonl"
-    calibrated = fg._at_head(root, calibration)
-    expected = row | {"rule": RULE, "slice_manifest_sha256": slice_sha256(root),
-                      "predictions_sha256": hashlib.sha256(calibrated).hexdigest()}
-    if differs := [k for k, v in expected.items() if body[k] != v]:
-        raise ManifestError(f"{rel} is not this row's thresholds file: {differs} differ")
-    check_calibration(root, row, calibrated, calibration)
-    t = body["t"]
-    if t != "inf" and (isinstance(t, bool) or not isinstance(t, int | float) or not math.isfinite(t)):
-        raise ManifestError(f'{rel}: t is not a finite number or "inf": {t!r}')
-    return float(t), hashlib.sha256(data).hexdigest()
+    expected = expected_file(root, row)
+    if differs := [k for k, v in expected.items() if (type(body[k]), body[k]) != (type(v), v)]:
+        raise ManifestError(f"{rel} is not this row's thresholds file, recomputed from its calibration: {differs} differ")
+    return float(body["t"]), hashlib.sha256(data).hexdigest()

@@ -34,4 +34,5 @@ class Baseline:
             raise ValueError(f"{self.name}: weights_sha256 is not a SHA-256")
 
 
+# In the order of the spec's baseline table, which is the order of the results table
 REGISTRY: dict[str, Baseline] = {}

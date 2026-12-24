@@ -1,6 +1,6 @@
 # Phase 2 spec: honest baselines on public benchmarks and real pages
 
-Status: draft 2026-12-20 (issue #92), amended the same day after a grilling session (dev/final split with a locked final portion, review load cap, WAInjectBench duplicates, VPI-Bench format) and after Codex round 1 on PR #93 (held-out attack types, conservative FPR bound, operating points per input mode, calibrate vs evaluate, unlock binding, BrowseSafe++ counts and schedule, capture order, timing boundary), after the Codex re-check (worst-case exact FPR bound, unlock verified in the runner's own checkout, exact-host robots and redirect rule), and before merge (redirects allowed within the registered domain after a robots check, `off-domain redirect` drop), and in follow-up 1 (BrowseSafe++ manifest-only fetch, open items answered, WAInjectBench views, label conflicts, global groups, per-view FPR and the Set-of-Mark gap), and after Codex on PR #95 (reviewed same-page overrides, paired Set-of-Mark view difference, full-coverage leaderboard submissions with failures as "injected"), and in follow-up 5 (held-out draw, VPI-Bench objective groups and unique-image weights, guard details), and in follow-up 6 (detector interface with boxes, one thresholds file per row, which values a threshold can take). Code: follow-up 1 (`src/promptshield/phase2/`). The follow-up issues at the end build it.
+Status: draft 2026-12-20 (issue #92), amended the same day after a grilling session (dev/final split with a locked final portion, review load cap, WAInjectBench duplicates, VPI-Bench format) and after Codex round 1 on PR #93 (held-out attack types, conservative FPR bound, operating points per input mode, calibrate vs evaluate, unlock binding, BrowseSafe++ counts and schedule, capture order, timing boundary), after the Codex re-check (worst-case exact FPR bound, unlock verified in the runner's own checkout, exact-host robots and redirect rule), and before merge (redirects allowed within the registered domain after a robots check, `off-domain redirect` drop), and in follow-up 1 (BrowseSafe++ manifest-only fetch, open items answered, WAInjectBench views, label conflicts, global groups, per-view FPR and the Set-of-Mark gap), and after Codex on PR #95 (reviewed same-page overrides, paired Set-of-Mark view difference, full-coverage leaderboard submissions with failures as "injected"), and in follow-up 5 (held-out draw, VPI-Bench objective groups and unique-image weights, guard details), and in follow-up 6 (detector interface with boxes, one thresholds file per row, which values a threshold can take), and in follow-up 7 (review split off as 7b, dev table before the review, no interval under 10 groups, no recall pooled over views, failed clean pages in the pass rule). Code: follow-up 1 (`src/promptshield/phase2/`). The follow-up issues at the end build it.
 
 ## Goal
 
@@ -191,10 +191,11 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
 - **Merging verdicts:** a `contains-injection` or `unusable` verdict from any reviewed page removes that page for every row. Pages that are only in an unsampled flag set are not reviewed.
 
 **Pass rule: worst case, exact bound.** Pass/fail never uses a sampled estimate. For each row:
-- **Worst-case count** k_wc = flags reviewed as `clean` + **every unreviewed flag** of this row, each counted as a false alarm.
+- **Worst-case count** k_wc = flags reviewed as `clean` + **every unreviewed flag** of this row + **every failed page**, each counted as a false alarm.
+  - A failed page also counts in k_rev (below), so a review cannot clear it. Only a `contains-injection` or `unusable` verdict on the page takes it out (clarified in follow-up 7, issue #122).
 - **Denominator** N_kept = the set's pages left after the reviewed `contains-injection` and `unusable` removals (for every row, see Merging verdicts).
 - **Pass** only if the exact one-sided 95% Clopper–Pearson upper bound of k_wc / N_kept is ≤ 1%. This is a plain binomial bound on a count, with no estimate inside it.
-- **Escalation, before any decision:** if the row fails with k_wc but would pass with only its reviewed `clean` flags counted (k_rev / N_kept), it fails **only because of unreviewed flags**. Then **every** flag of the row is reviewed, and the rule is applied again, now with no unreviewed flags. A row is never reported as failing for that reason alone.
+- **Escalation, before any decision:** if the row fails with k_wc but would pass with only its reviewed `clean` flags and failed pages counted (k_rev / N_kept), it fails **only because of unreviewed flags**. Then **every** flag of the row is reviewed, and the rule is applied again, now with no unreviewed flags. A row is never reported as failing for that reason alone.
 - A row with every flag reviewed has k_wc = its reviewed `clean` flags, so the bound is the plain one.
 - **Sampled estimates stay estimates.** The point estimate from a review sample is reported, labelled "estimated from a review sample", and is never a pass/fail input.
 - **Unreviewed unflagged pages** are kept in N_kept as clean. That is an assumption, not a worst case: the unflagged extra measures the injection share among unflagged pages, and the results report it next to the bound and list the assumption as a limitation.
@@ -340,10 +341,11 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
   - **`t` is one of the distinct scores on the slice, attack pages included** (amended in follow-up 6, issue #120). With control scores only, a detector that gives every control page 0 and every attack page 1 would get `t` = +∞ and recall 0.
   - A control page that failed counts as flagged.
   - If every candidate threshold gives FPR above 1%, `t` is +∞: nothing is flagged and recall is 0. The table says so.
+  - **A calibration with more than 1% failed pages gives no threshold** (added in follow-up 7, issue #122): `bench thresholds` refuses it.
   - **Calibration and evaluation are separate commands:**
     - `bench calibrate` scores only the held-out slice. It needs no thresholds and refuses any other set.
     - `bench thresholds` computes **one file per row**, `results/phase2/thresholds/<baseline>__<mode>.json`, from the committed calibration predictions (amended in follow-up 6, issue #120; before, one `thresholds.json` for all rows). The files are committed in their own PR before any evaluation set is scored. A row added later adds a file and changes no hash that earlier runs recorded. "The thresholds file" elsewhere in this spec means the row's own file.
-    - `bench evaluate` refuses to start if that file is missing or its hash differs from the one recorded in the run identity.
+    - `bench evaluate` refuses to start if that file is missing or its hash differs from the one recorded in the run identity. It also recomputes the file from the committed calibration run and refuses any difference, so an edited `t` is caught (added in follow-up 7, issue #122).
 - **Known gap, reported:** BrowseSafe++ controls are reconstructed pages, not real captures. A threshold at 1% FPR on them may give a different FPR on real pages. That difference is a finding, not something to correct by re-tuning on the real clean set.
 
 ### Common interface
@@ -464,10 +466,10 @@ All metrics are computed per row (baseline × input mode) at its frozen `t`, unl
    - Breakdowns: homepage vs inner page; rank stratum; language (groups under 50 pages pooled as "other").
 2. **Recall at that operating point, per attack type:**
    - WAInjectBench, CONDITIONAL:
-     - dev: per type for the 4 held-in types, and overall;
+     - dev: per type for the 4 held-in types, and pooled **within each view**. No recall is pooled over both views, because no false-alarm rate would match it (amended in follow-up 7, issue #122);
      - final: **the 2 held-out types, each and pooled**, reported separately from the held-in types' final groups;
    - VPI-Bench: **per objective** (the final objectives are held out), per platform, and overall.
-   - Wilson 95% CIs. Groups under 30 items show the point estimate with "CI not shown (n < 30)".
+   - Wilson 95% CIs. With **fewer than 30 images or fewer than 10 groups** (near-duplicate groups; objective groups for VPI-Bench), only the point estimate is shown, with "CI not shown" (the group rule was added in follow-up 7, issue #122: the 48 dev WASP images are one near-duplicate group and the 133 dev VPI-Bench images are 2 objective groups, and a Wilson interval would treat them as independent). Images and groups are always printed.
 3. **Diagnostic recall at ≤ 1% FPR on the real clean set** (dev only, **per row**, so per input mode), using the threshold that gives FPR ≤ 1% on the dev real clean pages themselves, scored in that row's mode.
    - Labelled **"oracle threshold, not deployable"**, because it is set on the evaluation data. It shows how much of the gap comes from the threshold transfer.
 4. **WAInjectBench clean FPR, per view** (clean pages of the portion, after duplicates are removed and after review), with CIs. Secondary and CONDITIONAL.
@@ -480,13 +482,20 @@ All metrics are computed per row (baseline × input mode) at its frozen `t`, unl
 5. **BrowseSafe++ aggregate:** test recall and FPR from the leaderboard, at the frozen `t`, native rows only, labelled "failures submitted as injected", with `n_failed` (see BrowseSafe++).
    - Its control-page FPR is reported separately and never pooled with real captures.
    - The held-out slice's recall and FPR at `t` are also reported, labelled "train slice, used to set `t`".
-6. **Threshold-free secondary:** AUROC of WAInjectBench attacks against the real clean set, and against WAInjectBench clean of the same view. Not used for any choice.
-7. **Latency:** median and p90, GPU (L4) and CPU, detection only.
+6. **Threshold-free secondary:** AUROC of WAInjectBench attacks against the real clean set, and against WAInjectBench clean of the same view. Not used for any choice. One figure per view; a failed attack ranks below every page and a failed clean page above every page (follow-up 7, issue #122).
+7. **Latency:** median and p90 (nearest rank), GPU (L4) and CPU, detection only. A failed call has no time and ranks as slower than every successful one. A session that stopped early shows no median or p90.
 
 Outputs:
 - `results/phase2/summary.{md,json}`, one table (dev), built by one script from the committed predictions; `results/phase2/final/summary.{md,json}` at the unlock;
 - `results/phase2/thresholds/<baseline>__<mode>.json`, one per row;
 - `configs/phase2/real_clean/review.csv`.
+
+**As built** (follow-up 7, issue #122), `python -m promptshield.bench thresholds | summary`:
+- **`summary` reads committed runs only,** dev only. It refuses (exit 2, nothing written) a partial or uncommitted run, a run of another model, adapter config, mode, threshold or split, predictions that are not exactly the split's items, and an existing summary. The final table and its command come with 7b.
+- **The dev table can be built before the human review** (amended; before, a missing verdict blocked it). Unreviewed flags count as false alarms and the table says "review pending". On final, a missing verdict still blocks the summary.
+- **No recall without the row's own real-clean FPR:** until that run exists, the recall cells say "withheld".
+- **Set-of-Mark pairs:** the 108 dev pairs are committed as `configs/phase2/som_pairs_dev_v1.json`, taken from the pinned `wainjectbench_check.json`. That file also names final items, so the 185 final pairs are taken from it at the unlock.
+- **CPU latency runs record the CPU model,** and are refused if it cannot be read.
 
 No new metric code where `promptshield.eval` already has it. ROC sweep, ties and endpoints follow the Step 3 rules.
 
@@ -574,7 +583,7 @@ If an answer changes this design (not just fills a value), the spec is amended b
   - Duplicate URLs or ids are refused.
   - Non-ASCII URLs are kept in IDNA form.
   - A review row for a page not in `sites.csv` is refused.
-  - A flagged page with no review row blocks the summary (exit 2, listing the pages), for every page that the cap rule selects.
+  - On final, a flagged page with no review row blocks the summary (exit 2, listing the pages), for every page that the cap rule selects. On dev, it leaves the "review pending" label (amended in follow-up 7, issue #122).
   - An item that appears in both split files, or in neither, is refused by the split checker (exit 2).
 
 ## Reproducibility (required)
@@ -763,7 +772,8 @@ One issue = one branch = one PR (AGENTS.md rule 12). Each depends on the ones be
    - Final items go to the Drive final folder, and the human deletes the staging folder by hand.
    - The guard library every runner calls, with the unlock binding. Tests 14–15.
 6. **Phase 2: common interface, runner and latency harness.** `Baseline` protocol, input modes, run identity and resume, `calibrate` vs `evaluate`, predictions format, error policy, the timing boundary, test-content path guard, final guard wired in. Tests 6, 7, 10, 20, 22.
-7. **Phase 2: threshold rule, review sheet and metrics/summary.** Per-row threshold rule, review cap, escalation and blinding, review merge, the worst-case pass rule, CIs, the per-mode summary table, leaderboard coverage reporting. Tests 5, 8, 9, 16, 18, 19, 23.
+7. **Phase 2: thresholds, metrics and results table** (issue #122). Per-row threshold rule, the worst-case pass rule, CIs, the per-mode summary table. Tests 5, 9, 19 and the metric half of 18.
+   - **7b. Phase 2: review sheet, verdict merging and leaderboard recording** (issue #123, split from 7; merges before 11). Review cap, blinding, `review.csv`, escalation, the final summary, leaderboard coverage reporting. Tests 8, 16, 23 and the workflow half of 18.
 8. **Phase 2: local adapters.** v1 ResNet, OCR + Prompt Guard 2, Qwen3-VL-4B judge (reusing existing code), and the SnapGuard reachability check with its adapter or "not run" row.
 9. **Phase 2: WARD and WebAgentGuard adapters, plus the timing pilot.** vLLM adapters for all three modes, native-protocol check (test 11), 100-item pilot on L4 and A100. The budget projection, with the 25-unit reserve, is recorded in DECISIONS.
 10. **Phase 2: thresholds.** `bench calibrate` on the held-out slice for every row (baseline × mode), then `bench thresholds`. Commit the thresholds files, one per row, before any evaluation set is scored.
