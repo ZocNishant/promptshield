@@ -22,6 +22,7 @@ from promptshield.phase2 import split as sp
 from promptshield.phase2.manifest import ManifestError, sha256_file, write_manifest
 
 sys.path.insert(0, str(Path(__file__).parent))
+import bench_world
 from bench_world import (
     CLEAN,
     FAIL,
@@ -268,7 +269,7 @@ def test_an_undecodable_page_is_an_error_item(world):
 def bad_html_world(tmp_path: Path, monkeypatch, *reds: int) -> World:
     """A world whose dev real-clean pages with these red values have HTML that is not UTF-8. Every hash is right."""
     good = clean_page
-    monkeypatch.setitem(globals(), "clean_page", lambda p, red: (good(p, red)[0], b"<p>\xff %d" % red) if red in reds
+    monkeypatch.setattr(bench_world, "clean_page", lambda p, red: (good(p, red)[0], b"<p>\xff %d" % red) if red in reds
                         else good(p, red))
     base = tmp_path / "bad_html"
     base.mkdir()
@@ -301,7 +302,7 @@ def test_html_is_not_decoded_in_a_mode_that_does_not_use_it(tmp_path, monkeypatc
     world.calibrated()
     rows = rows_of(world.score("evaluate", "real_clean"))
     assert {r["status"] for r in rows.values()} == {"ok"}
-    assert {r["input_sha256"]["html"] for r in rows.values()} == {sha(clean_page("dev", red)[1])
+    assert {r["input_sha256"]["html"] for r in rows.values()} == {sha(bench_world.clean_page("dev", red)[1])
                                                                  for red in CLEAN["dev"].values()}
 
 
