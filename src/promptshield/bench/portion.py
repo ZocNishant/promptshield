@@ -78,8 +78,8 @@ def _sha(data: bytes) -> str:
 
 
 def pinned(root: Path, rel: str) -> bytes:
-    """A config file's committed bytes. Refused if the checkout's copy differs, which ``git status`` can miss (e.g.
-    ``assume-unchanged``), because the guards read some of these files from the checkout."""
+    """A config file's committed bytes. Refused if the checkout's copy differs, which ``git status`` does not
+    show for converted line endings, because the guards read some of these files from the checkout."""
     data = fg._at_head(root, rel)
     path = Path(root) / rel
     if not path.is_file() or path.read_bytes() != data:

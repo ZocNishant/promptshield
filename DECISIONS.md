@@ -2546,3 +2546,9 @@ Format:
 - **Preflight:** every selected input is checked before the lock and the model load; the check at read time stays.
 - **Malformed manifests** are a `ManifestError` naming the file (fixed in `phase2.manifest.read_manifest`, so the guards and the other Phase 2 tools get it too).
 - **HTML decoding** happens only in a mode that uses HTML, and a failure is a recorded item error that a resume reuses. In a latency run such an item has no time.
+
+## 2026-12-23 — Phase 2 runner: Codex re-check on PR #121 (367c235, no P1, three P2s, fixed)
+
+- **Hidden changes are refused, sources are not hashed (the human's choice).** The runner exits 2 if any tracked file has the `assume-unchanged` or `skip-worktree` flag (`git ls-files -v`), since `git status` then calls the tree clean whatever the file holds. A sparse checkout sets `skip-worktree`, so it is refused as well. Lesson 8 now says only what is enforced.
+- **Manifest hashes:** `read_manifest` accepts a `sha256` that is a string, or `null` for an entry with a `git_blob` string. Anything else is a `ManifestError`.
+- **Prediction ids** must be strings; a calibration file with any other id is refused by name before the detector is loaded or anything is written.

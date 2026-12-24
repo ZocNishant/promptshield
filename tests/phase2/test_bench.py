@@ -40,7 +40,7 @@ def png(red: int, blue: int = 0, green: int = 0) -> bytes:
 def put(path: Path, data: bytes | str | dict) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     if isinstance(data, dict | list):
-        data = json.dumps(data)
+        data = json.dumps(data) + "\n"
     path.write_bytes(data.encode() if isinstance(data, str) else data)
     return path
 
@@ -650,7 +650,10 @@ def test_a_file_that_changes_during_the_run_stops_it(world):
 
 
 @pytest.mark.parametrize("content", ["{}", '{"n_files": 1, "files": [', "[]", '{"n_files": 1, "files": [{}]}',
-                                     '{"n_files": 1, "files": ["x"]}', '{"n_files": 1, "files": null}', "\xff"])
+                                     '{"n_files": 1, "files": ["x"]}', '{"n_files": 1, "files": null}', "\xff",
+                                     *(json.dumps({"n_files": 1, "files": [{"path": "a.png", "size": 1} | e]}) for e in (
+                                         {"sha256": []}, {"sha256": {}}, {"sha256": 1}, {"sha256": None},
+                                         {"sha256": None, "git_blob": None}, {"sha256": None, "git_blob": []}))])
 @pytest.mark.parametrize("args", [("--set", "wainjectbench"), ("--set", "vpibench"), ("--set", "real_clean"),
                                   ("--set", "wainjectbench", "--subset")], ids=" ".join)
 def test_a_malformed_manifest_is_exit_2(world, capsys, args, content):
@@ -809,10 +812,12 @@ def test_a_thresholds_file_of_another_row_or_calibration_is_refused(world, chang
     world.refused("mock__screenshot-only.json", lambda: world.score("evaluate"))
 
 
-def hide(world, rel: str, data: bytes) -> None:
-    """Change a file in the checkout in a way that ``git status`` does not show."""
-    git(world.root, "update-index", "--assume-unchanged", rel)
-    (world.root / rel).write_bytes(data)
+def convert(world, rel: str) -> None:
+    """Let git check the file out with CRLF line endings: other bytes than at ``HEAD``, and a clean ``git status``."""
+    git(world.root, "config", "core.autocrlf", "true")
+    (world.root / rel).unlink()
+    git(world.root, "checkout", "--", rel)
+    assert b"\r\n" in (world.root / rel).read_bytes()
     assert git(world.root, "status", "--porcelain", "--untracked-files=no") == ""
 
 
@@ -826,7 +831,7 @@ def test_the_committed_bytes_are_used_when_the_checkout_differs(world, rel):
     world.calibrated()
     world.unlock("screenshot-only")
     committed = {r: (world.root / r).read_bytes() for r in (ADAPTER, THRESHOLDS)}
-    hide(world, rel, committed[rel].replace(b"0.78", b"0.99").replace(b'"p"', b'"q"'))
+    convert(world, rel)
     assert (world.root / rel).read_bytes() != committed[rel]
     out = world.score("final")
     run = json.loads((out / "run.json").read_text())
@@ -840,25 +845,37 @@ def test_the_committed_bytes_are_used_when_the_checkout_differs(world, rel):
 def test_unlocked_bytes_in_the_checkout_do_not_authorise_a_different_commit(world, rel):
     """The working file is what was unlocked; HEAD is something else."""
     world.calibrated()
-    world.unlock("screenshot-only")
-    unlocked = (world.root / rel).read_bytes()
-    if rel == ADAPTER:
-        put(world.root / rel, {"prompt": "changed"})
-        commit(world.root)
-        shutil.rmtree(world.root / "results/phase2/mock")
-        commit(world.root)
-        world.calibrated()
-    else:
-        put(world.root / rel, world.threshold("screenshot-only", 0.01))
-        commit(world.root)
-    hide(world, rel, unlocked)
+    convert(world, rel)
+    world.unlock("screenshot-only")  # hashes the converted file
     world.refused("differs from configs/phase2/final_unlock.json", lambda: world.score("final"), fg.FinalGuardError)
+
+
+@pytest.mark.parametrize("flags", [["--assume-unchanged"], ["--skip-worktree"], ["--assume-unchanged", "--skip-worktree"]], ids="+".join)
+@pytest.mark.parametrize("rel", ["src/promptshield/bench/baselines/mock.py", ADAPTER])
+def test_a_file_that_git_was_told_not_to_check_is_refused(world, capsys, rel, flags):
+    path = world.root / rel
+    if not path.exists():
+        put(path, "SCORE = 1\n")
+        commit(world.root)
+    world.calibrated()
+    world.unlock("screenshot-only")
+    for flag in flags:
+        git(world.root, "update-index", flag, rel)
+    path.write_bytes(path.read_bytes() + b"\n")
+    assert git(world.root, "status", "--porcelain", "--untracked-files=no") == ""  # git hides the change
+    before, loads, folder = world.files(), len(world.loads), str(world.base / "browsesafepp_heldout")
+    for args in (["calibrate", "--data", folder], ["evaluate", "--set", "wainjectbench"], ["latency", "--slice", folder],
+                 ["evaluate", "--set", "wainjectbench", "--final", "--data", str(world.base / "final/wainjectbench")]):
+        assert cli(world, *args, "--mode", "screenshot-only") == 2
+        err = capsys.readouterr().err
+        assert rel in err and "skip-worktree" in err
+    assert world.files() == before and len(world.loads) == loads and not world.detector.seen
 
 
 @pytest.mark.parametrize("rel", [portion.CONFIG, "configs/phase2/manifests.json", f"configs/splits/{sp.DEV_FILE}",
                                  "configs/splits/browsesafepp_heldout_v1.json"])
 def test_other_config_that_differs_from_its_commit_is_refused(world, rel):
-    hide(world, rel, (world.root / rel).read_bytes() + b"\n")
+    convert(world, rel)
     world.refused("differs from HEAD", lambda: world.score("calibrate"))
 
 
@@ -897,6 +914,16 @@ def test_incomplete_calibration_predictions_are_refused(world, change):
     world.calibrated()
     edit_calibration(world, change)
     world.refused("predictions.jsonl", lambda: world.score("evaluate"))
+
+
+@pytest.mark.parametrize("bad", [None, 7, ["x"], {}], ids=str)
+def test_a_calibration_id_that_is_not_a_string_is_exit_2(world, capsys, bad):
+    world.calibrated()
+    edit_calibration(world, lambda x: [*x[:-1], json.dumps(json.loads(x[-1]) | {"id": bad})])
+    before, loads = world.files(), len(world.loads)
+    assert cli(world, "evaluate", "--mode", "screenshot-only", "--set", "wainjectbench") == 2
+    assert "browsesafepp_heldout/predictions.jsonl" in capsys.readouterr().err
+    assert world.files() == before and len(world.loads) == loads and not world.detector.seen
 
 
 # --- resume (test 20) ---

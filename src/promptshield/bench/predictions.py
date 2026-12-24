@@ -35,6 +35,8 @@ def check_row(row, threshold: float | None) -> None:
     """``ValueError`` unless ``scored`` or ``failed`` could have written ``row`` for this ``threshold``."""
     if not isinstance(row, dict) or set(row) != FIELDS:
         raise ValueError("not a prediction row")
+    if not isinstance(row["id"], str):
+        raise ValueError(f"the id is not a string: {row['id']!r}")  # noqa: TRY004 - one error type for a bad row
     score, injected = row["score"], row["injected"]
     if row["status"] == "error":
         ok = score is None and injected is None and row["boxes"] is None and row["error"]

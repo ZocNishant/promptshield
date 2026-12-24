@@ -118,14 +118,21 @@ def write_manifest(out: Path, header: dict, entries: list[dict]) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _well_formed(entry: dict) -> bool:
+    """A path, and a SHA-256 or (``null``, only for a file that has a git blob id instead)."""
+    sha = entry["sha256"]
+    return isinstance(entry["path"], str) and (isinstance(sha, str) or
+                                               (sha is None and isinstance(entry.get("git_blob"), str)))
+
+
 def read_manifest(path: Path) -> dict:
     path = Path(path)
     if not path.is_file():
         raise ManifestError(f"manifest not found: {path}")
     try:
         body = json.loads(path.read_text(encoding="utf-8"))
-        if any(not isinstance(e["path"], str) or "sha256" not in e for e in body["files"]):
-            raise ManifestError(f"{path}: an entry has no path or no sha256")
+        if bad := [n for n, e in enumerate(body["files"]) if not _well_formed(e)]:
+            raise ManifestError(f"{path}: entry {bad[0]} has a malformed path or sha256")
         check_entries(body["files"])
     except (ValueError, KeyError, TypeError) as exc:
         raise ManifestError(f"{path} is not a manifest: {type(exc).__name__}: {exc}") from exc

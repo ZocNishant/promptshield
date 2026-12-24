@@ -48,6 +48,17 @@ def check_root(root: Path | None) -> Path:
     return checkout
 
 
+def check_flags(root: Path) -> None:
+    """Refuse a checkout where git was told not to look at some tracked file: ``git status`` would then call the tree
+    clean whatever that file holds, source code included. ``ls-files -v`` shows ``S`` for skip-worktree and a lower
+    case letter for assume-unchanged."""
+    entries = fg._git(root, "ls-files", "-v", "-z").decode("utf-8", "surrogateescape").split("\0")
+    if hidden := [e[2:] for e in entries if e and (e[0] == "S" or e[0].islower())]:
+        raise ManifestError(f"assume-unchanged or skip-worktree is set, so git hides changes to: {hidden[:5]} "
+                            f"({len(hidden)} in all); clear it with git update-index --no-assume-unchanged "
+                            "--no-skip-worktree")
+
+
 def output_folder(root: Path, baseline: str, mode: str, set_name: str, subset_sha256: str | None = None) -> Path:
     if set_name == TEST_SET:
         return Path(root) / "data/phase2" / TEST_SET / baseline / mode
@@ -72,9 +83,11 @@ def versions() -> dict[str, str]:
 
 
 def row_identity(baseline: Baseline, mode: str, root: Path) -> tuple[dict, bytes]:
-    """Which row this is, and the adapter config's bytes at ``HEAD``. Refuses a dirty tree."""
+    """Which row this is, and the adapter config's bytes at ``HEAD``. Refuses a dirty tree, or one
+    whose changes git hides."""
     if mode not in baseline.modes:
         raise ManifestError(f"{baseline.name} has no input mode {mode!r}, only {sorted(baseline.modes)}")
+    check_flags(root)
     fg.check_clean(root)
     config = fg._at_head(root, baseline.adapter_config)
     return {"baseline": baseline.name, "model_revision": baseline.model_revision,
