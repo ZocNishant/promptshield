@@ -30,10 +30,16 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
-      - run: uv sync --locked
-      - run: uv run ruff check
-      - run: uv run playwright install --with-deps chromium
-      - run: uv run pytest
+      # every group but `agent`, which conflicts with `ml` (AGENTS.md Lesson 1); a missing group skips its tests
+      - run: uv sync --locked --group dev --group ml --group demo --group ocr --group hf --group api
+      - run: uv run --no-sync ruff check
+      - run: uv run --no-sync playwright install --with-deps chromium
+      - run: sudo apt-get install -y tesseract-ocr
+      - name: Release checkpoint (public, checked by the test that uses it)
+        run: >-
+          curl -fsSL --retry 3 --create-dirs -o checkpoints/promptshield-resnet50-v1.pt
+          https://github.com/${{ github.repository }}/releases/download/v1.0/promptshield-resnet50-v1.pt
+      - run: uv run --no-sync pytest -rs
 
   train-smoke:
     name: Lean training smoke test (CPU, ml group)

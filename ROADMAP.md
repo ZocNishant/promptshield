@@ -92,8 +92,8 @@ Inputs by benchmark:
 
 ## How we work
 
-- **Team:** for each PR one agent builds and a different one reviews on GitHub (comment-only); Codex or Claude Code can take either role (AGENTS.md rule 6). The human decides, runs tests, merges. A separate Claude chat (the advisor) plans and checks results by reading the repo.
-- **Every task:** GitHub issue → branch → PR (links the issue) → review on the PR by the agent that did not build it → human runs `uv run pytest` → human merges.
+- **Team:** for each PR one agent builds and a different one reviews on GitHub (comment-only); Codex or Claude Code can take either role (AGENTS.md rule 6). The human decides, checks that CI is green, merges. A separate Claude chat (the advisor) plans and checks results by reading the repo.
+- **Every task:** GitHub issue → branch → PR (links the issue) → review on the PR by the agent that did not build it → human checks that `gh pr checks N` is all green on the exact head (local `uv run pytest` only if CI is down) → human merges.
 - **One issue = one task = one PR.** If a task grows, split it into new issues.
 - **Shared context lives in the repo:** this file, AGENTS.md, DECISIONS.md, issues and PRs. Never only in a chat.
 - **Versions:** releases are tagged `v0.1.0`, `v0.2.0`, … with a CHANGELOG entry.
