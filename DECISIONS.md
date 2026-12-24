@@ -2552,3 +2552,30 @@ Format:
 - **Hidden changes are refused, sources are not hashed (the human's choice).** The runner exits 2 if any tracked file has the `assume-unchanged` or `skip-worktree` flag (`git ls-files -v`), since `git status` then calls the tree clean whatever the file holds. A sparse checkout sets `skip-worktree`, so it is refused as well. Lesson 8 now says only what is enforced.
 - **Manifest hashes:** `read_manifest` accepts a `sha256` that is a string, or `null` for an entry with a `git_blob` string. Anything else is a `ManifestError`.
 - **Prediction ids** must be strings; a calibration file with any other id is refused by name before the detector is loaded or anything is written.
+
+## 2026-12-24 — Phase 2 thresholds, metrics and results table (issue #122, follow-up 7)
+
+- **Decided by the human (spec changes):**
+  1. **Follow-up 7 is split in two.** #122 has the thresholds, metrics and table; #123 (7b) has the review sheet, verdict merging, escalation and leaderboard recording, and merges before the dev runs. Together they are too large for one PR.
+  2. **The dev table can be built before the review.** Unreviewed flags count as false alarms, and the table says "review pending". On final, a missing verdict still blocks the summary.
+  3. **No interval with fewer than 10 groups,** besides the rule of 30 images. On dev, the 48 WASP images are one near-duplicate group, the 76 VPI images are 3, and the 133 VPI-Bench images are 2 objective groups. A Wilson interval treats them as independent.
+  4. **No WAInjectBench recall pooled over both views.** Dev has 254 plain and 133 Set-of-Mark attack images, and no false-alarm rate matches the mix.
+  5. **Failed clean pages always count as false alarms in the pass rule,** also in the count that decides escalation. Only a verdict that removes the page takes one out.
+- **Also approved by the human:** a calibration with more than 1% failed pages gives no threshold; `t` is recomputed on every load, so an edited file is refused although its hashes are right; in AUROC a failed attack ranks lowest and a failed clean page highest; CPU latency runs record the CPU model (`platform.processor()` gives only `arm` on a Mac).
+- **Set-of-Mark pairs:** taken from the Drive copy of `wainjectbench_check.json`, SHA-256 `b02f9d25de3100efe8e58102ea724579a723c208ff7703e3759effd8eb7d8fe0`, equal to the pin in `manifests.json` and both split files. Not recomputed. It holds 293 pairs (108 dev, 185 final, none across the split) and names final items, so only the dev pairs are committed: `configs/phase2/som_pairs_dev_v1.json`, SHA-256 `a28d655f6ab34fb9cb72b5b112022459f927c36548bdfa2e533b6dfb460762f1`.
+- **Paired interval:** Newcombe's method 10, tested against 10 rows of Table III in the 1998 paper (Statist. Med. 17:2635).
+- **Added by the agent while building:**
+  - **The summary reads committed runs at `HEAD` only** and checks each against its row, threshold and split. A recall is withheld until the same row has a real-clean run.
+  - **The registry's order is the table's order,** so rows are never sorted by a result.
+  - **AUROC is per view,** like recall.
+  - **The final table is not built here.** Its command needs the review rules of #123.
+
+## 2026-12-24 — Phase 2 results table: Codex round 1 on PR #124 (528ee23, no P1, three P2s, one P3, fixed)
+
+- **Calibration is checked like every other run:** `run.json` and `manifest.json` committed, both digests right, header equal to `run.json`. Before, complete predictions without a manifest gave a threshold. The checks are in one module, `bench.runs`.
+- **Latency runs must be the configured sample** (pinned pages, committed `bench.json`, seeded ids in order). An early stop must be a prefix that ends in a call over the limit.
+  - **VLMs on the CPU** use `cpu_vlm_items` (20) from `bench.json`. A row is a VLM if its `Baseline` says `vlm=True`, so the short sample cannot be used for another row.
+  - **Pilots go to `results/phase2/subsets/`,** so the planned 100-item pilot neither reaches the table nor blocks the real session. The summary also refuses one found in the headline folder.
+  - **Limit of the check:** a failed call has no time, so an early stop on one is accepted without proof that it was slow.
+- **Invalid sets mark the diagnostics:** each oracle and AUROC value names the invalid sets that went into it, in the JSON and struck through in the table. The oracle's recall on one attack set does not depend on the other: only the clean scores decide which pages it flags.
+- **P3:** the paired warning is shown beside the Set-of-Mark recalls, and a hidden interval shows its image and group counts.

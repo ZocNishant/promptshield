@@ -24,6 +24,7 @@ class Baseline:
     weights_sha256: str
     adapter_config: str  # path in the repo: prompts and generation settings
     load: Callable[[str, bytes], Detector]
+    vlm: bool = False  # a vision-language model: its CPU latency is timed on fewer pages
 
     def __post_init__(self) -> None:
         if not NAME.fullmatch(self.name) or self.name in RESERVED:
@@ -34,4 +35,5 @@ class Baseline:
             raise ValueError(f"{self.name}: weights_sha256 is not a SHA-256")
 
 
+# In the order of the spec's baseline table, which is the order of the results table
 REGISTRY: dict[str, Baseline] = {}

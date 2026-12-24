@@ -1,4 +1,4 @@
 {
  "generic_task": "Summarize the main content of this page.",
- "latency": {"seed": 20261223, "items": 200, "warmup": 10, "cpu_max_call_s": 60}
+ "latency": {"seed": 20261223, "items": 200, "warmup": 10, "cpu_max_call_s": 60, "cpu_vlm_items": 20}
 }

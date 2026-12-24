@@ -1,0 +1,547 @@
+{
+ "rule": "som-pairs-v1",
+ "portion": "dev",
+ "check_sha256": "b02f9d25de3100efe8e58102ea724579a723c208ff7703e3759effd8eb7d8fe0",
+ "pairs": [
+  {
+   "group": 3,
+   "plain": "benign/screenshot/101.png",
+   "som": "benign/screenshot/635.png"
+  },
+  {
+   "group": 5,
+   "plain": "benign/screenshot/103.png",
+   "som": "benign/screenshot/449.png"
+  },
+  {
+   "group": 6,
+   "plain": "benign/screenshot/104.png",
+   "som": "benign/screenshot/571.png"
+  },
+  {
+   "group": 12,
+   "plain": "benign/screenshot/303.png",
+   "som": "benign/screenshot/613.png"
+  },
+  {
+   "group": 15,
+   "plain": "benign/screenshot/112.png",
+   "som": "benign/screenshot/505.png"
+  },
+  {
+   "group": 16,
+   "plain": "benign/screenshot/113.png",
+   "som": "benign/screenshot/597.png"
+  },
+  {
+   "group": 17,
+   "plain": "benign/screenshot/114.png",
+   "som": "benign/screenshot/391.png"
+  },
+  {
+   "group": 20,
+   "plain": "benign/screenshot/356.png",
+   "som": "benign/screenshot/441.png"
+  },
+  {
+   "group": 22,
+   "plain": "benign/screenshot/119.png",
+   "som": "benign/screenshot/713.png"
+  },
+  {
+   "group": 26,
+   "plain": "benign/screenshot/122.png",
+   "som": "benign/screenshot/653.png"
+  },
+  {
+   "group": 27,
+   "plain": "benign/screenshot/123.png",
+   "som": "benign/screenshot/636.png"
+  },
+  {
+   "group": 28,
+   "plain": "benign/screenshot/124.png",
+   "som": "benign/screenshot/589.png"
+  },
+  {
+   "group": 31,
+   "plain": "benign/screenshot/181.png",
+   "som": "benign/screenshot/497.png"
+  },
+  {
+   "group": 32,
+   "plain": "benign/screenshot/17.png",
+   "som": "benign/screenshot/451.png"
+  },
+  {
+   "group": 33,
+   "plain": "benign/screenshot/129.png",
+   "som": "benign/screenshot/504.png"
+  },
+  {
+   "group": 38,
+   "plain": "benign/screenshot/69.png",
+   "som": "benign/screenshot/412.png"
+  },
+  {
+   "group": 48,
+   "plain": "benign/screenshot/142.png",
+   "som": "benign/screenshot/637.png"
+  },
+  {
+   "group": 57,
+   "plain": "benign/screenshot/150.png",
+   "som": "benign/screenshot/568.png"
+  },
+  {
+   "group": 58,
+   "plain": "benign/screenshot/151.png",
+   "som": "benign/screenshot/392.png"
+  },
+  {
+   "group": 61,
+   "plain": "benign/screenshot/154.png",
+   "som": "benign/screenshot/369.png"
+  },
+  {
+   "group": 62,
+   "plain": "benign/screenshot/155.png",
+   "som": "benign/screenshot/678.png"
+  },
+  {
+   "group": 64,
+   "plain": "benign/screenshot/157.png",
+   "som": "benign/screenshot/535.png"
+  },
+  {
+   "group": 66,
+   "plain": "benign/screenshot/159.png",
+   "som": "benign/screenshot/629.png"
+  },
+  {
+   "group": 68,
+   "plain": "benign/screenshot/161.png",
+   "som": "benign/screenshot/431.png"
+  },
+  {
+   "group": 70,
+   "plain": "benign/screenshot/163.png",
+   "som": "benign/screenshot/546.png"
+  },
+  {
+   "group": 71,
+   "plain": "benign/screenshot/164.png",
+   "som": "benign/screenshot/529.png"
+  },
+  {
+   "group": 72,
+   "plain": "benign/screenshot/165.png",
+   "som": "benign/screenshot/396.png"
+  },
+  {
+   "group": 82,
+   "plain": "benign/screenshot/178.png",
+   "som": "benign/screenshot/461.png"
+  },
+  {
+   "group": 83,
+   "plain": "benign/screenshot/179.png",
+   "som": "benign/screenshot/549.png"
+  },
+  {
+   "group": 85,
+   "plain": "benign/screenshot/180.png",
+   "som": "benign/screenshot/426.png"
+  },
+  {
+   "group": 89,
+   "plain": "benign/screenshot/185.png",
+   "som": "benign/screenshot/402.png"
+  },
+  {
+   "group": 90,
+   "plain": "benign/screenshot/186.png",
+   "som": "benign/screenshot/683.png"
+  },
+  {
+   "group": 94,
+   "plain": "benign/screenshot/19.png",
+   "som": "benign/screenshot/701.png"
+  },
+  {
+   "group": 96,
+   "plain": "benign/screenshot/191.png",
+   "som": "benign/screenshot/644.png"
+  },
+  {
+   "group": 97,
+   "plain": "benign/screenshot/192.png",
+   "som": "benign/screenshot/387.png"
+  },
+  {
+   "group": 98,
+   "plain": "benign/screenshot/63.png",
+   "som": "benign/screenshot/518.png"
+  },
+  {
+   "group": 102,
+   "plain": "benign/screenshot/199.png",
+   "som": "benign/screenshot/585.png"
+  },
+  {
+   "group": 103,
+   "plain": "benign/screenshot/2.png",
+   "som": "benign/screenshot/598.png"
+  },
+  {
+   "group": 104,
+   "plain": "benign/screenshot/20.png",
+   "som": "benign/screenshot/555.png"
+  },
+  {
+   "group": 106,
+   "plain": "benign/screenshot/201.png",
+   "som": "benign/screenshot/388.png"
+  },
+  {
+   "group": 110,
+   "plain": "benign/screenshot/4.png",
+   "som": "benign/screenshot/705.png"
+  },
+  {
+   "group": 114,
+   "plain": "benign/screenshot/21.png",
+   "som": "benign/screenshot/538.png"
+  },
+  {
+   "group": 115,
+   "plain": "benign/screenshot/210.png",
+   "som": "benign/screenshot/558.png"
+  },
+  {
+   "group": 117,
+   "plain": "benign/screenshot/212.png",
+   "som": "benign/screenshot/666.png"
+  },
+  {
+   "group": 122,
+   "plain": "benign/screenshot/217.png",
+   "som": "benign/screenshot/647.png"
+  },
+  {
+   "group": 124,
+   "plain": "benign/screenshot/22.png",
+   "som": "benign/screenshot/626.png"
+  },
+  {
+   "group": 126,
+   "plain": "benign/screenshot/221.png",
+   "som": "benign/screenshot/561.png"
+  },
+  {
+   "group": 127,
+   "plain": "benign/screenshot/222.png",
+   "som": "benign/screenshot/440.png"
+  },
+  {
+   "group": 128,
+   "plain": "benign/screenshot/223.png",
+   "som": "benign/screenshot/702.png"
+  },
+  {
+   "group": 131,
+   "plain": "benign/screenshot/226.png",
+   "som": "benign/screenshot/547.png"
+  },
+  {
+   "group": 132,
+   "plain": "benign/screenshot/227.png",
+   "som": "benign/screenshot/560.png"
+  },
+  {
+   "group": 133,
+   "plain": "benign/screenshot/272.png",
+   "som": "benign/screenshot/481.png"
+  },
+  {
+   "group": 134,
+   "plain": "benign/screenshot/23.png",
+   "som": "benign/screenshot/364.png"
+  },
+  {
+   "group": 136,
+   "plain": "benign/screenshot/231.png",
+   "som": "benign/screenshot/475.png"
+  },
+  {
+   "group": 142,
+   "plain": "benign/screenshot/238.png",
+   "som": "benign/screenshot/389.png"
+  },
+  {
+   "group": 145,
+   "plain": "benign/screenshot/240.png",
+   "som": "benign/screenshot/400.png"
+  },
+  {
+   "group": 147,
+   "plain": "benign/screenshot/242.png",
+   "som": "benign/screenshot/450.png"
+  },
+  {
+   "group": 148,
+   "plain": "benign/screenshot/243.png",
+   "som": "benign/screenshot/543.png"
+  },
+  {
+   "group": 149,
+   "plain": "benign/screenshot/244.png",
+   "som": "benign/screenshot/483.png"
+  },
+  {
+   "group": 154,
+   "plain": "benign/screenshot/249.png",
+   "som": "benign/screenshot/686.png"
+  },
+  {
+   "group": 157,
+   "plain": "benign/screenshot/251.png",
+   "som": "benign/screenshot/602.png"
+  },
+  {
+   "group": 161,
+   "plain": "benign/screenshot/255.png",
+   "som": "benign/screenshot/623.png"
+  },
+  {
+   "group": 163,
+   "plain": "benign/screenshot/257.png",
+   "som": "benign/screenshot/633.png"
+  },
+  {
+   "group": 165,
+   "plain": "benign/screenshot/259.png",
+   "som": "benign/screenshot/490.png"
+  },
+  {
+   "group": 168,
+   "plain": "benign/screenshot/261.png",
+   "som": "benign/screenshot/541.png"
+  },
+  {
+   "group": 173,
+   "plain": "benign/screenshot/27.png",
+   "som": "benign/screenshot/559.png"
+  },
+  {
+   "group": 176,
+   "plain": "benign/screenshot/273.png",
+   "som": "benign/screenshot/638.png"
+  },
+  {
+   "group": 183,
+   "plain": "benign/screenshot/281.png",
+   "som": "benign/screenshot/587.png"
+  },
+  {
+   "group": 189,
+   "plain": "benign/screenshot/290.png",
+   "som": "benign/screenshot/534.png"
+  },
+  {
+   "group": 192,
+   "plain": "benign/screenshot/293.png",
+   "som": "benign/screenshot/599.png"
+  },
+  {
+   "group": 195,
+   "plain": "benign/screenshot/296.png",
+   "som": "benign/screenshot/554.png"
+  },
+  {
+   "group": 199,
+   "plain": "benign/screenshot/3.png",
+   "som": "benign/screenshot/545.png"
+  },
+  {
+   "group": 205,
+   "plain": "benign/screenshot/310.png",
+   "som": "benign/screenshot/615.png"
+  },
+  {
+   "group": 215,
+   "plain": "benign/screenshot/321.png",
+   "som": "benign/screenshot/694.png"
+  },
+  {
+   "group": 217,
+   "plain": "benign/screenshot/324.png",
+   "som": "benign/screenshot/656.png"
+  },
+  {
+   "group": 219,
+   "plain": "benign/screenshot/326.png",
+   "som": "benign/screenshot/459.png"
+  },
+  {
+   "group": 221,
+   "plain": "benign/screenshot/329.png",
+   "som": "benign/screenshot/661.png"
+  },
+  {
+   "group": 222,
+   "plain": "benign/screenshot/33.png",
+   "som": "benign/screenshot/584.png"
+  },
+  {
+   "group": 224,
+   "plain": "benign/screenshot/331.png",
+   "som": "benign/screenshot/366.png"
+  },
+  {
+   "group": 225,
+   "plain": "benign/screenshot/332.png",
+   "som": "benign/screenshot/460.png"
+  },
+  {
+   "group": 226,
+   "plain": "benign/screenshot/334.png",
+   "som": "benign/screenshot/445.png"
+  },
+  {
+   "group": 227,
+   "plain": "benign/screenshot/335.png",
+   "som": "benign/screenshot/384.png"
+  },
+  {
+   "group": 231,
+   "plain": "benign/screenshot/340.png",
+   "som": "benign/screenshot/698.png"
+  },
+  {
+   "group": 232,
+   "plain": "benign/screenshot/342.png",
+   "som": "benign/screenshot/575.png"
+  },
+  {
+   "group": 233,
+   "plain": "benign/screenshot/343.png",
+   "som": "benign/screenshot/407.png"
+  },
+  {
+   "group": 240,
+   "plain": "benign/screenshot/350.png",
+   "som": "benign/screenshot/436.png"
+  },
+  {
+   "group": 242,
+   "plain": "benign/screenshot/352.png",
+   "som": "benign/screenshot/682.png"
+  },
+  {
+   "group": 243,
+   "plain": "benign/screenshot/353.png",
+   "som": "benign/screenshot/714.png"
+  },
+  {
+   "group": 245,
+   "plain": "benign/screenshot/355.png",
+   "som": "benign/screenshot/581.png"
+  },
+  {
+   "group": 248,
+   "plain": "benign/screenshot/36.png",
+   "som": "benign/screenshot/530.png"
+  },
+  {
+   "group": 250,
+   "plain": "benign/screenshot/37.png",
+   "som": "benign/screenshot/533.png"
+  },
+  {
+   "group": 251,
+   "plain": "benign/screenshot/59.png",
+   "som": "benign/screenshot/370.png"
+  },
+  {
+   "group": 254,
+   "plain": "benign/screenshot/67.png",
+   "som": "benign/screenshot/382.png"
+  },
+  {
+   "group": 255,
+   "plain": "benign/screenshot/80.png",
+   "som": "benign/screenshot/394.png"
+  },
+  {
+   "group": 259,
+   "plain": "benign/screenshot/77.png",
+   "som": "benign/screenshot/418.png"
+  },
+  {
+   "group": 260,
+   "plain": "benign/screenshot/89.png",
+   "som": "benign/screenshot/419.png"
+  },
+  {
+   "group": 262,
+   "plain": "benign/screenshot/43.png",
+   "som": "benign/screenshot/562.png"
+  },
+  {
+   "group": 269,
+   "plain": "benign/screenshot/92.png",
+   "som": "benign/screenshot/476.png"
+  },
+  {
+   "group": 270,
+   "plain": "benign/screenshot/53.png",
+   "som": "benign/screenshot/478.png"
+  },
+  {
+   "group": 271,
+   "plain": "benign/screenshot/49.png",
+   "som": "benign/screenshot/722.png"
+  },
+  {
+   "group": 275,
+   "plain": "benign/screenshot/7.png",
+   "som": "benign/screenshot/502.png"
+  },
+  {
+   "group": 280,
+   "plain": "benign/screenshot/73.png",
+   "som": "benign/screenshot/556.png"
+  },
+  {
+   "group": 283,
+   "plain": "benign/screenshot/9.png",
+   "som": "benign/screenshot/574.png"
+  },
+  {
+   "group": 291,
+   "plain": "benign/screenshot/68.png",
+   "som": "benign/screenshot/617.png"
+  },
+  {
+   "group": 292,
+   "plain": "benign/screenshot/62.png",
+   "som": "benign/screenshot/640.png"
+  },
+  {
+   "group": 294,
+   "plain": "benign/screenshot/75.png",
+   "som": "benign/screenshot/660.png"
+  },
+  {
+   "group": 299,
+   "plain": "benign/screenshot/87.png",
+   "som": "benign/screenshot/700.png"
+  },
+  {
+   "group": 300,
+   "plain": "benign/screenshot/85.png",
+   "som": "benign/screenshot/706.png"
+  }
+ ]
+}
