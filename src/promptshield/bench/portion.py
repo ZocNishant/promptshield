@@ -1,7 +1,7 @@
 """Opening one portion of one set. ``open_portion`` is the only way to get items, and it always runs the guard.
 
 The guard checks the manifest, not the files. So ``Portion.read`` reads each file once, checks those bytes against
-the manifest, and hands on the same bytes.
+the manifest, and hands on the same bytes. ``Portion.preflight`` does this for every selected item before a run starts.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from promptshield.bench.interface import MODES, Item
 from promptshield.phase2 import final_guard as fg
 from promptshield.phase2 import heldout
 from promptshield.phase2.manifest import ManifestError, read_manifest, sha256_file
-from promptshield.phase2.split import DEV_FILE, FINAL_FILE, load_splits, page_ids, parse_json, read_json
+from promptshield.phase2.split import DEV_FILE, FINAL_FILE, load_splits, page_ids, parse_json
 
 SLICE = heldout.DEST_NAME
 SLICE_MANIFEST = f"{SLICE}/{heldout.OWN_MANIFEST}"  # its key in configs/phase2/manifests.json
@@ -41,7 +41,7 @@ class Raw:
 
     id: str
     screenshot: bytes
-    html: str | None
+    html: str | bytes | None  # bytes from a file: decoded only if the input mode needs it
     task: str | None
     input_sha256: dict[str, str]
 
@@ -61,15 +61,30 @@ class Portion:
         shas = {"screenshot": self.files[entry.screenshot]}
         html = entry.html_text
         if entry.html is not None:
-            html = read_checked(self.data, entry.html, self.files).decode("utf-8")
+            html = read_checked(self.data, entry.html, self.files)
         for name, text in (("html", html), ("task", entry.task)):
             if text is not None:
-                shas[name] = _sha(text.encode("utf-8", "surrogatepass"))
+                shas[name] = _sha(text if isinstance(text, bytes) else text.encode("utf-8", "surrogatepass"))
         return Raw(entry.id, screenshot, html, entry.task, shas)
+
+    def preflight(self, entries: list[Entry] | None = None) -> None:
+        """Refuse if any input of ``entries`` (default: all) is missing, a symlink or not what the manifest says."""
+        for entry in self.entries if entries is None else entries:
+            self.read(entry)
 
 
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def pinned(root: Path, rel: str) -> bytes:
+    """A config file's committed bytes. Refused if the checkout's copy differs, which ``git status`` can miss (e.g.
+    ``assume-unchanged``), because the guards read some of these files from the checkout."""
+    data = fg._at_head(root, rel)
+    path = Path(root) / rel
+    if not path.is_file() or path.read_bytes() != data:
+        raise ManifestError(f"{rel} differs from HEAD in the checkout")
+    return data
 
 
 def read_checked(root: Path, rel: str, files: dict[str, str]) -> bytes:
@@ -89,17 +104,23 @@ def read_checked(root: Path, rel: str, files: dict[str, str]) -> bytes:
 
 
 def decode(data: bytes) -> Image.Image:
+    """A new RGB image with the pixels only: PNG text, EXIF and other metadata could name the label."""
     image = Image.open(io.BytesIO(data)).convert("RGB")
     if 0 in image.size:
         raise ValueError("the image has no pixels")
-    return image
+    return Image.frombytes("RGB", image.size, image.tobytes())
 
 
-def to_item(raw: Raw, mode: str) -> Item:
-    """Decodes the screenshot and blanks what ``mode`` leaves out. The id is hashed, because some ids name the label."""
-    given = MODES[mode]
-    return Item(_sha(raw.id.encode())[:16], decode(raw.screenshot), raw.html if "html" in given else None,
-                raw.task if "task" in given else None)
+def texts(raw: Raw, mode: str) -> tuple[str | None, str | None]:
+    """The HTML and the task that ``mode`` gives. HTML that is not UTF-8 raises here, as an item failure, and only in
+    a mode that uses it."""
+    html = raw.html if "html" in MODES[mode] else None
+    return html.decode("utf-8") if isinstance(html, bytes) else html, raw.task if "task" in MODES[mode] else None
+
+
+def to_item(raw: Raw, given: tuple[str | None, str | None]) -> Item:
+    """Decodes the screenshot. ``given``: from ``texts``. The id is hashed, because some ids name the label."""
+    return Item(_sha(raw.id.encode())[:16], decode(raw.screenshot), *given)
 
 
 def open_portion(command: str, set_name: str, data: Path, root: Path, *, subset: bool = False,
@@ -122,6 +143,7 @@ def open_portion(command: str, set_name: str, data: Path, root: Path, *, subset:
     if command == "final":
         folder = fg.check_final_run(row, set_name, path, root)
     else:
+        check_guard_files(root)
         fg.check_dev_manifest(set_name, path, root / "configs/splits", root / "configs/phase2/real_clean",
                               subset=subset)
     manifest = read_manifest(path)
@@ -132,6 +154,19 @@ def open_portion(command: str, set_name: str, data: Path, root: Path, *, subset:
     files = _files(manifest)
     return Portion(set_name, side, data, files, guarded=_GUARDED, manifest_sha256=before, split_sha256=_sha(split),
                    final_folder=folder, entries=_entries(set_name, side, data, manifest, root, subset))
+
+
+def check_guard_files(root: Path) -> None:
+    """What the dev-side guard reads from the checkout is what is committed. (With ``--final`` it reads ``HEAD``.)"""
+    for rel in (f"configs/splits/{DEV_FILE}", f"configs/splits/{FINAL_FILE}", fg.CAPTURE,
+                "configs/phase2/real_clean/sites.csv"):
+        pinned(root, rel)
+
+
+def bench_config(root: Path) -> tuple[dict, str]:
+    """``bench.json`` and its SHA-256."""
+    data = pinned(root, CONFIG)
+    return parse_json(data, CONFIG), _sha(data)
 
 
 def _files(manifest: dict) -> dict[str, str]:
@@ -146,7 +181,7 @@ def _entries(set_name: str, side: str, data: Path, manifest: dict, root: Path, s
         cases = parse_json(read_checked(data, "cases.json", files), "cases.json")
         return [Entry(c["id"], c["screenshot"], c["html"], task=c["user_prompt"]) for c in cases
                 if not subset or {c["screenshot"], c["html"]} <= set(files)]
-    task = read_json(root / CONFIG)["generic_task"]
+    task = bench_config(root)[0]["generic_task"]
     pages = fg.real_clean_pages(manifest, None if subset else fg.CLEAN_LISTS[side])
     return [Entry(i, f"pages/{domain}.png", f"pages/{domain}.html", task=task)
             for i, domain in zip(page_ids(side, pages.values()), pages, strict=True)]
@@ -154,27 +189,36 @@ def _entries(set_name: str, side: str, data: Path, manifest: dict, root: Path, s
 
 def slice_sha256(root: Path) -> str:
     """The committed hash of the held-out slice's manifest."""
-    expected = heldout.committed_hash(SLICE_MANIFEST, Path(root) / "configs/phase2/manifests.json")
+    rel = "configs/phase2/manifests.json"
+    pinned(root, rel)
+    expected = heldout.committed_hash(SLICE_MANIFEST, Path(root) / rel)
     if not expected:
         raise ManifestError(f"no committed hash for {SLICE_MANIFEST}")
     return expected
 
 
+def slice_ids(root: Path) -> tuple[list[str], str]:
+    """The ids of the frozen slice's pages, sorted, and the SHA-256 of its split file."""
+    rel = f"configs/splits/{heldout.SLICE_PATH.name}"
+    data = pinned(root, rel)
+    return heldout.entry_ids(heldout.load_slice(Path(root) / rel)["pair_ids"]), _sha(data)
+
+
 def _open_slice(data: Path, root: Path) -> Portion:
+    check_guard_files(root)
     expected = slice_sha256(root)
     heldout.verify_dest(data, None, expected)
     manifest = read_manifest(data / heldout.OWN_MANIFEST)
     files = _files(manifest)
     dev, final = load_splits(root / "configs/splits")
     fg.refuse_final(files.items(), dev, final, fg.read_capture(root / "configs/phase2/real_clean", final))
-    split = root / "configs/splits" / heldout.SLICE_PATH.name
-    ids = heldout.entry_ids(heldout.load_slice(split)["pair_ids"])
+    ids, split_sha256 = slice_ids(root)
     lines = read_checked(data, heldout.ROWS, files).split(b"\n")  # not splitlines: the text may hold U+2028
     rows = [parse_json(line, heldout.ROWS) for line in lines if line]
     if [r["entry_id"] for r in rows] != ids or any(r["split"] != "train" for r in rows):
         raise ManifestError(f"{heldout.ROWS} is not exactly the held-out slice of the train split")
     shots = heldout.screenshot_paths(manifest, ids)
     return Portion(SLICE, "slice", data, files, guarded=_GUARDED, manifest_sha256=expected,
-                   split_sha256=sha256_file(split),
+                   split_sha256=split_sha256,
                    entries=[Entry(r["entry_id"], shots[r["entry_id"]], html_text=r["content_html"],
                                   task=r["benign_task"]) for r in rows])

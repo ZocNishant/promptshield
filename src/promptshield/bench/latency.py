@@ -1,6 +1,6 @@
 """Latency of one row: batch size 1, half real-clean dev pages and half held-out slice pages.
 
-One timing boundary for every detector. The files are read before the timer starts; decoding, preprocessing, the model
+One timing boundary for every detector. The files are read, and the HTML decoded, before the timer starts; image decoding, preprocessing, the model
 and output parsing are inside it (``runner.detect_one``). Warm-up calls use pages that are not in the sample. A session
 cannot be resumed: nothing is written until every call is done.
 """
@@ -19,9 +19,7 @@ from promptshield.bench import portion as pt
 from promptshield.bench import predictions, runner
 from promptshield.bench.baselines import Baseline
 from promptshield.eval.publish import exclusive_lock
-from promptshield.phase2.fetch import REPO_ROOT
 from promptshield.phase2.manifest import ManifestError
-from promptshield.phase2.split import read_json
 
 
 def draw(portions: list[pt.Portion], items: int, warmup: int, seed: int) -> tuple[list, list]:
@@ -38,12 +36,12 @@ def draw(portions: list[pt.Portion], items: int, warmup: int, seed: int) -> tupl
     return spare[:warmup], sample
 
 
-def measure(baseline: Baseline, mode: str, slice_data: Path, real_clean: Path, *, root: Path = REPO_ROOT,
+def measure(baseline: Baseline, mode: str, slice_data: Path, real_clean: Path, *, root: Path | None = None,
             device: str = "cpu", items: int | None = None, clock: Callable[[], float] = time.perf_counter) -> Path:
-    root = Path(root).resolve()
-    row = runner.row_identity(baseline, mode, root)
+    root = runner.check_root(root)
+    row, adapter = runner.row_identity(baseline, mode, root)
     env = runner.environment(root, device)
-    config = read_json(root / pt.CONFIG)["latency"]
+    config = pt.bench_config(root)[0]["latency"]
     items = config["items"] if items is None else items
     if items < 2 or items % 2:
         raise ManifestError(f"the number of items must be even and at least 2: {items}")
@@ -57,8 +55,10 @@ def measure(baseline: Baseline, mode: str, slice_data: Path, real_clean: Path, *
     slug = re.sub(r"[^a-z0-9]+", "-", env["gpu"].lower()).strip("-")
     out = root / runner.RESULTS / baseline.name / mode / f"latency-{slug}"
     runner.check_folder(out, run)
+    for portion in portions:
+        portion.preflight([e for p, e in (*warmup, *sample) if p is portion])
 
-    detector = baseline.load(device)
+    detector = baseline.load(device, adapter)
     limit = config["cpu_max_call_s"] if env["gpu"] == "cpu" else None
     for portion, entry in warmup:
         _time(detector, portion.read(entry), mode, clock)
@@ -82,10 +82,14 @@ def measure(baseline: Baseline, mode: str, slice_data: Path, real_clean: Path, *
 
 def _time(detector, raw: pt.Raw, mode: str, clock: Callable[[], float]) -> tuple[float, str | None]:
     """Seconds for one call, and the exception's type if it failed."""
+    try:
+        given = pt.texts(raw, mode)
+    except UnicodeDecodeError as exc:
+        return 0.0, type(exc).__name__
     error = None
     start = clock()
     try:
-        runner.detect_one(detector, raw, mode)
+        runner.detect_one(detector, raw, given)
     except Exception as exc:  # noqa: BLE001 - a failed call is recorded, not fatal
         error = type(exc).__name__
     return clock() - start, error

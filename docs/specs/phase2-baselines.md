@@ -404,8 +404,12 @@ class Detector(Protocol):
 
 - **As built** (follow-up 6, issue #120), `python -m promptshield.bench calibrate | evaluate | latency`:
   - **`open_portion` is the only way to get items,** and it runs the guard. `evaluate` scores dev unless `--final` is given. The slice is checked against its committed manifest hash, its frozen pair ids and `split = train`.
-  - **Files are checked as they are read:** each is read once, and those bytes are hashed against the manifest and then decoded. A mismatch stops the run.
-  - **The row's thresholds file must be committed** and must name this row, the slice, and the committed calibration predictions by hash.
+  - **One checkout:** the runner works only in the checkout it was imported from. `--root` with any other checkout is refused, because that checkout's clean tree and unlock would vouch for code that is not running.
+  - **Inputs are checked twice:** every selected file is checked against the manifest before the output folder is locked or the detector is loaded, and again when it is read for scoring, where the hashed bytes are the ones decoded. A bad file is refused with nothing written; one that changes during the run stops it.
+  - **Committed bytes only:** the thresholds and the adapter config are read from `HEAD`. The final guard, `run.json`, the verdicts and the detector all get those same bytes. Other config files must match `HEAD` in the checkout.
+  - **The row's thresholds file must be committed** and must name this row, the slice, and the committed calibration predictions by hash. Those predictions must themselves be a complete `calibrate` run of this row on the pinned slice.
+  - **Pixels only:** a detector gets a new RGB image without file metadata (PNG text, EXIF), which could name the label.
+  - **HTML is decoded only in a mode that uses it,** before the latency timer. HTML that is not UTF-8 is a failed item, not a stopped run.
   - **Failed items are not retried** on resume. A failed batch is scored again one by one, so only the bad item is an error.
   - **Subsets** (`--subset`, for the pilot) go to `results/phase2/subsets/` and never into the results table.
   - `items/` (one working file per item) is git-ignored; `predictions.jsonl` holds every row.

@@ -10,10 +10,11 @@ import json
 import math
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 from promptshield.bench import baselines, latency, portion, predictions, runner, thresholds
 from promptshield.bench.__main__ import main
@@ -189,13 +190,14 @@ def template(tmp_path_factory):
 class World:
     def __init__(self, base: Path, monkeypatch):
         self.base, self.root = base, base / "repo"
+        monkeypatch.setattr(runner, "CHECKOUT", self.root)  # as if the package were imported from there
         self.detector: MockDetector = MockDetector()
-        self.loads = 0
+        self.loads: list[bytes] = []  # the adapter config each load was given
         self.use(baselines.Baseline("mock", MockDetector.modes, "rev1", sha("weights"), "configs/phase2/mock.json",
                                     self._load), monkeypatch)
 
-    def _load(self, device: str):
-        self.loads += 1
+    def _load(self, device: str, config: bytes):
+        self.loads.append(config)
         return self.detector
 
     def use(self, baseline, monkeypatch) -> None:
@@ -357,6 +359,40 @@ def test_a_detector_never_sees_an_id_that_names_the_label(world):
     assert not any("benign" in i or "malicious" in i or i[:5].isdigit() and "_" in i for i in ids)
 
 
+def with_metadata(kind: str) -> bytes:
+    out, image = io.BytesIO(), Image.new("RGB", (20, 10), (1, 0, 0))
+    if kind == "png":
+        info = PngImagePlugin.PngInfo()
+        info.add_text("Description", "malicious/example.png")
+        image.save(out, "PNG", pnginfo=info)
+    else:
+        exif = Image.Exif()
+        exif[270] = "malicious/example.jpg"  # ImageDescription
+        image.save(out, "JPEG", exif=exif, comment=b"malicious", quality=95)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("batch_size", [1, 5])
+@pytest.mark.parametrize("kind", ["png", "jpeg"])
+def test_a_detector_gets_pixels_without_file_metadata(world, kind, batch_size):
+    data = with_metadata(kind)
+    assert b"malicious" in data
+    for path in (world.base / "browsesafepp_heldout/screenshots/00").iterdir():
+        path.write_bytes(data)
+    pin_slice(world.base, world.root)
+    commit(world.root)
+    world.detector = BatchDetector()
+    world.score("calibrate", batch_size=batch_size)
+    assert bool(world.detector.batches) is (batch_size > 1)
+    expected = Image.open(io.BytesIO(data))
+    assert expected.info
+    for item in world.detector.seen:
+        shot = item.screenshot
+        assert type(shot) is Image.Image and (shot.mode, shot.size) == ("RGB", (20, 10))
+        assert shot.info == {} and not dict(shot.getexif()) and not getattr(shot, "text", None)
+        assert shot.tobytes() == expected.convert("RGB").tobytes()
+
+
 def test_a_vpi_case_with_a_shared_image_is_scored_per_prompt(world):
     world.calibrated("native")
     rows = rows_of(world.score("evaluate", "vpibench", "native"))
@@ -450,6 +486,57 @@ def test_an_undecodable_page_is_an_error_item(world):
     assert rows_of(world.score("calibrate"))["00001_benign"]["status"] == "error"
 
 
+def bad_html_world(tmp_path: Path, monkeypatch, *reds: int) -> World:
+    """A world whose dev real-clean pages with these red values have HTML that is not UTF-8. Every hash is right."""
+    good = clean_page
+    monkeypatch.setitem(globals(), "clean_page", lambda p, red: (good(p, red)[0], b"<p>\xff %d" % red) if red in reds
+                        else good(p, red))
+    base = tmp_path / "bad_html"
+    base.mkdir()
+    build(base)
+    return World(base, monkeypatch)
+
+
+@pytest.mark.parametrize("batch_size", [1, 3])
+def test_html_that_cannot_be_decoded_is_an_error_item_that_a_resume_reuses(tmp_path, monkeypatch, batch_size):
+    world = bad_html_world(tmp_path, monkeypatch, 13)
+    world.calibrated("native")
+    out = world.score("evaluate", "real_clean", "native", batch_size=batch_size)
+    rows = rows_of(out)
+    [bad] = [r for r in rows.values() if r["status"] == "error"]
+    assert len(rows) == 4 and bad["error"]["type"] == "UnicodeDecodeError"
+    assert bad["input_sha256"] == {"screenshot": sha(clean_page("dev", 13)[0]), "html": sha(b"<p>\xff 13"),
+                                   "task": sha(TASK)}
+    # the run is stopped before its last two files and resumed
+    (out / "manifest.json").unlink()
+    (out / "predictions.jsonl").unlink()
+    items = {p.name: p.stat().st_ino for p in (out / "items").iterdir()}
+    world.detector.seen.clear()
+    world.score("evaluate", "real_clean", "native", batch_size=batch_size)
+    assert rows_of(out) == rows and not world.detector.seen
+    assert {p.name: p.stat().st_ino for p in (out / "items").iterdir()} == items
+
+
+def test_html_is_not_decoded_in_a_mode_that_does_not_use_it(tmp_path, monkeypatch):
+    world = bad_html_world(tmp_path, monkeypatch, *CLEAN["dev"].values())
+    world.calibrated()
+    rows = rows_of(world.score("evaluate", "real_clean"))
+    assert {r["status"] for r in rows.values()} == {"ok"}
+    assert {r["input_sha256"]["html"] for r in rows.values()} == {sha(clean_page("dev", red)[1])
+                                                                 for red in CLEAN["dev"].values()}
+
+
+def test_latency_records_html_that_cannot_be_decoded(tmp_path, monkeypatch):
+    world = bad_html_world(tmp_path, monkeypatch, *CLEAN["dev"].values())
+    for mode, status in (("native", "error"), ("screenshot-only", "ok")):
+        out = latency.measure(world.baseline, mode, world.base / "browsesafepp_heldout",
+                              world.root / "data/phase2/real_clean", root=world.root)
+        rows = [json.loads(x) for x in (out / "latency.jsonl").read_text().splitlines()]
+        assert len(rows) == 4
+        assert {(r["status"], r["ms"] is None) for r in rows if r["set"] == "real_clean"} == {(status, status == "error")}
+        assert {r["status"] for r in rows if r["set"] != "real_clean"} == {"ok"}
+
+
 @pytest.mark.parametrize(("errors", "n", "valid"), [(0, 1, True), (10, 1000, True), (11, 1000, False), (91, 9175, True),
                                                     (92, 9175, False)])
 def test_more_than_one_percent_errors_makes_a_row_invalid(errors, n, valid):
@@ -513,25 +600,117 @@ def test_a_final_run_cannot_be_a_subset(world):
     world.refused("subset", lambda: world.score("final", subset=True))
 
 
+def spoil(path: Path, how: str) -> None:
+    if how == "changed":
+        path.write_bytes(path.read_bytes() + b" ")
+    elif how == "missing":
+        path.unlink()
+    else:
+        moved = path.rename(path.parents[4] / f"moved-{path.name}")
+        path.symlink_to(moved)
+
+
+BAD_FILE = {"changed": "sha256 mismatch", "missing": "missing file", "symlink": "symlink refused"}
+
+
+@pytest.mark.parametrize("how", BAD_FILE)
 @pytest.mark.parametrize(("set_name", "name"), [("wainjectbench", "malicious/popup/2.png"), ("vpibench", "cases.json"),
-                                                ("real_clean", "pages/b.example.html")])
-def test_a_file_changed_after_the_manifest_stops_the_run(world, set_name, name):
+                                                ("vpibench", "pages/dev1.png"), ("real_clean", "pages/b.example.html")])
+def test_a_bad_input_is_refused_before_anything_is_written_or_scored(world, set_name, name, how):
     world.calibrated("native", "screenshot-only")
-    path = world.root / "data/phase2" / portion.FOLDERS[set_name] / name
-    path.write_bytes(path.read_bytes() + b" ")
+    loads = len(world.loads)
+    spoil(world.root / "data/phase2" / portion.FOLDERS[set_name] / name, how)
+    world.refused(BAD_FILE[how], lambda: world.score("evaluate", set_name))
+    assert len(world.loads) == loads
+
+
+@pytest.mark.parametrize("how", BAD_FILE)
+def test_latency_refuses_a_bad_input_before_it_calls_the_detector(world, how):
+    for path in sorted((world.root / "data/phase2/real_clean/pages").glob("*.png")):
+        spoil(path, how)
+    world.refused(BAD_FILE[how], lambda: time_it(world))
+    assert not world.loads
+
+
+def test_a_file_that_changes_during_the_run_stops_it(world):
+    last = world.root / "data/phase2/wainjectbench/malicious/popup/2.png"
+
+    class Spoils(MockDetector):
+        def detect(self, item):
+            if not self.seen:
+                spoil(last, "changed")
+            return super().detect(item)
+
+    world.calibrated()
+    world.detector = Spoils()
     with pytest.raises(ManifestError, match="sha256 mismatch"):
-        world.score("evaluate", set_name)
-    out = world.root / "results/phase2/mock/screenshot-only" / set_name
+        world.score("evaluate")
+    out = world.root / "results/phase2/mock/screenshot-only/wainjectbench"
     assert not (out / "manifest.json").exists() and not (out / "predictions.jsonl").exists()
 
 
-def test_a_symlinked_input_is_refused(world):
+@pytest.mark.parametrize("content", ["{}", '{"n_files": 1, "files": [', "[]", '{"n_files": 1, "files": [{}]}',
+                                     '{"n_files": 1, "files": ["x"]}', '{"n_files": 1, "files": null}', "\xff"])
+@pytest.mark.parametrize("args", [("--set", "wainjectbench"), ("--set", "vpibench"), ("--set", "real_clean"),
+                                  ("--set", "wainjectbench", "--subset")], ids=" ".join)
+def test_a_malformed_manifest_is_exit_2(world, capsys, args, content):
     world.calibrated()
-    path = world.root / "data/phase2/wainjectbench/malicious/popup/2.png"
-    path.rename(world.base / "elsewhere.png")
-    path.symlink_to(world.base / "elsewhere.png")
-    with pytest.raises(ManifestError, match="symlink"):
-        world.score("evaluate")
+    path = world.root / "data/phase2" / portion.FOLDERS[args[1]] / "manifest.json"
+    path.write_bytes(content.encode("latin-1"))
+    before = world.files()
+    assert cli(world, "evaluate", "--mode", "screenshot-only", *args) == 2
+    assert str(path) in capsys.readouterr().err
+    assert world.files() == before and not world.detector.seen
+
+
+def test_a_malformed_slice_or_final_manifest_is_exit_2(world, capsys):
+    world.calibrated()
+    world.unlock("screenshot-only")
+    for command, folder in ((("calibrate",), "browsesafepp_heldout"),
+                            (("evaluate", "--set", "wainjectbench", "--final"), "final/wainjectbench")):
+        name = "MANIFEST.json" if command[0] == "calibrate" else "manifest.json"
+        (world.base / folder / name).write_text("{}")
+        before = world.files()
+        assert cli(world, *command, "--mode", "screenshot-only", "--data", str(world.base / folder)) == 2
+        assert name in capsys.readouterr().err and world.files() == before
+
+
+# --- one checkout: the code that runs is the code that is checked ---
+
+
+def test_the_checkout_is_the_one_the_package_was_imported_from():
+    assert Path(runner.__file__).resolve() == runner.CHECKOUT / "src/promptshield/bench/runner.py"
+
+
+@pytest.mark.parametrize("args", [
+    ("calibrate", "--data", "{base}/browsesafepp_heldout"), ("evaluate", "--set", "wainjectbench"),
+    ("evaluate", "--set", "wainjectbench", "--final", "--data", "{base}/final/wainjectbench"),
+    ("latency", "--slice", "{base}/browsesafepp_heldout")], ids=lambda a: a[0] + a[3] if len(a) > 3 else a[0])
+def test_another_checkout_as_root_is_refused(world, monkeypatch, capsys, args):
+    world.calibrated()
+    world.unlock("screenshot-only")
+    other = world.base / "other"
+    shutil.copytree(world.root, other)
+    monkeypatch.setattr(runner, "CHECKOUT", other)  # the code runs from here; --root is the clean, unlocked one
+    before, loads = world.files(), len(world.loads)
+    assert cli(world, *(a.format(base=world.base) for a in args), "--mode", "screenshot-only") == 2
+    assert "is not the checkout that this code was imported from" in capsys.readouterr().err
+    assert world.files() == before and len(world.loads) == loads and not world.detector.seen
+
+
+def test_another_checkout_is_refused_from_a_real_command(world):
+    before = world.files()
+    done = subprocess.run([sys.executable, "-m", "promptshield.bench", "evaluate", "--baseline", "mock", "--mode",
+                           "screenshot-only", "--set", "wainjectbench", "--root", str(world.root)],
+                          capture_output=True, text=True, check=False)
+    assert done.returncode == 2 and "is not the checkout that this code was imported from" in done.stderr
+    assert world.files() == before
+
+
+def test_the_library_refuses_another_checkout_too(world, monkeypatch):
+    monkeypatch.setattr(runner, "CHECKOUT", world.base)
+    world.refused("is not the checkout", lambda: world.score("calibrate"))
+    world.refused("is not the checkout", lambda: time_it(world))
 
 
 def test_calibrate_refuses_anything_but_the_pinned_slice(world):
@@ -583,7 +762,7 @@ def test_an_unsupported_device_is_refused(world):
 @pytest.mark.parametrize("name", ["final", "thresholds", "subsets", "a__b", "../x", "", "A b"])
 def test_a_baseline_name_that_could_clash_with_a_folder_is_refused(name):
     with pytest.raises(ValueError, match="baseline name"):
-        baselines.Baseline(name, frozenset({"native"}), "r", sha("w"), "c.json", lambda d: None)
+        baselines.Baseline(name, frozenset({"native"}), "r", sha("w"), "c.json", lambda d, c: None)
 
 
 # --- subsets ---
@@ -628,6 +807,96 @@ def test_a_thresholds_file_of_another_row_or_calibration_is_refused(world, chang
     put(thresholds.path(world.root, "mock", "screenshot-only"), world.threshold("screenshot-only", 0.5) | change)
     commit(world.root)
     world.refused("mock__screenshot-only.json", lambda: world.score("evaluate"))
+
+
+def hide(world, rel: str, data: bytes) -> None:
+    """Change a file in the checkout in a way that ``git status`` does not show."""
+    git(world.root, "update-index", "--assume-unchanged", rel)
+    (world.root / rel).write_bytes(data)
+    assert git(world.root, "status", "--porcelain", "--untracked-files=no") == ""
+
+
+ADAPTER = "configs/phase2/mock.json"
+THRESHOLDS = "results/phase2/thresholds/mock__screenshot-only.json"
+
+
+@pytest.mark.parametrize("rel", [ADAPTER, THRESHOLDS])
+def test_the_committed_bytes_are_used_when_the_checkout_differs(world, rel):
+    """HEAD is what was unlocked; the working file is something else."""
+    world.calibrated()
+    world.unlock("screenshot-only")
+    committed = {r: (world.root / r).read_bytes() for r in (ADAPTER, THRESHOLDS)}
+    hide(world, rel, committed[rel].replace(b"0.78", b"0.99").replace(b'"p"', b'"q"'))
+    assert (world.root / rel).read_bytes() != committed[rel]
+    out = world.score("final")
+    run = json.loads((out / "run.json").read_text())
+    assert run["adapter_config_sha256"] == sha(committed[ADAPTER])
+    assert run["thresholds_sha256"] == sha(committed[THRESHOLDS])
+    assert predictions.read(out / "predictions.jsonl")[0]["threshold"] == json.loads(committed[THRESHOLDS])["t"]
+    assert world.loads[-1] == committed[ADAPTER]
+
+
+@pytest.mark.parametrize("rel", [ADAPTER, THRESHOLDS])
+def test_unlocked_bytes_in_the_checkout_do_not_authorise_a_different_commit(world, rel):
+    """The working file is what was unlocked; HEAD is something else."""
+    world.calibrated()
+    world.unlock("screenshot-only")
+    unlocked = (world.root / rel).read_bytes()
+    if rel == ADAPTER:
+        put(world.root / rel, {"prompt": "changed"})
+        commit(world.root)
+        shutil.rmtree(world.root / "results/phase2/mock")
+        commit(world.root)
+        world.calibrated()
+    else:
+        put(world.root / rel, world.threshold("screenshot-only", 0.01))
+        commit(world.root)
+    hide(world, rel, unlocked)
+    world.refused("differs from configs/phase2/final_unlock.json", lambda: world.score("final"), fg.FinalGuardError)
+
+
+@pytest.mark.parametrize("rel", [portion.CONFIG, "configs/phase2/manifests.json", f"configs/splits/{sp.DEV_FILE}",
+                                 "configs/splits/browsesafepp_heldout_v1.json"])
+def test_other_config_that_differs_from_its_commit_is_refused(world, rel):
+    hide(world, rel, (world.root / rel).read_bytes() + b"\n")
+    world.refused("differs from HEAD", lambda: world.score("calibrate"))
+
+
+def edit_calibration(world, change) -> None:
+    """Rewrite the committed calibration predictions; the thresholds file names the new digest."""
+    path = world.root / "results/phase2/mock/screenshot-only/browsesafepp_heldout/predictions.jsonl"
+    lines = change(path.read_text().splitlines())
+    path.write_text("".join(x + "\n" for x in lines))
+    put(world.root / THRESHOLDS, world.threshold("screenshot-only", 0.5))
+    commit(world.root)
+
+
+@pytest.mark.parametrize("field", ["command", "baseline", "model_revision", "weights_sha256", "input_mode",
+                                   "adapter_config_sha256", "set", "portion", "subset", "set_manifest_sha256",
+                                   "split_sha256", "thresholds_sha256"])
+def test_a_calibration_of_another_run_is_refused_even_with_a_matching_digest(world, field):
+    def change(lines):
+        header = json.loads(lines[0])
+        header["run"][field] = "other"
+        return [json.dumps(header), *lines[1:]]
+
+    world.calibrated()
+    edit_calibration(world, change)
+    world.refused(f"predictions.jsonl.*{field}", lambda: world.score("evaluate"))
+
+
+def fewer(lines: list[str]) -> list[str]:
+    return [json.dumps(json.loads(lines[0]) | {"n_items": len(lines) - 2}), *lines[1:-1]]
+
+
+@pytest.mark.parametrize("change", [
+    lambda x: x[:-1], fewer, lambda x: [*x[:-1], x[-2]], lambda x: [*x[:-1], x[-1].replace("00005", "00009")],
+    lambda x: [*x[:-1], x[-1][:-9]], lambda x: x[1:], lambda x: [], lambda x: ["[]", *x[1:]], lambda x: ["{}", *x[1:]]],
+    ids=["truncated", "fewer", "repeated", "another id", "cut line", "no header", "empty", "list", "empty header"])
+def test_incomplete_calibration_predictions_are_refused(world, change):
+    world.calibrated()
+    edit_calibration(world, change)
+    world.refused("predictions.jsonl", lambda: world.score("evaluate"))
 
 
 # --- resume (test 20) ---
@@ -686,7 +955,7 @@ def test_a_changed_identity_refuses_the_resume_and_names_the_field(world):
 def test_a_finished_run_is_refused(world):
     world.score("calibrate")
     world.refused("finished", lambda: world.score("calibrate"))
-    assert world.loads == 1  # refused before the model is loaded
+    assert len(world.loads) == 1  # refused before the model is loaded
 
 
 def test_a_folder_that_no_run_started_is_refused(world):

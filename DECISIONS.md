@@ -2536,3 +2536,13 @@ Format:
   - **Failed items are not retried on resume.** Retrying only failures would favour the detector.
   - **Name, modes and hashes sit in a `Baseline` record,** not on the detector, so a run is refused before a model is loaded.
   - **Latency** checks the full dev real-clean manifest and draws its 100 pages from it, which is stricter than the declared subset proposed in #120. The CPU stop at 60 s per call applies to every row, not only the VLMs.
+
+## 2026-12-23 — Phase 2 runner: Codex round 1 on PR #121 (0bba58f, one P1, six P2s, fixed)
+
+- **P1, one checkout:** the root is the checkout the package was imported from; a different `--root` is refused before any guard or output. Before, code from checkout A could score final data on the clean tree and unlock of checkout B.
+- **Same bytes for guard and scoring:** the final guard gets the row built from the committed adapter config and thresholds, not `make_row`'s hashes of the checkout's files. `load(device, config)` hands the detector the committed config bytes. **Added by the agent:** `bench.json`, `manifests.json` and the split and capture files that the dev guard reads from the checkout must equal `HEAD`.
+- **Calibration bound to its row:** the predictions that a thresholds file names must be a complete `calibrate` run of the same row on the pinned slice. Before, only their digest was checked, and their path does not name the model revision.
+- **Pixels only:** detectors get a new RGB image. PNG text and EXIF used to survive the conversion. Whether any dataset image holds such text was not checked.
+- **Preflight:** every selected input is checked before the lock and the model load; the check at read time stays.
+- **Malformed manifests** are a `ManifestError` naming the file (fixed in `phase2.manifest.read_manifest`, so the guards and the other Phase 2 tools get it too).
+- **HTML decoding** happens only in a mode that uses HTML, and a failure is a recorded item error that a resume reuses. In a latency run such an item has no time.

@@ -14,15 +14,16 @@ RESERVED = {"final", "thresholds", "subsets"}  # the other folders in results/ph
 
 @dataclass(frozen=True)
 class Baseline:
-    """What identifies a row, known before the model is loaded. ``load(device)`` must refuse weights whose SHA-256 is
-    not ``weights_sha256``."""
+    """What identifies a row, known before the model is loaded. ``load(device, config)`` gets
+    the committed bytes of ``adapter_config``, the ones that were hashed, and must not read that file itself. It must
+    refuse weights whose SHA-256 is not ``weights_sha256``."""
 
     name: str
     modes: frozenset[str]
     model_revision: str
     weights_sha256: str
     adapter_config: str  # path in the repo: prompts and generation settings
-    load: Callable[[str], Detector]
+    load: Callable[[str, bytes], Detector]
 
     def __post_init__(self) -> None:
         if not NAME.fullmatch(self.name) or self.name in RESERVED:

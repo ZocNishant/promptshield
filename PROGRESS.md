@@ -1065,5 +1065,6 @@ Format:
 
 ## PR #121 — issue-120-bench — 2026-12-23
 - **Done:** Phase 2 follow-up 6, `promptshield.bench`: detector interface, `calibrate`, `evaluate` (dev, or `--final` through the guard) and `latency`; run identity, resume, per-item errors, output format. Spec tests 6, 7, 10, 20 and 22, with a mock detector end to end from the command line. Spec amended; both decisions from #120 are in DECISIONS. The real dev sets and the held-out slice were opened and read through the guard; nothing was scored.
-- **Next:** review by the other agent; `uv run pytest` by the human. Then follow-up 7 (`bench thresholds`, review sheet, metrics).
+- **Codex round 1 (0bba58f, one P1, six P2s), all fixed:** one checkout only; the same committed bytes for guard and scoring; calibration predictions bound to their row; pixel-only images; preflight of every input; malformed manifests exit 2; HTML decode failures are item errors. Details in DECISIONS; Lesson 8 added.
+- **Next:** Codex re-checks the fixes (there was a P1); `uv run pytest` by the human. Then follow-up 7 (`bench thresholds`, review sheet, metrics).
 - **Blockers:** None.

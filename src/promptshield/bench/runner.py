@@ -1,6 +1,10 @@
 """Scoring one row (baseline x input mode) on one set.
 
-Every refusal that can be known up front comes before anything is written (``ManifestError``, exit 2). Then:
+The code that runs must be the code that is checked: the only root is the checkout this package was imported from.
+Its commit supplies the adapter config, the thresholds and the settings, as the same bytes that are hashed.
+
+Every refusal that can be known up front, a bad input file included, comes before anything is written or the detector
+is loaded (``ManifestError``, exit 2). Then:
 - ``run.json``, the run's identity, is written first. An unfinished folder is resumed only if it is identical.
 - ``items/`` gets one file per item. A failed item is recorded and the run goes on; a failed write, or an input that
   does not match the manifest, stops it. A resumed run reuses an item, errors included, if its file is well formed and
@@ -15,7 +19,7 @@ import json
 import math
 import platform
 import sys
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import UTC, datetime
 from importlib import metadata
 from pathlib import Path
@@ -27,13 +31,21 @@ from promptshield.bench.baselines import Baseline
 from promptshield.bench.interface import MODES, Detection, check_detection
 from promptshield.eval.publish import exclusive_lock, publish_no_clobber
 from promptshield.phase2 import final_guard as fg
-from promptshield.phase2.fetch import REPO_ROOT
 from promptshield.phase2.manifest import ManifestError, sha256_file
 from promptshield.phase2.real_clean_capture import _atomic as write_atomic
 
+CHECKOUT = Path(__file__).resolve().parents[3]  # tests replace it; nothing else may
 RESULTS = "results/phase2"
 TEST_SET = "browsesafepp_test"  # its licence forbids publishing test content
 PACKAGES = ("pillow", "torch", "transformers", "vllm", "onnxruntime", "rapidocr")
+
+
+def check_root(root: Path | None) -> Path:
+    """``CHECKOUT``. Any other ``root`` is refused: its clean tree and unlock would vouch for code that is not running."""
+    checkout = CHECKOUT.resolve()
+    if root is not None and Path(root).resolve() != checkout:
+        raise ManifestError(f"{root} is not the checkout that this code was imported from ({checkout})")
+    return checkout
 
 
 def output_folder(root: Path, baseline: str, mode: str, set_name: str, subset_sha256: str | None = None) -> Path:
@@ -59,19 +71,20 @@ def versions() -> dict[str, str]:
     return out
 
 
-def row_identity(baseline: Baseline, mode: str, root: Path) -> dict:
-    """Which row this is. Refuses a dirty tree, and hashes the adapter config from the bytes at ``HEAD``."""
+def row_identity(baseline: Baseline, mode: str, root: Path) -> tuple[dict, bytes]:
+    """Which row this is, and the adapter config's bytes at ``HEAD``. Refuses a dirty tree."""
     if mode not in baseline.modes:
         raise ManifestError(f"{baseline.name} has no input mode {mode!r}, only {sorted(baseline.modes)}")
     fg.check_clean(root)
+    config = fg._at_head(root, baseline.adapter_config)
     return {"baseline": baseline.name, "model_revision": baseline.model_revision,
             "weights_sha256": baseline.weights_sha256, "input_mode": mode,
-            "adapter_config_sha256": hashlib.sha256(fg._at_head(root, baseline.adapter_config)).hexdigest()}
+            "adapter_config_sha256": hashlib.sha256(config).hexdigest()}, config
 
 
 def environment(root: Path, device: str) -> dict:
     return {"git_commit": fg._git(root, "rev-parse", "HEAD").decode().strip(), "gpu": gpu.describe(device)["gpu"],
-            "versions": versions(), "bench_config_sha256": sha256_file(root / pt.CONFIG)}
+            "versions": versions(), "bench_config_sha256": pt.bench_config(root)[1]}
 
 
 def check_folder(out: Path, run: dict) -> None:
@@ -90,9 +103,9 @@ def check_folder(out: Path, run: dict) -> None:
         raise ManifestError(f"cannot resume {out}: {differs} differ from its run.json")
 
 
-def detect_one(detector, raw: pt.Raw, mode: str) -> Detection:
-    """Decode and detect: exactly what the latency timer covers."""
-    item = pt.to_item(raw, mode)
+def detect_one(detector, raw: pt.Raw, given: tuple[str | None, str | None]) -> Detection:
+    """Decode and detect: exactly what the latency timer covers. ``given``: from ``portion.texts``."""
+    item = pt.to_item(raw, given)
     detection = detector.detect(item)
     check_detection(detection, item.screenshot.size)
     return detection
@@ -101,7 +114,7 @@ def detect_one(detector, raw: pt.Raw, mode: str) -> Detection:
 def detect_many(detector, raws: list[pt.Raw], mode: str, threshold: float | None) -> list[dict]:
     if len(raws) > 1 and hasattr(detector, "detect_batch"):
         try:
-            items = [pt.to_item(raw, mode) for raw in raws]
+            items = [pt.to_item(raw, pt.texts(raw, mode)) for raw in raws]
             found = detector.detect_batch(items)
             for item, detection in zip(items, found, strict=True):
                 check_detection(detection, item.screenshot.size)
@@ -111,7 +124,7 @@ def detect_many(detector, raws: list[pt.Raw], mode: str, threshold: float | None
     rows = []
     for raw in raws:
         try:
-            rows.append(predictions.scored(raw, detect_one(detector, raw, mode), threshold))
+            rows.append(predictions.scored(raw, detect_one(detector, raw, pt.texts(raw, mode)), threshold))
         except Exception as exc:  # noqa: BLE001 - a failed item is recorded, not fatal
             rows.append(predictions.failed(raw, exc))
     return rows
@@ -152,21 +165,19 @@ def finish(out: Path, name: str, rows: list[dict], summary: dict) -> None:
     publish_no_clobber(out / "manifest.json", json_bytes(summary | {"files": files}))
 
 
-def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path, *, root: Path = REPO_ROOT,
+def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path, *, root: Path | None = None,
           device: str = "cpu", batch_size: int = 1, subset: bool = False) -> Path:
     """Score every item and return the output folder. ``command``: ``calibrate``, ``evaluate`` or ``final``."""
-    root = Path(root).resolve()
+    root = check_root(root)
     if batch_size < 1:
         raise ManifestError("the batch size must be at least 1")
-    row = row_identity(baseline, mode, root)
+    row, config = row_identity(baseline, mode, root)
     if set_name == "wainjectbench" and MODES[mode]:
         raise ManifestError(f"wainjectbench has no HTML or task, so it cannot be scored in mode {mode}")
     env = environment(root, device)
     threshold, threshold_sha = (None, None) if command == "calibrate" else thresholds.load(root, row)
-    guard_row = None
-    if command == "final":
-        guard_row = fg.make_row(baseline.name, baseline.model_revision, baseline.weights_sha256, mode,
-                                root / baseline.adapter_config, thresholds.path(root, baseline.name, mode))
+    # not fg.make_row: it hashes the checkout's files, and the run uses the committed ones
+    guard_row = row | {"thresholds_sha256": threshold_sha}
     items = pt.open_portion(command, set_name, data, root, subset=subset, row=guard_row)
     run = {"command": command, **row, "set": set_name, "portion": items.name, "subset": subset,
            "set_manifest_sha256": items.manifest_sha256, "split_sha256": items.split_sha256,
@@ -175,11 +186,12 @@ def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path
                                               items.manifest_sha256 if subset else None)
     check_output(root, set_name, out)
     check_folder(out, run)
+    items.preflight()
     with exclusive_lock(out):
         check_folder(out, run)  # again: another run may have used the folder before we got the lock
         if not (out / "run.json").exists():
             write_atomic(out / "run.json", json_bytes(run))
-        rows = _score_items(items, out, baseline, mode, threshold, device, batch_size)
+        rows = _score_items(items, out, lambda: baseline.load(device, config), mode, threshold, batch_size)
         errors = sum(r["status"] == "error" for r in rows)
         header = {"kind": "header", "run": run, "threshold": "inf" if threshold == math.inf else threshold,
                   "n_items": len(rows), "created_at": datetime.now(UTC).isoformat()}
@@ -188,7 +200,7 @@ def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path
     return out
 
 
-def _score_items(items: pt.Portion, out: Path, baseline: Baseline, mode: str, threshold: float | None, device: str,
+def _score_items(items: pt.Portion, out: Path, load: Callable[[], object], mode: str, threshold: float | None,
                  batch_size: int) -> list[dict]:
     rows: dict[str, dict] = {}
 
@@ -204,7 +216,7 @@ def _score_items(items: pt.Portion, out: Path, baseline: Baseline, mode: str, th
     detector = None
     for batch in batches(pending(), batch_size):
         if detector is None:
-            detector = baseline.load(device)
+            detector = load()
         for row in detect_many(detector, batch, mode, threshold):
             write_atomic(item_path(out, row["id"]), (predictions.dumps(row) + "\n").encode())
             rows[row["id"]] = row

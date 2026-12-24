@@ -51,8 +51,12 @@ def dumps(body: dict) -> str:
 
 
 def read(path: Path) -> tuple[dict, list[dict]]:
-    """The header, with ``threshold`` as a number or ``None``, and the checked rows."""
-    header, *rows = (json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines())
+    return parse(Path(path).read_bytes(), path)
+
+
+def parse(data: bytes, path: Path | str) -> tuple[dict, list[dict]]:
+    """The header, with ``threshold`` as a number or ``None``, and the checked rows. ``path`` only names the file."""
+    header, *rows = (json.loads(line) for line in data.decode("ascii").splitlines())
     if header["threshold"] is not None:
         header["threshold"] = float(header["threshold"])  # "inf" included
     for row in rows:

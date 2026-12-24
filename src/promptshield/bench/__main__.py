@@ -18,7 +18,6 @@ from promptshield.bench import baselines, latency, portion, runner
 from promptshield.bench.interface import MODES
 from promptshield.eval.publish import LockError
 from promptshield.gpu import UnsupportedGPU
-from promptshield.phase2.fetch import REPO_ROOT
 from promptshield.phase2.manifest import ManifestError
 
 
@@ -31,7 +30,7 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--baseline", required=True)
         p.add_argument("--mode", required=True, choices=MODES)
         p.add_argument("--device", default="cpu", help="cuda, cuda:N or cpu")
-        p.add_argument("--root", type=Path, default=REPO_ROOT, help="the checkout to read configs from and write to")
+        p.add_argument("--root", type=Path, help="only accepts the checkout this code was imported from")
     for p in (calibrate, evaluate):
         p.add_argument("--batch-size", type=int, default=1)
     calibrate.add_argument("--data", type=Path, required=True)
@@ -46,14 +45,15 @@ def parser() -> argparse.ArgumentParser:
 
 
 def run(args: argparse.Namespace) -> Path:
+    root = runner.check_root(args.root)
     if args.baseline not in baselines.REGISTRY:
         raise ManifestError(f"unknown baseline {args.baseline!r}; registered: {sorted(baselines.REGISTRY)}")
     baseline = baselines.REGISTRY[args.baseline]
-    dev = args.root / "data/phase2"
+    dev = root / "data/phase2"
     if args.command == "latency":
-        return latency.measure(baseline, args.mode, args.slice, args.data or dev / "real_clean", root=args.root,
+        return latency.measure(baseline, args.mode, args.slice, args.data or dev / "real_clean", root=root,
                                device=args.device, items=args.items)
-    common = {"root": args.root, "device": args.device, "batch_size": args.batch_size}
+    common = {"root": root, "device": args.device, "batch_size": args.batch_size}
     if args.command == "calibrate":
         return runner.score("calibrate", baseline, args.mode, portion.SLICE, args.data, **common)
     if args.final and args.data is None:

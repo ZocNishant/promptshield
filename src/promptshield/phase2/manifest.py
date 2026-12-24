@@ -122,8 +122,13 @@ def read_manifest(path: Path) -> dict:
     path = Path(path)
     if not path.is_file():
         raise ManifestError(f"manifest not found: {path}")
-    body = json.loads(path.read_text(encoding="utf-8"))
-    check_entries(body["files"])
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+        if any(not isinstance(e["path"], str) or "sha256" not in e for e in body["files"]):
+            raise ManifestError(f"{path}: an entry has no path or no sha256")
+        check_entries(body["files"])
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ManifestError(f"{path} is not a manifest: {type(exc).__name__}: {exc}") from exc
     if body.get("n_files") != len(body["files"]):
         raise ManifestError(f"{path}: n_files does not match the files list")
     return body
