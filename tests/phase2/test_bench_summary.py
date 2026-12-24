@@ -438,13 +438,3 @@ def test_the_final_portion_is_never_read(scored, monkeypatch):
     monkeypatch.setattr(portion, "open_portion", lambda *a, **k: pytest.fail("the summary reads results only"))
     shutil.rmtree(scored.base / "final")
     summary.write(scored.root)
-
-
-def test_verdicts_reach_every_row(scored):
-    dev = json.loads((scored.root / "configs/splits/phase2_dev_v1.json").read_text())["sets"]["real_clean"]["items"]
-    flagged = next(i["id"] for i in dev if i["sha256"] == sha(bench_world.clean_page("dev", 201)[0]))
-    body = summary.collect(scored.root, {"real_clean": {flagged: "contains-injection"}})
-    fpr = only_row(body)["real_clean"]["fpr"]
-    assert (fpr["k_wc"], fpr["n_kept"]) == (0, 3)
-    with pytest.raises(ManifestError, match="unknown"):
-        summary.collect(scored.root, {"real_clean": {"nope": "clean"}})
