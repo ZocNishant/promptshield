@@ -1063,7 +1063,7 @@ Format:
 - **Next:** review by the other agent; `uv run pytest` by the human; merge.
 - **Blockers:** None.
 
-## PR (not opened yet) — issue-120-bench — 2026-12-23
+## PR #121 — issue-120-bench — 2026-12-23
 - **Done:** Phase 2 follow-up 6, `promptshield.bench`: detector interface, `calibrate`, `evaluate` (dev, or `--final` through the guard) and `latency`; run identity, resume, per-item errors, output format. Spec tests 6, 7, 10, 20 and 22, with a mock detector end to end from the command line. Spec amended; both decisions from #120 are in DECISIONS. The real dev sets and the held-out slice were opened and read through the guard; nothing was scored.
-- **Next:** open the PR; review by the other agent; `uv run pytest` by the human. Then follow-up 7 (`bench thresholds`, review sheet, metrics).
+- **Next:** review by the other agent; `uv run pytest` by the human. Then follow-up 7 (`bench thresholds`, review sheet, metrics).
 - **Blockers:** None.
