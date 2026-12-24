@@ -56,6 +56,7 @@ const number = (i) => String(i + 1).padStart(4, "0");
 const buttons = [...document.querySelectorAll("[data-verdict]")];
 let answers = Array.from({length: COUNT}, () => ({verdict: "", reason: ""}));
 let at = 0;
+let image = "loading"; // or "ready" or "failed": nothing can be judged before its image is there
 try {
   const kept = JSON.parse(localStorage.getItem(KEY));
   if (kept && kept.answers.length === COUNT) { answers = kept.answers; at = kept.at; }
@@ -63,22 +64,39 @@ try {
 
 const done = (a) => a.verdict === "clean" || (a.verdict !== "" && a.reason.trim() !== "");
 
+function load(src) {
+  const img = $("page");
+  if (img.getAttribute("src") === src) return;
+  image = "loading";
+  const loaded = (ok) => () => {
+    if (img.getAttribute("src") !== src) return;
+    image = ok && img.naturalWidth > 0 ? "ready" : "failed";
+    show();
+  };
+  img.onload = loaded(true);
+  img.onerror = loaded(false);
+  img.src = src;
+  window.scrollTo(0, 0);
+}
 function show() {
   const a = answers[at];
   $("position").textContent = `${at + 1} of ${COUNT}`;
-  const src = `pages/${number(at)}.png`;
-  if ($("page").getAttribute("src") !== src) { $("page").src = src; window.scrollTo(0, 0); }
+  load(`pages/${number(at)}.png`);
+  buttons.forEach((b) => { b.disabled = image !== "ready"; });
+  $("reason").disabled = image !== "ready";
   buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.verdict === a.verdict)));
   if ($("reason").value !== a.reason) $("reason").value = a.reason;
   const open = answers.map((x, i) => (done(x) ? 0 : i + 1)).filter(Boolean);
   $("save").disabled = open.length > 0;
   $("message").textContent = open.length ? `${open.length} left, next: ${open[0]}` : "All done. Save the file.";
+  if (image === "failed") $("message").textContent = "This image did not load, so it cannot be judged. Reload the page.";
   try { localStorage.setItem(KEY, JSON.stringify({answers, at})); } catch (error) {
     $("message").textContent += " This browser cannot keep your answers: do not close the page.";
   }
 }
 function move(step) { at = Math.min(COUNT - 1, Math.max(0, at + step)); $("reason").blur(); show(); }
 function judge(verdict) {
+  if (image !== "ready") return;
   answers[at].verdict = verdict;
   if (verdict === "clean") { answers[at].reason = ""; move(1); } else { show(); $("reason").focus(); }
 }

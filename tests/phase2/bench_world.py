@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 from promptshield.bench import baselines, portion, predictions, runner, thresholds
 from promptshield.bench.__main__ import main
@@ -27,8 +27,10 @@ def sha(data: bytes | str) -> str:
 
 
 def png(red: int, blue: int = 0, green: int = 0) -> bytes:
-    out = io.BytesIO()
-    Image.new("RGB", (20, 10), (red, green, blue)).save(out, "PNG")
+    """A screenshot whose metadata names the label, as a real file's may. No detector and no reviewer may see it."""
+    out, info = io.BytesIO(), PngImagePlugin.PngInfo()
+    info.add_text("Description", "benign or malicious")
+    Image.new("RGB", (20, 10), (red, green, blue)).save(out, "PNG", pnginfo=info)
     return out.getvalue()
 
 

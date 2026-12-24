@@ -73,7 +73,7 @@ def parser() -> argparse.ArgumentParser:
     return out
 
 
-def run(args: argparse.Namespace) -> Path:
+def run(args: argparse.Namespace) -> Path | str:
     root = runner.check_root(args.root)
     side = "final" if getattr(args, "final", False) else "dev"
     if args.command == "summary":
@@ -104,14 +104,19 @@ def run(args: argparse.Namespace) -> Path:
                         args.data or dev / portion.FOLDERS[args.set], subset=args.subset, **common)
 
 
-def _review(args: argparse.Namespace, root: Path, side: str) -> Path:
+def _review(args: argparse.Namespace, root: Path, side: str) -> str:
+    """What the reviewer reads: a count and the next command, no path."""
+    final = " --final" if side == "final" else ""
     if args.step == "import":
-        return review.take(root, side, args.sheet, args.reviewer, args.verdicts)
+        n = review.take(root, side, args.sheet, args.reviewer, args.verdicts)
+        return f"{n} pages imported. Commit the new review file, then run: bench summary{final}"
     data = {"real_clean": args.real_clean, "wainjectbench": args.wainjectbench}
     if side == "final" and None in data.values():
         raise ManifestError("--final needs --real-clean and --wainjectbench, the final portion's folders")
-    return review.write_sheet(root, side, {s: d or root / "data/phase2" / portion.FOLDERS[s] for s, d in data.items()},
-                              args.out)
+    n = review.write_sheet(root, side, {s: d or root / "data/phase2" / portion.FOLDERS[s] for s, d in data.items()},
+                           args.out)
+    return (f"{n} pages to judge. Open index.html in the --out folder and save verdicts.csv there, then run: "
+            f"bench review import{final} --sheet <that folder> --reviewer <initials>")
 
 
 def main(argv: list[str] | None = None) -> int:

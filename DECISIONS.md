@@ -2599,3 +2599,9 @@ Format:
   - **A breakdown group whose pages are all removed** shows "no pages left" instead of stopping the summary.
   - **`bench.scored`** reads and checks the runs for both the sheet and the table, so they cannot disagree on what was scored.
   - **`review.json` and `leaderboard.json` are separate from `bench.json`,** whose hash is part of every run's identity.
+- **After Codex round 1 on PR #126 (04f9615; no P1, five P2s, one P3):**
+  - **The answer key left the reviewer's folder.** It is in `data/phase2/review_keys/`, named by the sheet's token, which the page and `verdicts.csv` carry. A sheet is therefore imported in the checkout that made it.
+  - **The reviewer's images are new PNGs of the decoded pixels.** The originals could name a page in their metadata, and their hashes are in the split files. The key holds each exported image's hash; the import checks them all. This finds a swap that is still there at import, not one that was undone before it.
+  - **Final sheets are replayed.** Before, one lost verdict of an unflagged page went unnoticed once all flags were reviewed. Dev is not replayed, because a row can be scored between two sheets.
+  - **Review messages give counts and the next command only.** Point 3 above let the escalation message name the row; it no longer does. Any other error inside `review` is replaced by a general one that points to `git status` or `bench summary`, which show the details of a setup problem.
+  - **The final summary does not compute the oracle** at all; before, it was computed and thrown away.

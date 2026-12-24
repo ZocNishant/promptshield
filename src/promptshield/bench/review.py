@@ -3,11 +3,13 @@
 - ``plan`` decides which pages need a verdict: every flag of a row that flags at most 3% of a set, else a seeded sample,
   plus unflagged pages so that the reviewer cannot tell them apart. On final, a row that fails only because of
   unreviewed flags escalates: all its flags are needed.
-- ``write_sheet`` writes a private folder with the screenshots and a page to judge them on.
+- ``write_sheet`` writes the reviewer's folder: fresh images with the pixels only, and a page to judge them on. The
+  answer key, which says what each number is, goes to ``KEYS``, never to that folder.
 - ``take`` turns the reviewer's answers into ``configs/phase2/review/<portion>-<n>.csv``.
-- ``state`` reads the committed files back, strictly.
+- ``state`` reads the committed files back, strictly. On final it replays them: each must hold exactly its sheet.
 
-**Blinding:** no message here says which pages were flagged, by what, or how many of a sheet's pages were.
+**Blinding:** every error here is a ``ReviewError``. It gives counts, sheet numbers or CSV lines, and the next command:
+never a page, a set, a row or a path, nor how many of a sheet's pages were flagged.
 """
 
 from __future__ import annotations
@@ -19,11 +21,14 @@ import json
 import re
 import subprocess
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from importlib import resources
 from pathlib import Path
+
+from PIL import Image
 
 from promptshield.bench import metrics, runner, runs, scored
 from promptshield.bench import portion as pt
@@ -38,8 +43,32 @@ FILE = re.compile(r"(dev|final)-([1-9][0-9]*)\.csv")
 COLUMNS = ["set", "id", "screenshot_sha256", "verdict", "reason", "reviewer", "date"]
 ANSWERS = ["sheet", "number", "verdict", "reason"]
 VERDICTS = ("clean", "contains-injection", "unusable")
-FORMAT = "phase2-review-sheet/1"
+FORMAT = "phase2-review-sheet/2"
+KEYS = "data/phase2/review_keys"  # private: <sheet token>.json, the answer key of each sheet
+TOKEN = re.compile(r"[0-9a-f]{12}")
 Verdicts = dict[str, dict[str, str]]  # set -> item id -> verdict
+
+
+class ReviewError(ManifestError):
+    """A refusal that the reviewer may read."""
+
+
+@contextmanager
+def _blind(message: str) -> Iterator[None]:
+    """Replace any other error by ``message``: it could name a page, a row or a path. ``from None`` keeps the original out
+    of a traceback too."""
+    try:
+        yield
+    except ReviewError:
+        raise
+    except ManifestError:
+        raise ReviewError(message) from None
+    except OSError as exc:
+        raise ReviewError(f"{message} ({exc.strerror or 'a file could not be read or written'})") from None
+
+
+def _command(name: str, portion: str) -> str:
+    return f"Run: bench {name}{' --final' if portion == 'final' else ''}"
 
 
 # --- which pages ----------------------------------------------------------------------------------------------
@@ -79,9 +108,14 @@ def ordered(ids: Iterable[str], set_name: str, seed: int) -> list[str]:
 
 
 def plan(portion: str, pages: Mapping[str, Sequence[str]], flags: Mapping[str, Mapping[str, set[str]]],
-         sheets: Sequence[Verdicts], settings: dict, escalates: Callable[[str, dict[str, str]], bool]) -> Plan:
+         sheets: Sequence[Verdicts], settings: dict, escalates: Callable[[str, dict[str, str]], bool],
+         copies: Mapping[str, Mapping[str, Sequence[str]]]) -> Plan:
     """``flags``: set -> row -> the pages it flagged. ``sheets``: the verdicts so far, one sheet after another.
-    ``escalates(row, verdicts)``: whether the row fails on real clean only because of its unreviewed flags."""
+    ``escalates(row, verdicts)``: whether the row fails on real clean only because of its unreviewed flags. ``copies``:
+    set -> page -> every page with its screenshot, for the pages that have copies.
+
+    On final, each sheet must hold exactly what was needed when it was made. Without this check, a lost verdict of an
+    unflagged page would go unnoticed. On dev a row can be scored after a sheet, so there is nothing fixed to compare."""
     order = {s: ordered(ids, s, settings["seed"]) for s, ids in pages.items()}
     samples: dict[str, dict[str, list[str]]] = {}
     for s, rows in flags.items():
@@ -93,46 +127,62 @@ def plan(portion: str, pages: Mapping[str, Sequence[str]], flags: Mapping[str, M
     selected = {s: dict(rows) for s, rows in samples.items()}
     escalated: set[str] = set()
     seen: Verdicts = {s: {} for s in pages}
-    for sheet in sheets:
+
+    def needs() -> tuple[dict[str, set[str]], dict[str, list[str]]]:
+        todo, extra = {}, {}
+        for s in pages:
+            needed, flagged = (set().union(*x.get(s, {}).values()) for x in (selected, flags))
+            todo[s] = needed - set(seen[s])
+            unflagged = [i for i in order[s] if i not in flagged]
+            fresh = [i for i in unflagged if i not in seen[s]]
+            minimum = settings["minimum_extra"][portion] if s == "real_clean" else 0
+            size = max(-(-settings["extra_percent"] * len(todo[s]) // 100), minimum - (len(unflagged) - len(fresh)), 0)
+            # on dev a row scored later can use up part of the extra; that alone is no reason for another sheet
+            extra[s] = fresh[:size] if todo[s] or (needed and portion == "final") else []
+        return todo, extra
+
+    for n, sheet in enumerate(sheets, 1):
+        if portion == "final":
+            todo, extra = needs()
+            expected = {(s, c) for s in pages for i in {*todo[s], *extra[s]} for c in copies.get(s, {}).get(i, [i])}
+            got = {(s, i) for s, verdicts in sheet.items() for i in verdicts}
+            if got != expected:
+                raise ReviewError(f"final-{n}.csv is not the whole sheet that was reviewed: {len(expected - got)} missing, "
+                                  f"{len(got - expected)} not on the sheet. Restore it as it was imported. "
+                                  "Run: git log --stat")
         for s, verdicts in sheet.items():
             seen[s] |= verdicts
         real = selected.get("real_clean", {})
-        if portion != "final" or not set().union(*real.values()) <= set(seen["real_clean"]):
+        if portion != "final" or not set().union(*real.values()) <= set(seen.get("real_clean", {})):
             continue
         for row in [r for r in real if r not in escalated and escalates(r, seen["real_clean"])]:
             escalated.add(row)
             real[row] = [i for i in order["real_clean"] if i in flags["real_clean"][row]]
-    todo, extra = {}, {}
-    for s in pages:
-        needed, flagged = (set().union(*x.get(s, {}).values()) for x in (selected, flags))
-        todo[s] = needed - set(seen[s])
-        unflagged = [i for i in order[s] if i not in flagged]
-        fresh = [i for i in unflagged if i not in seen[s]]
-        minimum = settings["minimum_extra"][portion] if s == "real_clean" else 0
-        size = max(-(-settings["extra_percent"] * len(todo[s]) // 100), minimum - (len(unflagged) - len(fresh)), 0)
-        # on dev a row scored later can use up part of the extra; that alone is no reason for another sheet
-        extra[s] = fresh[:size] if todo[s] or (needed and portion == "final") else []
+    todo, extra = needs()
     return Plan(samples, selected, escalated, todo, extra)
 
 
 # --- the committed verdicts -----------------------------------------------------------------------------------
 
 
-def _table(data: bytes, name: Path | str, columns: list[str], key: str | None = None) -> list[dict]:
-    rows = parse_csv_strict(data, name, key if data.startswith(",".join(columns).encode() + b"\n") else None)
+def _table(data: bytes, name: str, columns: list[str], key: str | None = None) -> list[dict]:
+    try:
+        rows = parse_csv_strict(data, name, key if data.startswith(",".join(columns).encode() + b"\n") else None)
+    except ManifestError as exc:  # it gives the line, and at most the repeated ``key``
+        raise ReviewError(str(exc)) from None
     if data.split(b"\n", 1)[0] != ",".join(columns).encode() or any(
             None in r or None in r.values() for r in rows):
-        raise ManifestError(f"{name}: the columns must be {','.join(columns)}")
+        raise ReviewError(f"{name}: the columns must be {','.join(columns)}")
     return rows
 
 
 def _check_verdict(name: str, verdict: str, reason: str) -> None:
     if verdict not in VERDICTS:
-        raise ManifestError(f"{name}: the verdict must be one of {', '.join(VERDICTS)}, not {verdict!r}")
+        raise ReviewError(f"{name}: the verdict must be one of {', '.join(VERDICTS)}")
     if verdict != "clean" and not reason.strip():
-        raise ManifestError(f"{name}: {verdict} needs a reason")
+        raise ReviewError(f"{name}: {verdict} needs a reason")
     if len(reason.splitlines()) > 1:
-        raise ManifestError(f"{name}: the reason must be one line")
+        raise ReviewError(f"{name}: the reason must be one line")
 
 
 def _is_date(text: str) -> bool:
@@ -154,11 +204,11 @@ def _copies(split: dict) -> dict[tuple[str, str], list[str]]:
 def committed(world: scored.Scored) -> tuple[list[Verdicts], dict[str, str]]:
     """The verdicts at ``HEAD``, one entry per sheet, and each file's SHA-256."""
     names = runs.committed(world.root, FOLDER)
-    if wrong := sorted(n for n in names if not FILE.fullmatch(n)):
-        raise ManifestError(f"{FOLDER}: not a review file: {wrong}")
+    if wrong := [n for n in names if not FILE.fullmatch(n)]:
+        raise ReviewError(f"{len(wrong)} files in the review folder are not review files. Run: git log --stat")
     numbers = sorted(int(m[2]) for n in names if (m := FILE.fullmatch(n)) and m[1] == world.portion)
     if numbers != list(range(1, len(numbers) + 1)):
-        raise ManifestError(f"{FOLDER}: the {world.portion} review files are not numbered 1, 2, ...: {numbers}")
+        raise ReviewError(f"the {world.portion} review files are not numbered 1, 2, ...: {numbers}. Run: git log --stat")
     sha_of = {(s, i): sha for (s, sha), ids in _copies(world.split).items() for i in ids}
     sheets, files, seen = [], {}, {}
     for n in numbers:
@@ -168,21 +218,21 @@ def committed(world: scored.Scored) -> tuple[list[Verdicts], dict[str, str]]:
         for line, r in enumerate(_table(data, name, COLUMNS), 2):
             where, page = f"{name}: line {line}", (r["set"], r["id"])
             if page not in sha_of:
-                raise ManifestError(f"{where}: not a clean page of the {world.portion} portion: {page}")
+                raise ReviewError(f"{where}: not a clean page of the {world.portion} portion")
             if r["screenshot_sha256"] != sha_of[page]:
-                raise ManifestError(f"{where}: another screenshot than the split file's for {page}")
+                raise ReviewError(f"{where}: another screenshot than the split file's")
             _check_verdict(where, r["verdict"], r["reason"])
             if not _is_date(r["date"]) or not r["reviewer"].strip():
-                raise ManifestError(f"{where}: no reviewer, or a date that is not YYYY-MM-DD")
+                raise ReviewError(f"{where}: no reviewer, or a date that is not YYYY-MM-DD")
             if page in seen:
-                raise ManifestError(f"{where}: two verdicts for {page}")
+                raise ReviewError(f"{where}: two verdicts for one page")
             seen[page] = r["verdict"]
             sheet.setdefault(r["set"], {})[r["id"]] = r["verdict"]
         sheets.append(sheet)
         files[name] = pt._sha(data)
-    for (s, _), ids in _copies(world.split).items():
-        if len({seen.get((s, i)) for i in ids}) > 1:
-            raise ManifestError(f"{FOLDER}: identical screenshots without the same verdict: {ids}")
+    if n := sum(len({seen.get((s, i)) for i in ids}) > 1 for (s, _), ids in _copies(world.split).items()):
+        raise ReviewError(f"{n} screenshots do not have the same verdict for every identical copy, or lack it for some. "
+                          "Run: git log --stat")
     return sheets, files
 
 
@@ -206,7 +256,11 @@ def state(world: scored.Scored) -> State:
     def escalates(row: str, verdicts: dict[str, str]) -> bool:
         return metrics.undecided(metrics.clean_fpr(items["real_clean"], found[row], verdicts))
 
-    got = plan(world.portion, {s: [i["id"] for i in x] for s, x in items.items()}, flags, sheets, settings, escalates)
+    copies: dict[str, dict[str, list[str]]] = {s: {} for s in items}
+    for (s, _), ids in _copies(world.split).items():
+        copies[s] |= dict.fromkeys(ids, ids)
+    got = plan(world.portion, {s: [i["id"] for i in x] for s, x in items.items()}, flags, sheets, settings, escalates,
+               copies)
     verdicts: Verdicts = {s: {} for s in items}
     for sheet in sheets:
         for s, v in sheet.items():
@@ -282,91 +336,153 @@ def _images(world: scored.Scored, set_name: str, data: Path) -> tuple[dict[str, 
 
 def _check_private(root: Path, out: Path) -> None:
     if out.exists() or out.is_symlink():
-        raise ManifestError(f"{out} already exists; choose a new folder")
-    real = out.resolve()
-    if root.resolve() in real.parents and subprocess.run(
-            ["git", "check-ignore", "-q", "--", str(real)], cwd=root, check=False).returncode:
-        raise ManifestError(f"{out} is in the repo and not ignored by git; the screenshots are private")
+        raise ReviewError("the --out folder already exists; choose a new one")
+    real, keys = out.resolve(), (root / KEYS).resolve()
+    if real == keys or keys in real.parents or real in keys.parents:
+        raise ReviewError("the --out folder must be apart from the folder of the answer keys")
+    for path, what in ((real, "the --out folder"), (keys / "x.json", "the folder of the answer keys")):
+        if root.resolve() in path.parents and subprocess.run(
+                ["git", "check-ignore", "-q", "--", str(path)], cwd=root, check=False).returncode:
+            raise ReviewError(f"{what} is in the repo and not ignored by git; the review material is private")
 
 
-def write_sheet(root: Path, portion: str, data: Mapping[str, Path], out: Path) -> Path:
-    """Write the next sheet. ``data``: set -> its folder. ``sheet.json`` is written last, and ``take`` needs it."""
+def _fresh(data: bytes) -> bytes:
+    """A new PNG of the pixels that the detectors saw, without the file's metadata, which could name the page."""
+    out = io.BytesIO()
+    pt.decode(data).save(out, "PNG")
+    return out.getvalue()
+
+
+@_blind("the sheet could not be written")
+def write_sheet(root: Path, portion: str, data: Mapping[str, Path], out: Path) -> int:
+    """Write the next sheet; the number of its pages. ``data``: set -> its folder. The answer key is written last, and
+    ``take`` needs it."""
     root, out = runner.check_root(root), Path(out)
     _check_private(root, out)
-    world = scored.read(root, portion)
-    got = state(world).plan
+    with _blind(f"the committed runs or review settings cannot be used yet. {_command('summary', portion)}"):
+        world = scored.read(root, portion)
+        got = state(world).plan
+        seed = parse_json(pt.pinned(root, CONFIG), CONFIG)["seed"]
     if not got.missing:
-        raise ManifestError("no page needs a review")
+        raise ReviewError(f"no page needs a review. {_command('summary', portion)}")
     items = {s: scored.clean_items(world.split, s) for s in scored.CLEAN_SETS}
-    seed = parse_json(pt.pinned(root, CONFIG), CONFIG)["seed"]
     pages = sheet_pages({s: got.todo[s] | set(got.extra[s]) for s in got.missing}, items, seed)
-    images = {s: _images(world, s, Path(data[s])) for s in got.missing}
+    with _blind(f"the data folders are not the checked ones of the {portion} portion. Run: bench review sheet --help"):
+        images = {s: _images(world, s, Path(data[s])) for s in got.missing}
 
     def read(entry: dict) -> bytes:
         paths, files = images[entry["set"]]
-        path = paths[entry["ids"][0]]
-        if files[path] != entry["screenshot_sha256"]:
-            raise ManifestError(f"{path} is not the screenshot that the split file names")
-        return pt.read_checked(Path(data[entry["set"]]), path, files)
+        with _blind(f"the screenshot for sheet number {entry['number']} is missing or is not the one in the split file. "
+                    "Restore the data folder, then run the same command again"):
+            path = paths.get(entry["ids"][0])
+            if files.get(path) != entry["screenshot_sha256"]:
+                raise ManifestError("another screenshot")
+            return pt.read_checked(Path(data[entry["set"]]), path, files)
 
     for entry in pages:  # everything is checked before the first byte is written
-        read(entry)
+        screenshot = read(entry)
+        try:
+            pt.decode(screenshot)
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+            raise ReviewError(f"the screenshot for sheet number {entry['number']} cannot be decoded") from None
     for entry in pages:
-        write_once(out / "pages" / f"{entry['number']}.png", read(entry))
+        entry["image_sha256"] = write_once(out / "pages" / f"{entry['number']}.png", _fresh(read(entry)))
     sheet = _sheet_id(portion, pages)
     html = resources.files("promptshield.bench").joinpath("review.html").read_text(encoding="utf-8")
     write_once(out / "index.html", html.replace("__SHEET__", sheet).replace("__COUNT__", str(len(pages))).encode())
-    write_once(out / "sheet.json", runner.json_bytes({"format": FORMAT, "portion": portion, "sheet": sheet, "pages": pages}))
-    return out / "index.html"
+    key = root / KEYS / f"{sheet}.json"
+    body = runner.json_bytes({"format": FORMAT, "portion": portion, "sheet": sheet, "pages": pages})
+    if not key.is_file() or key.read_bytes() != body:  # the same sheet can be written to two folders
+        write_once(key, body)
+    return len(pages)
 
 
-def take(root: Path, portion: str, folder: Path, reviewer: str, answers: Path | None = None) -> Path:
-    """Write the review file of a finished sheet. ``answers``: what the page saved, by default ``verdicts.csv`` in the
-    sheet's folder."""
+# --- the import -----------------------------------------------------------------------------------------------
+
+
+def _answers(path: Path) -> tuple[str, dict[str, dict]]:
+    """(sheet token, number -> answer) of what the page saved."""
+    if path.is_symlink() or not path.is_file():
+        raise ReviewError("the verdicts file is missing. Use the button Save verdicts.csv on the page, and put the file in "
+                          "the sheet's folder")
+    rows = {r["number"]: r for r in _table(path.read_bytes(), "verdicts.csv", ANSWERS, key="number")}
+    tokens = {r["sheet"] for r in rows.values()}
+    if len(tokens) != 1 or not TOKEN.fullmatch(token := tokens.pop()):
+        raise ReviewError("verdicts.csv is empty, or it belongs to another sheet")
+    return token, rows
+
+
+def _key(root: Path, portion: str, token: str) -> list[dict]:
+    """The pages in the sheet's answer key."""
+    path = root / KEYS / f"{token}.json"
+    if path.is_symlink() or not path.is_file():
+        raise ReviewError("this checkout has no answer key for the sheet. Import it where the sheet was made")
+    try:
+        body = parse_json(path.read_bytes(), "answer key")
+        pages = body["pages"]
+        ok = body["format"] == FORMAT and pages and token == body["sheet"] == _sheet_id(body["portion"], pages)
+    except (ManifestError, KeyError, TypeError):
+        ok = False
+    if not ok:
+        raise ReviewError("the answer key was changed after the sheet was made")
+    if body["portion"] != portion:
+        raise ReviewError(f"this is a {body['portion']} sheet, not a {portion} one")
+    return pages
+
+
+def _some(numbers: Sequence[str]) -> str:
+    return f"{', '.join(numbers[:10])} ({len(numbers)} in all)"
+
+
+def _check_images(folder: Path, pages: list[dict]) -> None:
+    """The folder still holds exactly the images that were exported, each under its own number. Otherwise a verdict could
+    go to another page than the one that was judged."""
+    def same(entry: dict) -> bool:
+        path = folder / f"{entry['number']}.png"
+        return not path.is_symlink() and path.is_file() and sha256_file(path) == entry["image_sha256"]
+
+    if wrong := [e["number"] for e in pages if not same(e)]:
+        raise ReviewError(f"images missing or changed since the sheet was made: {_some(wrong)}. "
+                          "Make the sheet again in a new folder and judge it there")
+    known = {f"{e['number']}.png" for e in pages}
+    if n := sum(p.name not in known and not p.name.startswith(".") for p in folder.iterdir()):
+        raise ReviewError(f"{n} files among the images are not on this sheet; remove them")
+
+
+@_blind("the verdicts could not be imported")
+def take(root: Path, portion: str, folder: Path, reviewer: str, answers: Path | None = None) -> int:
+    """Write the review file of a finished sheet; the number of pages judged. ``answers``: what the page saved, by default
+    ``verdicts.csv`` in the sheet's folder."""
     root, folder = runner.check_root(root), Path(folder)
     if not reviewer.strip() or len(reviewer.splitlines()) > 1:
-        raise ManifestError("a review needs the reviewer's name or initials")
-    runner.check_flags(root)
-    fg.check_clean(root)
-    world = scored.open_split(root, portion)
-    answers = Path(answers) if answers else folder / "verdicts.csv"
-    for path in (folder / "sheet.json", answers):
-        if path.is_symlink() or not path.is_file():
-            raise ManifestError(f"missing file: {path}")
-    body = parse_json((folder / "sheet.json").read_bytes(), "sheet.json")
-    try:
-        pages = body["pages"]
-        ok = body["format"] == FORMAT and body["sheet"] == _sheet_id(body["portion"], pages) and pages
-        shown = {(e["set"], e["screenshot_sha256"]): sorted(e["ids"]) for e in pages}
-    except (KeyError, TypeError) as exc:
-        raise ManifestError(f"sheet.json is malformed: {type(exc).__name__}: {exc}") from exc
-    if not ok:
-        raise ManifestError("sheet.json was changed after the sheet was made")
-    if body["portion"] != portion:
-        raise ManifestError(f"this is a {body['portion']} sheet, not a {portion} one")
+        raise ReviewError("a review needs the reviewer's name or initials")
+    with _blind("git hides changes to some files. Run: git ls-files -v"):
+        runner.check_flags(root)
+    with _blind("the checkout has uncommitted changes. Run: git status"):
+        fg.check_clean(root)
+    with _blind(f"the committed split files cannot be used, or final has no unlock yet. {_command('summary', portion)}"):
+        world = scored.open_split(root, portion)
+    token, rows = _answers(Path(answers) if answers else folder / "verdicts.csv")
+    pages = _key(root, portion, token)
     copies = _copies(world.split)
-    if any(sorted(copies.get(page, [])) != ids for page, ids in shown.items()):
-        raise ManifestError("sheet.json holds pages that are not in the split file")
+    if any(sorted(copies.get((e["set"], e["screenshot_sha256"]), [])) != e["ids"] for e in pages):
+        raise ReviewError("the answer key holds pages that are not in the split file")
+    _check_images(folder / "pages", pages)
     sheets, files = committed(world)
-    if any(i in sheet.get(s, {}) for sheet in sheets for (s, _), ids in shown.items() for i in ids):
-        raise ManifestError("a page of this sheet already has a verdict; was the sheet imported before?")
-
-    rows = {r["number"]: r for r in _table(answers.read_bytes(), answers.name, ANSWERS, key="number")}
-    if any(r["sheet"] != body["sheet"] for r in rows.values()):
-        raise ManifestError(f"{answers.name} belongs to another sheet")
+    if any(i in sheet.get(e["set"], {}) for sheet in sheets for e in pages for i in e["ids"]):
+        raise ReviewError("a page of this sheet already has a verdict; was the sheet imported before?")
     numbers = [e["number"] for e in pages]
     if unknown := sorted(set(rows) - set(numbers)):
-        raise ManifestError(f"{answers.name}: not on this sheet: {unknown[:10]}")
+        raise ReviewError(f"verdicts.csv: not on this sheet: {_some(unknown)}")
     if missing := [n for n in numbers if n not in rows]:
-        raise ManifestError(f"{answers.name}: no verdict for {missing[:10]} ({len(missing)} in all)")
+        raise ReviewError(f"verdicts.csv: no verdict for {_some(missing)}")
     text, today = io.StringIO(), datetime.now(UTC).date().isoformat()
     writer = csv.writer(text, lineterminator="\n")
     writer.writerow(COLUMNS)
     for e in pages:
         r = rows[e["number"]]
-        _check_verdict(f"{answers.name}: {e['number']}", r["verdict"], r["reason"])
+        _check_verdict(f"verdicts.csv: {e['number']}", r["verdict"], r["reason"])
         for i in e["ids"]:
             writer.writerow([e["set"], i, e["screenshot_sha256"], r["verdict"], r["reason"].strip(), reviewer.strip(), today])
-    path = root / FOLDER / f"{portion}-{len(files) + 1}.csv"
-    write_once(path, text.getvalue().encode())
-    return path
+    write_once(root / FOLDER / f"{portion}-{len(files) + 1}.csv", text.getvalue().encode())
+    return len(pages)

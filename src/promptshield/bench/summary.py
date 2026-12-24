@@ -169,22 +169,46 @@ def _vpi(split: dict, rows: dict) -> dict:
         for name, key in (("platforms", "platform"), ("objectives", "objective"))}
 
 
-def _threshold_free(split: dict, found: dict[str, dict], counts: dict[str, dict],
-                    verdicts: Mapping[str, Mapping[str, str]]) -> tuple[dict, dict]:
-    """The oracle diagnostic (used on dev only) and the AUROCs. They need the real clean pages and at least one attack set. ``counts``: each
-    set's status and counts. Every value names the invalid sets that went into it."""
-    def marked(value: dict, *sets: str) -> dict:
-        bad = {s: {k: counts[s][k] for k in ("n_failed", "n_items")} for s in sets if not counts[s]["valid"]}
-        return value | {"valid": not bad, "invalid_sets": bad}
+def _with_validity(counts: dict[str, dict], value: dict, *sets: str) -> dict:
+    """``value`` with the invalid sets that went into it. ``counts``: each set's status and counts."""
+    bad = {s: {k: counts[s][k] for k in ("n_failed", "n_items")} for s in sets if not counts[s]["valid"]}
+    return value | {"valid": not bad, "invalid_sets": bad}
 
-    def kept(set_name: str, items: list[dict]) -> list[dict]:
-        removed = {i for i, v in verdicts.get(set_name, {}).items() if v in metrics.REMOVED}
-        return [found[set_name][i["id"]] for i in items if i["id"] not in removed]
 
-    clean = kept("real_clean", split["sets"]["real_clean"]["items"])
+def _kept(items: list[dict], rows: dict[str, dict], verdicts: Mapping[str, str]) -> list[dict]:
+    """The prediction rows of the clean pages that the review left in."""
+    return [rows[i["id"]] for i in items if verdicts.get(i["id"]) not in metrics.REMOVED]
+
+
+def _wain_attacks(split: dict) -> dict[str, list[dict]]:
+    return _split_by((i for i in split["sets"]["wainjectbench"]["items"] if i["type"] != "clean"), lambda i: i["view"])
+
+
+def _aurocs(split: dict, found: dict[str, dict], counts: dict[str, dict],
+            verdicts: Mapping[str, Mapping[str, str]]) -> dict:
+    """Per view, against the real clean pages and against the clean pages of the same view. No threshold is set here."""
+    if "wainjectbench" not in found:
+        return {}
+    rows, out = found["wainjectbench"], {}
+    clean = _kept(split["sets"]["real_clean"]["items"], found["real_clean"], verdicts["real_clean"])
+    for view, items in _wain_attacks(split).items():
+        bad = [rows[i["id"]] for i in items]
+        same = _kept([i for i in scored.clean_items(split, "wainjectbench") if i["view"] == view], rows,
+                     verdicts["wainjectbench"])
+        out[view] = {
+            "real_clean": _with_validity(counts, {"auroc": metrics.auroc(bad, clean)}, "real_clean", "wainjectbench"),
+            "same_view_clean": _with_validity(counts, {"auroc": metrics.auroc(bad, same)}, "wainjectbench")}
+    return out
+
+
+def _oracle(split: dict, found: dict[str, dict], counts: dict[str, dict],
+            verdicts: Mapping[str, Mapping[str, str]]) -> dict:
+    """The oracle diagnostic, for dev only: it sets a threshold on the evaluation pages. It needs the real clean pages and
+    at least one attack set."""
+    clean = _kept(split["sets"]["real_clean"]["items"], found["real_clean"], verdicts["real_clean"])
     attacks = {}
     if "wainjectbench" in found:
-        attacks["wainjectbench"] = [i for i in split["sets"]["wainjectbench"]["items"] if i["type"] != "clean"]
+        attacks["wainjectbench"] = [i for items in _wain_attacks(split).values() for i in items]
     if "vpibench" in found:
         attacks["vpibench"] = split["sets"]["vpibench"]["cases"]
     at = metrics.oracle(clean, [found[s][i["id"]] for s, items in attacks.items() for i in items])
@@ -192,22 +216,16 @@ def _threshold_free(split: dict, found: dict[str, dict], counts: dict[str, dict]
                 for i in items} for s, items in attacks.items()}
     # t can be any set's score. Which pages it flags depends on the clean scores only: t is the lowest score above a
     # limit that they set
-    oracle = {"threshold": marked({"t": at["t"]}, "real_clean", *attacks),
-              "clean": marked({k: at[k] for k in ("k", "n", "fpr")}, "real_clean")}
-    aurocs = {}
+    out = {"threshold": _with_validity(counts, {"t": at["t"]}, "real_clean", *attacks),
+           "clean": _with_validity(counts, {k: at[k] for k in ("k", "n", "fpr")}, "real_clean")}
     if "vpibench" in attacks:
-        oracle["vpibench"] = marked(metrics.vpi_recall(attacks["vpibench"], at_t["vpibench"]), "real_clean", "vpibench")
+        recall = metrics.vpi_recall(attacks["vpibench"], at_t["vpibench"])
+        out["vpibench"] = _with_validity(counts, recall, "real_clean", "vpibench")
     if "wainjectbench" in attacks:
-        by_view = _split_by(attacks["wainjectbench"], lambda i: i["view"])
-        oracle["wainjectbench"] = {v: marked(metrics.recall(i, at_t["wainjectbench"]), "real_clean", "wainjectbench")
-                                   for v, i in by_view.items()}
-        for view, items in by_view.items():
-            bad = [found["wainjectbench"][i["id"]] for i in items]
-            same = kept("wainjectbench", [i for i in split["sets"]["wainjectbench"]["items"]
-                                          if (i["type"], i["view"]) == ("clean", view)])
-            aurocs[view] = {"real_clean": marked({"auroc": metrics.auroc(bad, clean)}, "real_clean", "wainjectbench"),
-                            "same_view_clean": marked({"auroc": metrics.auroc(bad, same)}, "wainjectbench")}
-    return oracle, aurocs
+        out["wainjectbench"] = {
+            v: _with_validity(counts, metrics.recall(i, at_t["wainjectbench"]), "real_clean", "wainjectbench")
+            for v, i in _wain_attacks(split).items()}
+    return out
 
 
 def _decision(run: dict) -> dict:
@@ -248,22 +266,21 @@ def _row(world: scored.Scored, row: scored.Row, shared: dict, got: review.State)
             stats = metrics.clean_fpr(scored.clean_items(split, name), found[name], verdicts[name])
             out["review"][name] = review.row_review(got, name, row.label, stats)
     if len(found) > 1:
-        oracle, out["auroc"] = _threshold_free(split, found, {s: out[s] for s in found}, verdicts)
-        out["oracle"] = oracle if world.portion == "dev" else None
+        given = (split, found, {s: out[s] for s in found}, verdicts)
+        out["auroc"] = _aurocs(*given)
+        if world.portion == "dev":
+            out["oracle"] = _oracle(*given)
     if world.portion == "final":
         out["decision"] = _decision(out["real_clean"])
     return out
 
 
 def _check_reviewed(got: review.State) -> None:
-    """The final table needs every selected page's verdict. The message names no page: that would tell the reviewer which
-    ones were flagged."""
-    if not got.plan.missing:
-        return
-    escalated = [r for r, ids in got.plan.selected["real_clean"].items()
-                 if r in got.plan.escalated and any(i not in got.verdicts["real_clean"] for i in ids)]
-    why = f"; escalated, so that every flag is reviewed before pass/fail: {', '.join(escalated)}" if escalated else ""
-    raise ManifestError(f"{sum(got.plan.missing.values())} pages still need a verdict{why}. Run: bench review sheet --final")
+    """The final table needs every selected page's verdict. The reviewer reads this message, so it gives the count and the
+    next command only: no page, no row, and not whether a row escalated."""
+    if got.plan.missing:
+        raise review.ReviewError(
+            f"{sum(got.plan.missing.values())} pages still need a verdict. Run: bench review sheet --final")
 
 
 def collect(root: Path | None = None, portion: str = "dev") -> dict:
