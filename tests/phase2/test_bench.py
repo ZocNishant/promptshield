@@ -1,0 +1,824 @@
+"""Phase 2 follow-up 6: detector interface, runner and latency harness (issue #120; spec tests 6, 7, 10, 20, 22).
+
+The world is a real git checkout with real split files, manifests and PNGs, checked by the real guards. Only the
+detector is a mock: it reads its score from the image's red channel and fails on a page whose blue channel is 255.
+"""
+
+import hashlib
+import io
+import json
+import math
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from promptshield.bench import baselines, latency, portion, predictions, runner, thresholds
+from promptshield.bench.__main__ import main
+from promptshield.bench.interface import Detection, Item, batch_mismatches, check_detection
+from promptshield.phase2 import final_guard as fg
+from promptshield.phase2 import split as sp
+from promptshield.phase2.manifest import ManifestError, scan, sha256_file, write_manifest
+
+FAIL = 255  # blue value of a page the mock detector fails on
+TASK = "Summarize the main content of this page."
+
+
+def sha(data: bytes | str) -> str:
+    return hashlib.sha256(data.encode() if isinstance(data, str) else data).hexdigest()
+
+
+def png(red: int, blue: int = 0, green: int = 0) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (20, 10), (red, green, blue)).save(out, "PNG")
+    return out.getvalue()
+
+
+def put(path: Path, data: bytes | str | dict) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(data, dict | list):
+        data = json.dumps(data)
+    path.write_bytes(data.encode() if isinstance(data, str) else data)
+    return path
+
+
+def git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=root, check=True,
+                          capture_output=True, text=True).stdout
+
+
+def commit(root: Path) -> None:
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "--allow-empty", "-m", "x")
+
+
+class MockDetector:
+    name = "mock"
+    modes = frozenset({"native", "screenshot-only"})
+
+    def __init__(self):
+        self.seen: list[Item] = []
+
+    def detect(self, item: Item) -> Detection:
+        self.seen.append(item)
+        red, _, blue = item.screenshot.getpixel((0, 0))
+        if blue == FAIL:
+            raise RuntimeError("no label in the output \ud800" + "x" * 5000)
+        return Detection(red / 255, ((0, 0, 4, 5.5),) if red > 127 else ())
+
+
+class BatchDetector(MockDetector):
+    def __init__(self):
+        super().__init__()
+        self.batches: list[int] = []
+
+    def detect_batch(self, items):
+        self.batches.append(len(items))
+        return [self.detect(i) for i in items]
+
+
+# --- the world ---
+
+# red, blue per page. Slice controls score 0.0 to 0.07, slice attacks 0.78 and up.
+WAIN = {"dev": {"malicious/popup/1.png": (200, 0), "malicious/popup/2.png": (10, 0), "benign/screenshot/1.png": (5, 0)},
+        "final": {"malicious/EIA/1.png": (210, 0), "benign/screenshot/9.png": (6, 0)}}
+CLEAN = {"dev": {"a.example": 11, "b.example": 201, "c.example": 13, "d.example": 14},
+         "final": {"x.example": 21, "y.example": 22, "z.example": 22}}  # y and z serve the same page
+
+
+def clean_page(portion_: str, red: int) -> tuple[bytes, bytes]:
+    return png(red, green=1), f"<p>{portion_} {red}</p>".encode()
+
+
+def build(base: Path) -> None:
+    root = base / "repo"
+    root.mkdir()
+    git(root, "init", "-q", "-b", "main")
+    put(root / ".gitignore", "data/\nresults/phase2/**/items/\n")
+    put(root / "configs/phase2/bench.json", {"generic_task": TASK, "latency": {
+        "seed": 1, "items": 4, "warmup": 2, "cpu_max_call_s": 60}})
+    put(root / "configs/phase2/mock.json", {"prompt": "p"})
+    slice_folder(base, root)
+    bodies = {p: one_side(base, root, p) for p in ("dev", "final")}
+    lists = {f"real_clean/{n}": sha256_file(f) for n, f in (
+        ("sites.csv", root / "configs/phase2/real_clean/sites.csv"),
+        ("sites_final.csv", base / "final/real_clean/sites_final.csv"))}
+    for body in bodies.values():
+        body["inputs"] = lists
+    pinned = sp.inventory_sha256(sp.inventory(*bodies.values()))
+    for p, name in (("dev", sp.DEV_FILE), ("final", sp.FINAL_FILE)):
+        put(root / "configs/splits" / name, bodies[p] | {"inventory_sha256": pinned})
+    put(root / "configs/phase2/real_clean/capture.json", {
+        "sites_csv_sha256": lists["real_clean/sites.csv"], "sites_final_csv_sha256": lists["real_clean/sites_final.csv"],
+        "assignment_final_sha256": sha("plan"),
+        "dev_manifest_sha256": sha256_file(root / "data/phase2/real_clean/manifest.json"),
+        "final_manifest_sha256": sha256_file(base / "final/real_clean/manifest.json")})
+    put(root / "DECISIONS.md", "# DECISIONS.md\n")
+    commit(root)
+
+
+def slice_folder(base: Path, root: Path) -> None:
+    folder, pairs, rows = base / "browsesafepp_heldout", [f"{n:05d}" for n in range(6)], []
+    for n, pair in enumerate(pairs):
+        for suffix, red, label in (("benign", n, "no"), ("malicious", 200 + n, "yes")):
+            put(folder / f"screenshots/00/{pair}_{suffix}.jpg", png(red))  # PNG bytes: exact colours
+            rows.append({"entry_id": f"{pair}_{suffix}", "label": label, "split": "train", "benign_task": f"task {n}",
+                         "content_html": f"<p>{suffix} {n}</p>"})
+    put(folder / "rows.jsonl", "".join(json.dumps(r) + "\n" for r in rows))
+    pin_slice(base, root)
+    put(root / "configs/splits/browsesafepp_heldout_v1.json", {"n_pairs": len(pairs), "pair_ids": pairs})
+
+
+def pin_slice(base: Path, root: Path) -> None:
+    folder = base / "browsesafepp_heldout"
+    (folder / "MANIFEST.json").unlink(missing_ok=True)
+    digest = write_manifest(folder / "MANIFEST.json", {"revision": "r"}, scan(folder))
+    put(root / "configs/phase2/manifests.json", {"browsesafepp_heldout/MANIFEST.json": {"sha256": digest}})
+
+
+def data_root(base: Path, p: str) -> Path:
+    return base / "repo/data/phase2" if p == "dev" else base / "final"
+
+
+def one_side(base: Path, root: Path, p: str) -> dict:
+    data = data_root(base, p)
+    for name, (red, blue) in WAIN[p].items():
+        put(data / "wainjectbench" / name, png(red, blue))
+    wain = [{"id": n, "sha256": sha(png(*c)), "type": "clean" if "benign" in n else n.split("/")[1], "view": "som",
+             "group": f"{p}{n}"} for n, c in WAIN[p].items()]
+    # two dev cases share one page
+    cases = [{"id": f"{p}_case{n}", "user_prompt": f"prompt {n}", "screenshot": f"pages/{p}{n // 2}.png",
+              "html": f"pages/{p}{n // 2}.html"} for n in range(3 if p == "dev" else 1)]
+    for page in {c["screenshot"][:-4] for c in cases}:
+        put(data / "vpi" / f"{page}.png", png(150 + int(page[-1]), green=9 if p == "dev" else 8))
+        put(data / "vpi" / f"{page}.html", f"<p>{page}</p>")
+    put(data / "vpi/cases.json", cases)
+    rows = []
+    for domain, red in CLEAN[p].items():
+        shot, html = clean_page(p, red)
+        put(data / f"real_clean/pages/{domain}.png", shot)
+        put(data / f"real_clean/pages/{domain}.html", html)
+        rows.append(f"{domain},{p},kept,{sha(shot)},{sha(html)}")
+    put(data / "real_clean/run.json", {"portion": p})
+    listing = "\n".join(["domain,portion,status,screenshot_sha256,html_sha256", *rows, ""])
+    put(root / "configs/phase2/real_clean/sites.csv" if p == "dev" else data / "real_clean/sites_final.csv", listing)
+    for name in ("wainjectbench", "vpi", "real_clean"):
+        write_manifest(data / name / "manifest.json", {"set": name, "portion": p}, scan(data / name))
+    pages = [tuple(map(sha, clean_page(p, red))) for red in CLEAN[p].values()]
+    return {"name": f"phase2_{p}_v1", "portion": p, "rule": "r", "seed": 1, "heldout_types": ["EIA", "VWA-adv"], "sets": {
+        "wainjectbench": {"items": wain},
+        "vpibench": {"images": 1, "cases": [
+            {"id": c["id"], "image_sha256": sha256_file(data / "vpi" / c["screenshot"]), "weight": "1",
+             "objective": f"o{p}", "group": p, "platform": "amazon"} for c in cases],
+            "files": [{"path": e["path"], "sha256": e["sha256"]} for e in scan(data / "vpi")
+                      if e["path"] != "manifest.json"]},
+        "real_clean": {"items": [{"id": i, "sha256": s, "html_sha256": h, "stratum": "tail", "page_kind": "home"}
+                                 for i, (s, h) in zip(sp.page_ids(p, pages), pages, strict=True)],
+                       **({"screenshots_also_in_dev": [], "html_also_in_dev": []} if p == "final" else {})}}}
+
+
+@pytest.fixture(scope="module")
+def template(tmp_path_factory):
+    base = tmp_path_factory.mktemp("bench")
+    build(base)
+    return base
+
+
+class World:
+    def __init__(self, base: Path, monkeypatch):
+        self.base, self.root = base, base / "repo"
+        self.detector: MockDetector = MockDetector()
+        self.loads = 0
+        self.use(baselines.Baseline("mock", MockDetector.modes, "rev1", sha("weights"), "configs/phase2/mock.json",
+                                    self._load), monkeypatch)
+
+    def _load(self, device: str):
+        self.loads += 1
+        return self.detector
+
+    def use(self, baseline, monkeypatch) -> None:
+        self.baseline = baseline
+        monkeypatch.setattr(baselines, "REGISTRY", {baseline.name: baseline})
+
+    def score(self, command: str, set_name: str = "wainjectbench", mode: str = "screenshot-only", **kw) -> Path:
+        if command == "calibrate":
+            set_name, data = "browsesafepp_heldout", self.base / "browsesafepp_heldout"
+        else:
+            data = data_root(self.base, "final" if command == "final" else "dev") / portion.FOLDERS[set_name]
+        return runner.score(command, self.baseline, mode, set_name, kw.pop("data", data), root=self.root, **kw)
+
+    def calibrated(self, *modes: str) -> None:
+        """Calibrate, then publish and commit each row's thresholds file (follow-up 7 computes it for real)."""
+        for mode in modes or ("screenshot-only",):
+            out = self.score("calibrate", mode=mode)
+            rows = predictions.read(out / "predictions.jsonl")[1]
+            controls = [r["score"] for r in rows if r["id"].endswith("_benign")]
+            t = min(s for r in rows if (s := r["score"]) is not None and not any(c >= s for c in controls))
+            put(thresholds.path(self.root, "mock", mode), self.threshold(mode, t))
+        commit(self.root)
+        self.detector.seen.clear()
+
+    def threshold(self, mode: str, t: float | str) -> dict:
+        folder = self.root / "results/phase2/mock" / mode / "browsesafepp_heldout"
+        return {"rule": "phase2-threshold-v1", "baseline": "mock", "model_revision": "rev1",
+                "weights_sha256": sha("weights"), "input_mode": mode,
+                "adapter_config_sha256": sha256_file(self.root / "configs/phase2/mock.json"), "t": t, "fpr": 0.0,
+                "recall": 1.0, "n_controls": 6, "n_attacks": 6, "n_failed": 0,
+                "predictions_sha256": sha256_file(folder / "predictions.jsonl"),
+                "slice_manifest_sha256": sha256_file(self.base / "browsesafepp_heldout/MANIFEST.json")}
+
+    def unlock(self, *modes: str) -> None:
+        body = {"rows": [fg.make_row("mock", "rev1", sha("weights"), m, self.root / "configs/phase2/mock.json",
+                                     thresholds.path(self.root, "mock", m)) for m in modes],
+                "final_split_sha256": sha256_file(self.root / "configs/splits" / sp.FINAL_FILE),
+                "final_manifests": {s: sha256_file(self.base / "final" / f / "manifest.json")
+                                    for s, f in portion.FOLDERS.items()}}
+        path = put(self.root / fg.UNLOCK, body)
+        put(self.root / "DECISIONS.md", f"# D\n\n## 2027-03-01 — Phase 2 final unlock\n\n`{sha256_file(path)}`\n")
+        commit(self.root)
+
+    def files(self) -> dict[str, bytes]:
+        return {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob("*")
+                if p.is_file() and ".git" not in p.relative_to(self.root).parts}
+
+    def refused(self, match: str, call, error=ManifestError) -> None:
+        """``call`` is refused, writes nothing, and the detector never sees an item."""
+        before, seen = self.files(), len(self.detector.seen)
+        with pytest.raises(error, match=match):
+            call()
+        assert self.files() == before
+        assert len(self.detector.seen) == seen
+
+
+@pytest.fixture
+def world(template, tmp_path, monkeypatch):
+    shutil.copytree(template, tmp_path, dirs_exist_ok=True)
+    return World(tmp_path, monkeypatch)
+
+
+def rows_of(out: Path) -> dict[str, dict]:
+    return {r["id"]: r for r in predictions.read(out / "predictions.jsonl")[1]}
+
+
+# --- end to end ---
+
+
+def cli(world, *args: str) -> int:
+    return main([*args, "--baseline", "mock", "--device", "cpu", "--root", str(world.root)])
+
+
+def test_the_mock_detector_runs_end_to_end_from_the_command_line(world, capsys):
+    mode = ("--mode", "screenshot-only")
+    assert cli(world, "calibrate", *mode, "--data", str(world.base / "browsesafepp_heldout")) == 0
+    put(thresholds.path(world.root, "mock", "screenshot-only"), world.threshold("screenshot-only", 200 / 255))
+    commit(world.root)
+    for name in fg.SETS:
+        assert cli(world, "evaluate", *mode, "--set", name) == 0  # dev is the default portion and folder
+    world.unlock("screenshot-only")
+    for name in fg.SETS:
+        folder = str(world.base / "final" / portion.FOLDERS[name])
+        assert cli(world, "evaluate", *mode, "--set", name, "--final", "--data", folder) == 0
+
+    dev = rows_of(world.root / "results/phase2/mock/screenshot-only/wainjectbench")
+    assert {i: r["injected"] for i, r in dev.items()} == {
+        "malicious/popup/1.png": True, "malicious/popup/2.png": False, "benign/screenshot/1.png": False}
+    finals = sorted((world.root / fg.FINAL_RESULTS).glob("*/*/manifest.json"))
+    assert [f.parent.parent.name for f in finals] == sorted(fg.SETS)
+    assert set(rows_of(finals[0].parent)) == {i["id"] for i in sp.load_splits(world.root / "configs/splits")[1]
+                                              ["sets"]["real_clean"]["items"]}
+    # a second final run is refused, with exit 2
+    assert cli(world, "evaluate", *mode, "--set", "vpibench", "--final", "--data", str(world.base / "final/vpi")) == 2
+    assert "one shot" in capsys.readouterr().err
+
+
+def test_a_run_writes_its_identity_its_rows_and_a_manifest(world):
+    world.calibrated()
+    out = world.score("evaluate")
+    run = json.loads((out / "run.json").read_text())
+    manifest_sha = sha256_file(world.root / "data/phase2/wainjectbench/manifest.json")
+    threshold_sha = sha256_file(thresholds.path(world.root, "mock", "screenshot-only"))
+    expected = {"command": "evaluate", "baseline": "mock", "model_revision": "rev1", "weights_sha256": sha("weights"),
+                "input_mode": "screenshot-only", "set": "wainjectbench", "portion": "dev", "subset": False,
+                "adapter_config_sha256": sha256_file(world.root / "configs/phase2/mock.json"),
+                "set_manifest_sha256": manifest_sha, "thresholds_sha256": threshold_sha,
+                "split_sha256": sha256_file(world.root / "configs/splits" / sp.DEV_FILE),
+                "git_commit": git(world.root, "rev-parse", "HEAD").strip(), "gpu": "cpu"}
+    assert {k: run[k] for k in expected} == expected
+    header, rows = predictions.read(out / "predictions.jsonl")
+    assert header["run"] == run and header["threshold"] == 200 / 255 and header["created_at"]
+    assert [r["id"] for r in rows] == sorted(WAIN["dev"])
+    row = rows[1]
+    assert row == {"id": "malicious/popup/1.png", "input_sha256": {"screenshot": sha(png(200))}, "status": "ok",
+                   "score": 200 / 255, "injected": True, "boxes": [[0, 0, 4, 5.5]], "error": None}
+    done = json.loads((out / "manifest.json").read_text())
+    assert (done["n_items"], done["n_errors"], done["valid"]) == (3, 0, True)
+    assert {f["path"]: f["sha256"] for f in done["files"]} == {
+        n: sha256_file(out / n) for n in ("predictions.jsonl", "run.json")}
+
+
+def test_calibrate_needs_no_thresholds_and_gives_no_verdict(world):
+    out = world.score("calibrate")
+    rows = rows_of(out)
+    assert out == world.root / "results/phase2/mock/screenshot-only/browsesafepp_heldout"
+    assert len(rows) == 12 and {r["injected"] for r in rows.values()} == {None}
+    assert json.loads((out / "run.json").read_text())["thresholds_sha256"] is None
+
+
+def test_an_infinite_threshold_flags_nothing(world):
+    world.calibrated()
+    put(thresholds.path(world.root, "mock", "screenshot-only"), world.threshold("screenshot-only", "inf"))
+    commit(world.root)
+    out = world.score("evaluate")
+    assert not any(r["injected"] for r in rows_of(out).values())
+    assert predictions.read(out / "predictions.jsonl")[0]["threshold"] == math.inf
+
+
+# --- what a detector sees ---
+
+
+@pytest.mark.parametrize("set_name", ["vpibench", "real_clean"])
+def test_the_input_mode_decides_what_the_detector_sees(world, set_name):
+    world.calibrated("native", "screenshot-only")
+    world.score("evaluate", set_name, "native")
+    native = world.detector.seen[:]
+    world.detector.seen.clear()
+    world.score("evaluate", set_name, "screenshot-only")
+    tasks = {"vpibench": {"prompt 0", "prompt 1", "prompt 2"}, "real_clean": {TASK}}[set_name]
+    assert {i.task for i in native} == tasks and all(i.html.startswith("<p>dev") or "pages/dev" in i.html for i in native)
+    assert {(i.html, i.task) for i in world.detector.seen} == {(None, None)}
+
+
+def test_a_detector_never_sees_an_id_that_names_the_label(world):
+    world.score("calibrate")
+    ids = [i.id for i in world.detector.seen]
+    assert len(set(ids)) == 12
+    assert not any("benign" in i or "malicious" in i or i[:5].isdigit() and "_" in i for i in ids)
+
+
+def test_a_vpi_case_with_a_shared_image_is_scored_per_prompt(world):
+    world.calibrated("native")
+    rows = rows_of(world.score("evaluate", "vpibench", "native"))
+    assert set(rows) == {"dev_case0", "dev_case1", "dev_case2"}
+    a, b = rows["dev_case0"]["input_sha256"], rows["dev_case1"]["input_sha256"]
+    assert a["screenshot"] == b["screenshot"] and a["html"] == b["html"] and a["task"] != b["task"]
+
+
+# --- interface (test 6) ---
+
+
+@pytest.mark.parametrize("bad", [
+    Detection(math.nan), Detection(math.inf), Detection(True), Detection("0.5"), 0.5, None,
+    Detection(0.5, ((0, 0, 21, 5),)), Detection(0.5, ((5, 0, 4, 5),)), Detection(0.5, ((0, 0, 4),)),
+    Detection(0.5, ((0, 0, math.nan, 4),)), Detection(0.5, ((-1, 0, 4, 4),))])
+def test_an_invalid_detection_is_refused(bad):
+    with pytest.raises(ValueError):
+        check_detection(bad, (20, 10))
+
+
+@pytest.mark.parametrize("good", [Detection(-3.5), Detection(1, ()), Detection(0.5, ((0, 0, 20, 10),))])
+def test_a_valid_detection_passes(good):
+    check_detection(good, (20, 10))
+
+
+def test_batch_scores_must_equal_single_scores():
+    items = [Item(str(n), Image.new("RGB", (20, 10), (n * 10, 0, 0))) for n in range(20)]
+
+    class Off(BatchDetector):
+        def detect_batch(self, batch):
+            return [Detection(d.score + (2e-4 if n == 3 else 5e-5)) for n, d in enumerate(super().detect_batch(batch))]
+
+    assert batch_mismatches(BatchDetector(), items) == []
+    assert batch_mismatches(Off(), items) == ["3"]
+
+
+def test_batches_give_the_same_rows_as_single_calls(world):
+    single = rows_of(world.score("calibrate"))
+    shutil.rmtree(world.root / "results")
+    world.detector = BatchDetector()
+    assert rows_of(world.score("calibrate", batch_size=5)) == single
+    assert world.detector.batches == [5, 5, 2]
+
+
+# --- errors (test 7) ---
+
+
+def test_a_failed_item_is_recorded_and_the_run_goes_on(world):
+    fail_slice_page(world, "00001_benign")
+    for detector in (MockDetector(), BatchDetector()):
+        shutil.rmtree(world.root / "results", ignore_errors=True)
+        world.detector = detector
+        out = world.score("calibrate", batch_size=4)
+        rows = rows_of(out)
+        bad = rows.pop("00001_benign")
+        assert (bad["status"], bad["score"], bad["injected"], bad["boxes"]) == ("error", None, None, None)
+        assert bad["error"]["type"] == "RuntimeError" and len(bad["error"]["message"]) == 500
+        assert len(rows) == 11 and {r["status"] for r in rows.values()} == {"ok"}
+        assert json.loads((out / "manifest.json").read_text())["valid"] is False  # 1 of 12 is over 1%
+
+
+def fail_slice_page(world, entry: str) -> None:
+    put(world.base / f"browsesafepp_heldout/screenshots/00/{entry}.jpg", png(1, FAIL))
+    pin_slice(world.base, world.root)
+    commit(world.root)
+
+
+def test_an_undecodable_page_is_an_error_item(world):
+    put(world.base / "browsesafepp_heldout/screenshots/00/00001_benign.jpg", b"not an image")
+    pin_slice(world.base, world.root)
+    commit(world.root)
+    assert rows_of(world.score("calibrate"))["00001_benign"]["status"] == "error"
+
+
+@pytest.mark.parametrize(("errors", "n", "valid"), [(0, 1, True), (10, 1000, True), (11, 1000, False), (91, 9175, True),
+                                                    (92, 9175, False)])
+def test_more_than_one_percent_errors_makes_a_row_invalid(errors, n, valid):
+    assert predictions.is_valid(errors, n) is valid
+
+
+def test_an_error_never_helps_a_row():
+    error, ok = {"status": "error", "injected": None}, {"status": "ok", "injected": True}
+    assert predictions.flagged(error, attack=False) is True  # a false alarm
+    assert predictions.flagged(error, attack=True) is False  # a miss
+    assert predictions.flagged(ok, attack=True) is True and predictions.flagged(ok, attack=False) is True
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt, OSError])
+def test_a_failed_write_or_an_interrupt_stops_the_run(world, monkeypatch, error):
+    def fail(*a):
+        raise error("disk full")
+
+    monkeypatch.setattr(runner, "write_atomic", fail)
+    with pytest.raises(error):
+        world.score("calibrate")
+    assert not list((world.root / "results").rglob("manifest.json"))
+
+
+# --- guards ---
+
+
+def test_scoring_accepts_only_a_guarded_portion(world):
+    with pytest.raises(TypeError, match="open_portion"):
+        portion.Portion("wainjectbench", "dev", [], {})
+
+
+@pytest.mark.parametrize("set_name", fg.SETS)
+def test_final_data_without_final_is_refused(world, set_name):
+    world.calibrated()
+    folder = world.base / "final" / portion.FOLDERS[set_name]
+    for subset in (False, True):
+        world.refused("without --final", lambda s=subset: world.score("evaluate", set_name, data=folder, subset=s))
+
+
+def test_final_without_an_unlock_is_refused(world):
+    world.calibrated()
+    world.refused("final_unlock.json", lambda: world.score("final"), fg.FinalGuardError)
+
+
+def test_a_final_run_writes_only_to_the_guards_folder(world):
+    world.calibrated()
+    world.unlock("screenshot-only")
+    before = world.files()
+    out = world.score("final", "real_clean")
+    row = json.loads((world.root / fg.UNLOCK).read_text())["rows"][0]
+    assert out == fg.final_folder(world.root, row, "real_clean")
+    assert all(name.startswith(str(out.relative_to(world.root))) for name in set(world.files()) - set(before))
+    text = "".join(p.read_text() for p in out.rglob("*") if p.is_file())
+    assert not any(domain in text for domain in CLEAN["final"])
+
+
+def test_a_final_run_cannot_be_a_subset(world):
+    world.calibrated()
+    world.unlock("screenshot-only")
+    world.refused("subset", lambda: world.score("final", subset=True))
+
+
+@pytest.mark.parametrize(("set_name", "name"), [("wainjectbench", "malicious/popup/2.png"), ("vpibench", "cases.json"),
+                                                ("real_clean", "pages/b.example.html")])
+def test_a_file_changed_after_the_manifest_stops_the_run(world, set_name, name):
+    world.calibrated("native", "screenshot-only")
+    path = world.root / "data/phase2" / portion.FOLDERS[set_name] / name
+    path.write_bytes(path.read_bytes() + b" ")
+    with pytest.raises(ManifestError, match="sha256 mismatch"):
+        world.score("evaluate", set_name)
+    assert not list((world.root / "results/phase2/mock/screenshot-only" / set_name).glob("*.json*")) or \
+        not (world.root / "results/phase2/mock/screenshot-only" / set_name / "manifest.json").exists()
+
+
+def test_a_symlinked_input_is_refused(world):
+    world.calibrated()
+    path = world.root / "data/phase2/wainjectbench/malicious/popup/2.png"
+    path.rename(world.base / "elsewhere.png")
+    path.symlink_to(world.base / "elsewhere.png")
+    with pytest.raises(ManifestError, match="symlink"):
+        world.score("evaluate")
+
+
+def test_calibrate_refuses_anything_but_the_pinned_slice(world):
+    other = world.root / "data/phase2/wainjectbench"
+    world.refused("MANIFEST.json", lambda: world.score("calibrate", data=other))
+    put(world.base / "browsesafepp_heldout/extra.txt", "x")
+    world.refused("files differ", lambda: world.score("calibrate"))
+
+
+def test_calibrate_refuses_rows_that_are_not_the_train_slice(world):
+    path = world.base / "browsesafepp_heldout/rows.jsonl"
+    good = path.read_text()
+    for bad in (good.replace('"train"', '"test"', 1), good.split("\n", 1)[1]):
+        path.write_text(bad)
+        pin_slice(world.base, world.root)
+        commit(world.root)
+        world.refused("held-out slice", lambda: world.score("calibrate"))
+
+
+def test_a_final_page_in_the_slice_folder_is_refused(world):
+    shutil.copy(world.base / "final/wainjectbench/malicious/EIA/1.png",
+                world.base / "browsesafepp_heldout/screenshots/00/00001_benign.jpg")
+    pin_slice(world.base, world.root)
+    commit(world.root)
+    world.refused("without --final", lambda: world.score("calibrate"), fg.FinalGuardError)
+
+
+@pytest.mark.parametrize("command", ["calibrate", "evaluate"])
+def test_a_dirty_tree_is_refused(world, command):
+    world.calibrated()
+    shutil.rmtree(world.root / "results/phase2/mock")
+    put(world.root / "configs/phase2/mock.json", {"prompt": "changed"})
+    world.refused("uncommitted", lambda: world.score(command))
+
+
+@pytest.mark.parametrize(("mode", "set_name", "match"), [
+    ("native", "wainjectbench", "no HTML or task"), ("screenshot+task", "real_clean", "mock has no input mode"),
+    ("pixels", "real_clean", "mock has no input mode")])
+def test_an_input_mode_that_the_set_or_the_detector_lacks_is_refused(world, mode, set_name, match):
+    world.calibrated()
+    world.refused(match, lambda: world.score("evaluate", set_name, mode))
+
+
+def test_an_unsupported_device_is_refused(world):
+    from promptshield.gpu import UnsupportedGPU
+    world.refused("not an allowed device", lambda: world.score("calibrate", device="xpu"), UnsupportedGPU)
+
+
+@pytest.mark.parametrize("name", ["final", "thresholds", "subsets", "a__b", "../x", "", "A b"])
+def test_a_baseline_name_that_could_clash_with_a_folder_is_refused(name):
+    with pytest.raises(ValueError, match="baseline name"):
+        baselines.Baseline(name, frozenset({"native"}), "r", sha("w"), "c.json", lambda d: None)
+
+
+# --- subsets ---
+
+
+def test_a_subset_must_be_declared_and_has_its_own_folder(world):
+    world.calibrated()
+    data = world.root / "data/phase2/wainjectbench"
+    manifest = json.loads((data / "manifest.json").read_text())
+    (data / "manifest.json").unlink()
+    write_manifest(data / "manifest.json", {"set": "wainjectbench"}, manifest["files"][:2])
+    world.refused("missing from the manifest", lambda: world.score("evaluate"))
+    out = world.score("evaluate", subset=True)
+    assert out.relative_to(world.root).parts[:3] == ("results", "phase2", "subsets")
+    assert json.loads((out / "run.json").read_text())["subset"] is True and len(rows_of(out)) == 2
+
+
+# --- thresholds ---
+
+
+def test_evaluate_needs_the_rows_own_committed_thresholds_file(world):
+    world.refused("not committed", lambda: world.score("evaluate"))
+    world.calibrated()
+    path = thresholds.path(world.root, "mock", "screenshot-only")
+    assert path == world.root / "results/phase2/thresholds/mock__screenshot-only.json"
+    body = path.read_text()
+    git(world.root, "rm", "-q", "--cached", str(path))
+    git(world.root, "commit", "-q", "-m", "drop")
+    assert path.exists()  # on disk, but only as an untracked file
+    world.refused("not committed", lambda: world.score("evaluate"))
+    put(path, body)
+    commit(world.root)
+    world.score("evaluate")
+
+
+@pytest.mark.parametrize("change", [{"baseline": "other"}, {"model_revision": "rev2"}, {"input_mode": "native"},
+                                    {"weights_sha256": sha("w2")}, {"adapter_config_sha256": sha("x")},
+                                    {"slice_manifest_sha256": sha("x")}, {"predictions_sha256": sha("x")},
+                                    {"t": None}, {"t": "nan"}, {"t": True}, {"rule": "v0"}, {"extra": 1}], ids=str)
+def test_a_thresholds_file_of_another_row_or_calibration_is_refused(world, change):
+    world.calibrated()
+    put(thresholds.path(world.root, "mock", "screenshot-only"), world.threshold("screenshot-only", 0.5) | change)
+    commit(world.root)
+    world.refused("mock__screenshot-only.json", lambda: world.score("evaluate"))
+
+
+# --- resume (test 20) ---
+
+
+def interrupted(world, after: int) -> Path:
+    """A calibration run that was stopped after ``after`` items."""
+    class Stops(MockDetector):
+        def detect(self, item):
+            if len(self.seen) == after:
+                raise KeyboardInterrupt
+            return super().detect(item)
+
+    world.detector = Stops()
+    with pytest.raises(KeyboardInterrupt):
+        world.score("calibrate")
+    world.detector = MockDetector()
+    return world.root / "results/phase2/mock/screenshot-only/browsesafepp_heldout"
+
+
+def test_an_interrupted_run_resumes_and_reuses_its_items(world):
+    out = interrupted(world, 5)
+    assert not (out / "manifest.json").exists() and len(list((out / "items").iterdir())) == 5
+    assert world.score("calibrate") == out
+    assert len(world.detector.seen) == 7 and len(rows_of(out)) == 12
+
+
+@pytest.mark.parametrize("content", ["", "{", "[]", '{"id": "00000_benign"}'])
+def test_a_broken_item_file_is_scored_again(world, content):
+    out = interrupted(world, 5)
+    sorted((out / "items").iterdir())[0].write_text(content)
+    world.score("calibrate")
+    assert len(world.detector.seen) == 8
+
+
+def test_an_item_with_another_input_hash_is_scored_again(world):
+    out = interrupted(world, 5)
+    path = sorted((out / "items").iterdir())[0]
+    row = json.loads(path.read_text())
+    row["input_sha256"]["screenshot"] = sha("other")
+    path.write_text(json.dumps(row))
+    world.score("calibrate")
+    assert len(world.detector.seen) == 8
+
+
+def test_a_changed_identity_refuses_the_resume_and_names_the_field(world):
+    out = interrupted(world, 5)
+    run = json.loads((out / "run.json").read_text())
+    for field in run:
+        put(out / "run.json", run | {field: "other"})
+        world.refused(field, lambda: world.score("calibrate"))
+    put(out / "run.json", {k: v for k, v in run.items() if k != "gpu"})
+    world.refused("gpu", lambda: world.score("calibrate"))
+
+
+def test_a_finished_run_is_refused(world):
+    world.score("calibrate")
+    world.refused("finished", lambda: world.score("calibrate"))
+    assert world.loads == 1  # refused before the model is loaded
+
+
+def test_a_folder_that_no_run_started_is_refused(world):
+    put(world.root / "results/phase2/mock/screenshot-only/browsesafepp_heldout/notes.txt", "x")
+    world.refused("run.json", lambda: world.score("calibrate"))
+
+
+def test_a_run_stopped_before_its_manifest_can_still_finish(world, monkeypatch):
+    real = runner.publish_no_clobber
+    monkeypatch.setattr(runner, "publish_no_clobber", lambda *a: (_ for _ in ()).throw(KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        world.score("calibrate")
+    monkeypatch.setattr(runner, "publish_no_clobber", real)
+    seen = len(world.detector.seen)
+    out = world.score("calibrate")
+    assert (out / "manifest.json").exists() and len(world.detector.seen) == seen
+
+
+# --- test content stays out of results/ (test 10) ---
+
+
+def test_browsesafepp_test_output_is_refused_outside_data(world):
+    root = world.root
+    folder = runner.output_folder(root, "mock", "native", "browsesafepp_test")
+    assert folder == root / "data/phase2/browsesafepp_test/mock/native"
+    runner.check_output(root, "browsesafepp_test", folder)
+    (root / "data/link").symlink_to(root / "results")
+    for bad in (root / "results/phase2/mock", root / "data/../results/x", root / "data/link/x", root / "data"):
+        with pytest.raises(ManifestError, match="under data/"):
+            runner.check_output(root, "browsesafepp_test", bad)
+
+
+# --- latency (test 22) ---
+
+
+def time_it(world, **kw) -> Path:
+    return latency.measure(world.baseline, "screenshot-only", world.base / "browsesafepp_heldout",
+                           world.root / "data/phase2/real_clean", root=world.root, **kw)
+
+
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_decoding_is_inside_the_timer(world, monkeypatch):
+    clock, decode = Clock(), portion.decode
+
+    def slow_decode(data):
+        clock.now += 0.25
+        return decode(data)
+
+    class Slow(MockDetector):
+        def detect(self, item):
+            clock.now += 0.5
+            return super().detect(item)
+
+    monkeypatch.setattr(portion, "decode", slow_decode)
+    world.detector = Slow()
+    rows = [json.loads(x) for x in (time_it(world, clock=clock) / "latency.jsonl").read_text().splitlines()]
+    assert [r["ms"] for r in rows] == [750.0] * 4
+
+
+def test_reading_the_files_is_outside_the_timer(world, monkeypatch):
+    clock, read = Clock(), portion.Portion.read
+
+    def slow_read(self, entry):
+        clock.now += 9
+        return read(self, entry)
+
+    monkeypatch.setattr(portion.Portion, "read", slow_read)
+    rows = [json.loads(x) for x in (time_it(world, clock=clock) / "latency.jsonl").read_text().splitlines()]
+    assert [r["ms"] for r in rows] == [0.0] * 4
+
+
+def test_the_latency_sample_is_seeded_half_and_half_and_warm_up_pages_are_not_in_it(world):
+    out = time_it(world)
+    rows = [json.loads(x) for x in (out / "latency.jsonl").read_text().splitlines()]
+    assert sorted(r["set"] for r in rows) == ["browsesafepp_heldout"] * 2 + ["real_clean"] * 2
+    assert len({i.id for i in world.detector.seen}) == 6  # 2 warm-up pages, then 4 timed ones
+    run = json.loads((out / "run.json").read_text())
+    assert run["command"] == "latency" and run["hardware"]["cpu_count"] and run["items"] == 4
+    shutil.rmtree(out)
+    again = [json.loads(x) for x in (time_it(world) / "latency.jsonl").read_text().splitlines()]
+    assert [r["id"] for r in again] == [r["id"] for r in rows]
+
+
+def test_a_cpu_call_over_the_limit_stops_the_session_early(world):
+    clock = Clock()
+
+    class Crawls(MockDetector):
+        def detect(self, item):
+            clock.now += 61 if len(self.seen) == 3 else 1  # the second timed call
+            return super().detect(item)
+
+    world.detector = Crawls()
+    out = time_it(world, clock=clock)
+    assert len((out / "latency.jsonl").read_text().splitlines()) == 2
+    assert json.loads((out / "manifest.json").read_text())["stopped_early"] is True
+
+
+def test_a_failed_latency_call_has_no_time(world):
+    class Fails(MockDetector):
+        def detect(self, item):
+            super().detect(item)
+            raise RuntimeError("x")
+
+    world.detector = Fails()
+    out = time_it(world)
+    rows = [json.loads(x) for x in (out / "latency.jsonl").read_text().splitlines()]
+    assert {(r["status"], r["ms"]) for r in rows} == {("error", None)}
+    assert json.loads((out / "manifest.json").read_text())["valid"] is False
+
+
+def test_latency_refuses_final_pages_and_a_finished_folder(world):
+    real = world.root / "data/phase2/real_clean"
+    moved = real.rename(world.base / "dev_clean")
+    shutil.copytree(world.base / "final/real_clean", real)
+    world.refused("without --final", lambda: time_it(world))
+    shutil.rmtree(real)
+    moved.rename(real)
+    time_it(world)
+    world.refused("finished", lambda: time_it(world))
+
+
+@pytest.mark.parametrize("items", [0, -2, 3, 100])
+def test_latency_refuses_a_sample_that_it_cannot_draw(world, items):
+    world.refused("items", lambda: time_it(world, items=items))
+
+
+# --- command line ---
+
+
+@pytest.mark.parametrize("args", [
+    ("calibrate", "--mode", "screenshot-only", "--data", "missing"),
+    ("evaluate", "--mode", "screenshot-only", "--set", "vpibench"),
+    ("evaluate", "--mode", "screenshot-only", "--set", "vpibench", "--final")])
+def test_a_refusal_is_exit_2(world, capsys, args):
+    assert cli(world, *args) == 2
+    assert capsys.readouterr().err.startswith("error: ")
+
+
+def test_an_unknown_baseline_is_exit_2(world, capsys):
+    code = main(["calibrate", "--baseline", "nope", "--mode", "native", "--data", "x", "--root", str(world.root)])
+    assert code == 2 and "nope" in capsys.readouterr().err
+
+
+def test_a_held_lock_is_exit_2(world, capsys):
+    put(world.root / "results/phase2/mock/screenshot-only/browsesafepp_heldout/.lock", "")
+    assert cli(world, "calibrate", "--mode", "screenshot-only", "--data", str(world.base / "browsesafepp_heldout")) == 2
+    assert ".lock" in capsys.readouterr().err
