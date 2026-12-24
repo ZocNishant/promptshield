@@ -111,6 +111,12 @@ def decode(data: bytes) -> Image.Image:
     return Image.frombytes("RGB", image.size, image.tobytes())
 
 
+def image_size(data: bytes) -> tuple[int, int]:
+    """Width and height from the file's header, without decoding the pixels."""
+    with Image.open(io.BytesIO(data)) as image:
+        return image.size
+
+
 def texts(raw: Raw, mode: str) -> tuple[str | None, str | None]:
     """The HTML and the task that ``mode`` gives. HTML that is not UTF-8 raises here, as an item failure, and only in
     a mode that uses it."""

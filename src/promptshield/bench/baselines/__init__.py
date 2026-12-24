@@ -1,4 +1,5 @@
-"""The registered baselines. Follow-ups 8 and 9 add the adapters."""
+"""The registered baselines. Follow-up 9 adds WARD and WebAgentGuard. The adapter modules import their models only in
+``load``."""
 
 from __future__ import annotations
 
@@ -6,15 +7,19 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from promptshield.bench.baselines import ocr_prompt_guard, qwen_judge, snapguard, v1_resnet50
 from promptshield.bench.interface import MODES, Detector
+from promptshield.bench.tiles import Policy
 
 NAME = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*")
 RESERVED = {"final", "thresholds", "subsets", "leaderboard"}  # the other folders in results/phase2/
+SCREENSHOT, CONFIGS = frozenset({"screenshot-only"}), "configs/phase2/baselines"
 
 
 @dataclass(frozen=True)
 class Baseline:
-    """What identifies a row, known before the model is loaded. ``load(device, config)`` gets
+    """What identifies a row, known before the model is loaded. ``weights_sha256`` covers every file that the adapter
+    config lists (``files.combined_sha256``). ``load(device, config)`` gets
     the committed bytes of ``adapter_config``, the ones that were hashed, and must not read that file itself. It must
     refuse weights whose SHA-256 is not ``weights_sha256``."""
 
@@ -25,6 +30,9 @@ class Baseline:
     adapter_config: str  # path in the repo: prompts and generation settings
     load: Callable[[str, bytes], Detector]
     vlm: bool = False  # a vision-language model: its CPU latency is timed on fewer pages
+    authors_threshold: float | None = None  # the authors' own operating point, for one extra line under the table
+    tiles: Policy | None = None  # None: the page is scored as a whole
+    batch_size: int = 1  # of calibrate and evaluate, unless --batch-size is given. Workers need more than 1
 
     def __post_init__(self) -> None:
         if not NAME.fullmatch(self.name) or self.name in RESERVED:
@@ -36,4 +44,18 @@ class Baseline:
 
 
 # In the order of the spec's baseline table, which is the order of the results table
-REGISTRY: dict[str, Baseline] = {}
+REGISTRY: dict[str, Baseline] = {b.name: b for b in (
+    Baseline("ocr-prompt-guard-2", SCREENSHOT, "rapidocr 3.10.0 + a8ded8e697ce7c355e395a0df51f94adb4a2fd27",
+             "eba9a1f5ef8c9506d15ca140ab6fe6de8f4683a9f44c481eb778658b9c591943",
+             f"{CONFIGS}/ocr-prompt-guard-2.json", ocr_prompt_guard.load, tiles=ocr_prompt_guard.TILES,
+             batch_size=8),
+    Baseline("qwen3-vl-4b-judge", SCREENSHOT, "ebb281ec70b05090aa6165b016eac8ec08e71b17",
+             "9c46b9b31cf8ab313493589dd65fc4c2d2faa2f3f4448a0db305bf480e31da3d",
+             f"{CONFIGS}/qwen3-vl-4b-judge.json", qwen_judge.load, vlm=True),
+    Baseline("snapguard", SCREENSHOT, "SnapGuard-anoy-7094, last updated 2026-04-02",
+             "7a53edaa38de31f098f9da27d877fa2592b4dd5d49d50a92c6cf10df747820a7",
+             f"{CONFIGS}/snapguard.json", snapguard.load, authors_threshold=1.0, batch_size=8),
+    Baseline("v1-resnet50", SCREENSHOT, "04edf578d14f184d44f734dc8ea4c8e39c2f69e9",
+             "573ca05c856f9bafa0c9f641fda98eda5d4628cb1295da90ca485bb0e5c23f78",
+             f"{CONFIGS}/v1-resnet50.json", v1_resnet50.load, tiles=v1_resnet50.TILES),
+)}

@@ -1,0 +1,19 @@
+{
+ "repo": "zocnishant/promptshield-resnet50",
+ "revision": "04edf578d14f184d44f734dc8ea4c8e39c2f69e9",
+ "files": {
+  "model.safetensors": "573ca05c856f9bafa0c9f641fda98eda5d4628cb1295da90ca485bb0e5c23f78"
+ },
+ "input": [
+  1280,
+  800
+ ],
+ "resample": "bicubic",
+ "padding": [
+  255,
+  255,
+  255
+ ],
+ "dtype": "float32",
+ "window_overlap": 100
+}

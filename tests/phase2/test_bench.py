@@ -85,12 +85,13 @@ def test_a_run_writes_its_identity_its_rows_and_a_manifest(world):
                 "split_sha256": sha256_file(world.root / "configs/splits" / sp.DEV_FILE),
                 "git_commit": git(world.root, "rev-parse", "HEAD").strip(), "gpu": "cpu"}
     assert {k: run[k] for k in expected} == expected
-    header, rows = predictions.read(out / "predictions.jsonl")
+    header, rows = predictions.read(out / "predictions.jsonl", None)
     assert header["run"] == run and header["threshold"] == 200 / 255 and header["created_at"]
     assert [r["id"] for r in rows] == sorted(WAIN["dev"])
     row = rows[1]
     assert row == {"id": "malicious/popup/1.png", "input_sha256": {"screenshot": sha(png(200))}, "status": "ok",
-                   "score": 200 / 255, "injected": True, "boxes": [[0, 0, 4, 5.5]], "error": None}
+                   "score": 200 / 255, "injected": True, "boxes": [[0, 0, 4, 5.5]], "tiles": None, "size": [20, 10],
+                   "error": None}
     done = json.loads((out / "manifest.json").read_text())
     assert (done["n_items"], done["n_errors"], done["valid"]) == (3, 0, True)
     assert {f["path"]: f["sha256"] for f in done["files"]} == {
@@ -115,7 +116,7 @@ def test_an_infinite_threshold_flags_nothing(world):
     world.calibrated()
     out = world.score("evaluate")
     assert not any(r["injected"] for r in rows_of(out).values())
-    assert predictions.read(out / "predictions.jsonl")[0]["threshold"] == math.inf
+    assert predictions.read(out / "predictions.jsonl", None)[0]["threshold"] == math.inf
 
 
 # --- what a detector sees ---
@@ -191,12 +192,12 @@ def test_a_vpi_case_with_a_shared_image_is_scored_per_prompt(world):
     Detection(0.5, ((0, 0, math.nan, 4),)), Detection(0.5, ((-1, 0, 4, 4),))])
 def test_an_invalid_detection_is_refused(bad):
     with pytest.raises(ValueError):
-        check_detection(bad, (20, 10))
+        check_detection(bad, (20, 10), None)
 
 
 @pytest.mark.parametrize("good", [Detection(-3.5), Detection(1, ()), Detection(0.5, ((0, 0, 20, 10),))])
 def test_a_valid_detection_passes(good):
-    check_detection(good, (20, 10))
+    check_detection(good, (20, 10), None)
 
 
 def test_batch_scores_must_equal_single_scores():
@@ -669,7 +670,7 @@ def test_the_committed_bytes_are_used_when_the_checkout_differs(world, rel):
     run = json.loads((out / "run.json").read_text())
     assert run["adapter_config_sha256"] == sha(committed[ADAPTER])
     assert run["thresholds_sha256"] == sha(committed[THRESHOLDS])
-    assert predictions.read(out / "predictions.jsonl")[0]["threshold"] == json.loads(committed[THRESHOLDS])["t"]
+    assert predictions.read(out / "predictions.jsonl", None)[0]["threshold"] == json.loads(committed[THRESHOLDS])["t"]
     assert world.loads[-1] == committed[ADAPTER]
 
 

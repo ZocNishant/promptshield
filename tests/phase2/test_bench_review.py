@@ -660,7 +660,7 @@ def fail_one(world, folder) -> None:
     """Turn one unflagged page of a committed run into a failed one."""
     lines = [json.loads(x) for x in (folder / "predictions.jsonl").read_text().splitlines()]
     row = next(x for x in lines[1:] if not x["injected"])
-    row.update(status="error", score=None, injected=None, boxes=None, error={"type": "E", "message": "x"})
+    row.update(status="error", score=None, injected=None, boxes=None, size=None, error={"type": "E", "message": "x"})
     put(folder / "predictions.jsonl", "".join(json.dumps(x) + "\n" for x in lines))
     reseal(folder, "predictions.jsonl")
     commit(world.root)

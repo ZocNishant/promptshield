@@ -1,6 +1,8 @@
 """One row per item, and how an error counts.
 
-A row is ``{id, input_sha256, status, score, injected, boxes, error}``. It holds no label, domain or URL: the
+A row is ``{id, input_sha256, status, score, injected, boxes, tiles, size, error}``. ``tiles`` holds ``[top, bottom, score]`` for each
+part of the page that was scored alone; it is for reporting only. ``size`` is the page's width and height, without which
+a missing tile would not show. A row holds no label, domain or URL: the
 metrics join those from the split file by ``id``.
 """
 
@@ -10,41 +12,55 @@ import json
 import math
 from pathlib import Path
 
-from promptshield.bench.interface import Detection
+from promptshield.bench.interface import Detection, Tile, check_tiles
+from promptshield.bench.tiles import Policy
 
-FIELDS = {"id", "input_sha256", "status", "score", "injected", "boxes", "error"}
+FIELDS = {"id", "input_sha256", "status", "score", "injected", "boxes", "tiles", "size", "error"}
 MAX_MESSAGE = 500
 
 
 def _row(raw, **fields) -> dict:
     return {"id": raw.id, "input_sha256": raw.input_sha256, "status": "ok", "score": None, "injected": None,
-            "boxes": None, "error": None} | fields
+            "boxes": None, "tiles": None, "size": None, "error": None} | fields
 
 
-def scored(raw, detection: Detection, threshold: float | None) -> dict:
+def scored(raw, detection: Detection, size: tuple[int, int], threshold: float | None) -> dict:
     return _row(raw, score=float(detection.score),
                 injected=None if threshold is None else detection.score >= threshold,
-                boxes=None if detection.boxes is None else [list(b) for b in detection.boxes])
+                boxes=None if detection.boxes is None else [list(b) for b in detection.boxes],
+                tiles=None if detection.tiles is None else [[t.top, t.bottom, t.score] for t in detection.tiles],
+                size=list(size))
 
 
 def failed(raw, exc: Exception) -> dict:
     return _row(raw, status="error", error={"type": type(exc).__name__, "message": str(exc)[:MAX_MESSAGE]})
 
 
-def check_row(row, threshold: float | None) -> None:
-    """``ValueError`` unless ``scored`` or ``failed`` could have written ``row`` for this ``threshold``."""
+def check_row(row, threshold: float | None, policy: Policy | None) -> None:
+    """``ValueError`` unless ``scored`` or ``failed`` could have written ``row`` for this ``threshold`` and tile
+    policy."""
     if not isinstance(row, dict) or set(row) != FIELDS:
         raise ValueError("not a prediction row")
     if not isinstance(row["id"], str):
         raise ValueError(f"the id is not a string: {row['id']!r}")  # noqa: TRY004 - one error type for a bad row
     score, injected = row["score"], row["injected"]
     if row["status"] == "error":
-        ok = score is None and injected is None and row["boxes"] is None and row["error"]
+        ok = all(row[k] is None for k in ("score", "injected", "boxes", "tiles", "size")) and row["error"]
     else:
         ok = (row["status"] == "ok" and isinstance(score, float) and math.isfinite(score) and row["error"] is None
               and injected is (None if threshold is None else score >= threshold))
     if not ok:
         raise ValueError(f"inconsistent prediction row: {row['id']}")
+    if row["status"] == "error":
+        return
+    size = row["size"]
+    if not isinstance(size, list) or len(size) != 2 or not all(type(v) is int and v > 0 for v in size):
+        raise ValueError(f"no page size: {row['id']}")
+    try:
+        tiles = None if row["tiles"] is None else [Tile(*t) for t in row["tiles"]]
+    except TypeError as exc:
+        raise ValueError(f"malformed tiles: {row['id']}") from exc
+    check_tiles(score, tiles, tuple(size), policy)
 
 
 def dumps(body: dict) -> str:
@@ -52,17 +68,17 @@ def dumps(body: dict) -> str:
     return json.dumps(body, ensure_ascii=True, allow_nan=False)
 
 
-def read(path: Path) -> tuple[dict, list[dict]]:
-    return parse(Path(path).read_bytes(), path)
+def read(path: Path, policy: Policy | None) -> tuple[dict, list[dict]]:
+    return parse(Path(path).read_bytes(), path, policy)
 
 
-def parse(data: bytes, path: Path | str) -> tuple[dict, list[dict]]:
+def parse(data: bytes, path: Path | str, policy: Policy | None) -> tuple[dict, list[dict]]:
     """The header, with ``threshold`` as a number or ``None``, and the checked rows. ``path`` only names the file."""
     header, *rows = (json.loads(line) for line in data.decode("ascii").splitlines())
     if header["threshold"] is not None:
         header["threshold"] = float(header["threshold"])  # "inf" included
     for row in rows:
-        check_row(row, header["threshold"])
+        check_row(row, header["threshold"], policy)
     if len({r["id"] for r in rows}) != len(rows) or len(rows) != header["n_items"]:
         raise ValueError(f"{path}: repeated or missing items")
     return header, rows

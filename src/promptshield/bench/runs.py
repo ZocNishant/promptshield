@@ -7,7 +7,7 @@ import hashlib
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from promptshield.bench import predictions
+from promptshield.bench import baselines, predictions
 from promptshield.phase2 import final_guard as fg
 from promptshield.phase2.manifest import ManifestError
 from promptshield.phase2.split import parse_json
@@ -58,10 +58,12 @@ def read(root: Path, rel: str, name: str, expected: Mapping,
 
 def read_predictions(root: Path, rel: str, expected: Mapping, threshold: float | None,
                      load: Callable[[Path, str], bytes] = fg._at_head) -> tuple[list[dict], str]:
-    """The checked rows and the file's SHA-256, scored in this run and at this threshold."""
+    """The checked rows and the file's SHA-256, scored in this run and at this threshold. ``expected`` names the
+    baseline, whose tile policy the rows must follow."""
+    policy = baselines.REGISTRY[expected["baseline"]].tiles
     _, run, data, digest = read(root, rel, "predictions.jsonl", expected, load)
     try:
-        header, rows = predictions.parse(data, rel)
+        header, rows = predictions.parse(data, rel, policy)
         same = header["run"] == run and header["threshold"] == threshold
     except (ValueError, KeyError, TypeError) as exc:
         raise ManifestError(f"{rel}/predictions.jsonl is not a predictions file: {type(exc).__name__}: {exc}") from exc
