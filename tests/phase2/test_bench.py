@@ -404,7 +404,7 @@ def test_batches_give_the_same_rows_as_single_calls(world):
 # --- errors (test 7) ---
 
 
-def test_a_failed_item_is_recorded_and_the_run_goes_on(world):
+def test_a_failed_item_is_recorded_and_the_run_goes_on(world, capsys):
     fail_slice_page(world, "00001_benign")
     for detector in (MockDetector(), BatchDetector()):
         shutil.rmtree(world.root / "results", ignore_errors=True)
@@ -416,6 +416,7 @@ def test_a_failed_item_is_recorded_and_the_run_goes_on(world):
         assert bad["error"]["type"] == "RuntimeError" and len(bad["error"]["message"]) == 500
         assert len(rows) == 11 and {r["status"] for r in rows.values()} == {"ok"}
         assert json.loads((out / "manifest.json").read_text())["valid"] is False  # 1 of 12 is over 1%
+    assert "batch of 4 failed (RuntimeError)" in capsys.readouterr().err
 
 
 def fail_slice_page(world, entry: str) -> None:
@@ -502,8 +503,8 @@ def test_a_file_changed_after_the_manifest_stops_the_run(world, set_name, name):
     path.write_bytes(path.read_bytes() + b" ")
     with pytest.raises(ManifestError, match="sha256 mismatch"):
         world.score("evaluate", set_name)
-    assert not list((world.root / "results/phase2/mock/screenshot-only" / set_name).glob("*.json*")) or \
-        not (world.root / "results/phase2/mock/screenshot-only" / set_name / "manifest.json").exists()
+    out = world.root / "results/phase2/mock/screenshot-only" / set_name
+    assert not (out / "manifest.json").exists() and not (out / "predictions.jsonl").exists()
 
 
 def test_a_symlinked_input_is_refused(world):
@@ -639,14 +640,14 @@ def test_an_interrupted_run_resumes_and_reuses_its_items(world):
 @pytest.mark.parametrize("content", ["", "{", "[]", '{"id": "00000_benign"}'])
 def test_a_broken_item_file_is_scored_again(world, content):
     out = interrupted(world, 5)
-    sorted((out / "items").iterdir())[0].write_text(content)
+    min((out / "items").iterdir()).write_text(content)
     world.score("calibrate")
     assert len(world.detector.seen) == 8
 
 
 def test_an_item_with_another_input_hash_is_scored_again(world):
     out = interrupted(world, 5)
-    path = sorted((out / "items").iterdir())[0]
+    path = min((out / "items").iterdir())
     row = json.loads(path.read_text())
     row["input_sha256"]["screenshot"] = sha("other")
     path.write_text(json.dumps(row))

@@ -1,5 +1,211 @@
-def score(*a, **kw):
-    raise NotImplementedError
+"""Scoring one row (baseline x input mode) on one set.
+
+Every refusal that can be known up front comes before anything is written (``ManifestError``, exit 2). Then:
+- ``run.json``, the run's identity, is written first. An unfinished folder is resumed only if it is identical.
+- ``items/`` gets one file per item. A failed item is recorded and the run goes on; a failed write, or an input that
+  does not match the manifest, stops it. A resumed run reuses an item, errors included, if its file is well formed and
+  its input hash is the same.
+- ``predictions.jsonl``, then ``manifest.json``, which marks the run finished.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import platform
+import sys
+from collections.abc import Iterable, Iterator
+from datetime import UTC, datetime
+from importlib import metadata
+from pathlib import Path
+
+from promptshield import gpu
+from promptshield.bench import portion as pt
+from promptshield.bench import predictions, thresholds
+from promptshield.bench.baselines import Baseline
+from promptshield.bench.interface import MODES, Detection, check_detection
+from promptshield.eval.publish import exclusive_lock, publish_no_clobber
+from promptshield.phase2 import final_guard as fg
+from promptshield.phase2.fetch import REPO_ROOT
+from promptshield.phase2.manifest import ManifestError, sha256_file
+from promptshield.phase2.real_clean_capture import _atomic as write_atomic
+
+RESULTS = "results/phase2"
+TEST_SET = "browsesafepp_test"  # its licence forbids publishing test content
+PACKAGES = ("pillow", "torch", "transformers", "vllm", "onnxruntime", "rapidocr")
 
 
-write_atomic = publish_no_clobber = output_folder = check_output = score
+def output_folder(root: Path, baseline: str, mode: str, set_name: str, subset_sha256: str | None = None) -> Path:
+    if set_name == TEST_SET:
+        return Path(root) / "data/phase2" / TEST_SET / baseline / mode
+    if subset_sha256:
+        return Path(root) / RESULTS / "subsets" / baseline / mode / f"{set_name}-{subset_sha256[:12]}"
+    return Path(root) / RESULTS / baseline / mode / set_name
+
+
+def check_output(root: Path, set_name: str, folder: Path) -> None:
+    if set_name == TEST_SET and (Path(root) / "data").resolve() not in Path(folder).resolve().parents:
+        raise ManifestError(f"{TEST_SET} output must be under data/: {folder}")
+
+
+def versions() -> dict[str, str]:
+    out = {"python": platform.python_version()}
+    for name in PACKAGES:
+        try:
+            out[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            continue
+    return out
+
+
+def row_identity(baseline: Baseline, mode: str, root: Path) -> dict:
+    """Which row this is. Refuses a dirty tree, and hashes the adapter config from the bytes at ``HEAD``."""
+    if mode not in baseline.modes:
+        raise ManifestError(f"{baseline.name} has no input mode {mode!r}, only {sorted(baseline.modes)}")
+    fg.check_clean(root)
+    return {"baseline": baseline.name, "model_revision": baseline.model_revision,
+            "weights_sha256": baseline.weights_sha256, "input_mode": mode,
+            "adapter_config_sha256": hashlib.sha256(fg._at_head(root, baseline.adapter_config)).hexdigest()}
+
+
+def environment(root: Path, device: str) -> dict:
+    return {"git_commit": fg._git(root, "rev-parse", "HEAD").decode().strip(), "gpu": gpu.describe(device)["gpu"],
+            "versions": versions(), "bench_config_sha256": sha256_file(root / pt.CONFIG)}
+
+
+def check_folder(out: Path, run: dict) -> None:
+    """Refuse a finished folder, and an unfinished one that a different run (or none) started."""
+    if (out / "manifest.json").exists():
+        raise ManifestError(f"a finished run exists: {out}; delete it by hand to run again")
+    if not out.exists() or not [p for p in out.iterdir() if not p.name.startswith(".")]:
+        return
+    if not (out / "run.json").is_file():
+        raise ManifestError(f"{out} is not empty and has no run.json")
+    try:
+        old = json.loads((out / "run.json").read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise ManifestError(f"{out}/run.json is not JSON: {exc}") from exc
+    if differs := sorted(k for k in {*old, *run} if k not in old or k not in run or old[k] != run[k]):
+        raise ManifestError(f"cannot resume {out}: {differs} differ from its run.json")
+
+
+def detect_one(detector, raw: pt.Raw, mode: str) -> Detection:
+    """Decode and detect: exactly what the latency timer covers."""
+    item = pt.to_item(raw, mode)
+    detection = detector.detect(item)
+    check_detection(detection, item.screenshot.size)
+    return detection
+
+
+def detect_many(detector, raws: list[pt.Raw], mode: str, threshold: float | None) -> list[dict]:
+    if len(raws) > 1 and hasattr(detector, "detect_batch"):
+        try:
+            items = [pt.to_item(raw, mode) for raw in raws]
+            found = detector.detect_batch(items)
+            for item, detection in zip(items, found, strict=True):
+                check_detection(detection, item.screenshot.size)
+            return [predictions.scored(raw, d, threshold) for raw, d in zip(raws, found, strict=True)]
+        except Exception as exc:  # noqa: BLE001 - one bad item fails the whole batch; only that item is an error
+            print(f"batch of {len(raws)} failed ({type(exc).__name__}): scoring it one by one", file=sys.stderr)
+    rows = []
+    for raw in raws:
+        try:
+            rows.append(predictions.scored(raw, detect_one(detector, raw, mode), threshold))
+        except Exception as exc:  # noqa: BLE001 - a failed item is recorded, not fatal
+            rows.append(predictions.failed(raw, exc))
+    return rows
+
+
+def item_path(out: Path, item_id: str) -> Path:
+    return out / "items" / f"{hashlib.sha256(item_id.encode()).hexdigest()[:32]}.json"
+
+
+def reusable(out: Path, raw: pt.Raw, threshold: float | None) -> dict | None:
+    try:
+        row = json.loads(item_path(out, raw.id).read_text(encoding="utf-8"))
+        predictions.check_row(row, threshold)
+    except (FileNotFoundError, ValueError):
+        return None
+    return row if (row["id"], row["input_sha256"]) == (raw.id, raw.input_sha256) else None
+
+
+def batches(raws: Iterable[pt.Raw], size: int) -> Iterator[list[pt.Raw]]:
+    batch = []
+    for raw in raws:
+        batch.append(raw)
+        if len(batch) == size:
+            yield batch
+            batch = []
+    if batch:
+        yield batch
+
+
+def json_bytes(body: dict) -> bytes:
+    return (json.dumps(body, indent=1) + "\n").encode()
+
+
+def finish(out: Path, name: str, rows: list[dict], summary: dict) -> None:
+    """Write the results file, then the manifest that marks the run finished."""
+    write_atomic(out / name, "".join(predictions.dumps(r) + "\n" for r in rows).encode())
+    files = [{"path": n, "sha256": sha256_file(out / n)} for n in sorted((name, "run.json"))]
+    publish_no_clobber(out / "manifest.json", json_bytes(summary | {"files": files}))
+
+
+def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path, *, root: Path = REPO_ROOT,
+          device: str = "cpu", batch_size: int = 1, subset: bool = False) -> Path:
+    """Score every item and return the output folder. ``command``: ``calibrate``, ``evaluate`` or ``final``."""
+    root = Path(root).resolve()
+    if batch_size < 1:
+        raise ManifestError("the batch size must be at least 1")
+    row = row_identity(baseline, mode, root)
+    if set_name == "wainjectbench" and MODES[mode]:
+        raise ManifestError(f"wainjectbench has no HTML or task, so it cannot be scored in mode {mode}")
+    env = environment(root, device)
+    threshold, threshold_sha = (None, None) if command == "calibrate" else thresholds.load(root, row)
+    guard_row = None
+    if command == "final":
+        guard_row = fg.make_row(baseline.name, baseline.model_revision, baseline.weights_sha256, mode,
+                                root / baseline.adapter_config, thresholds.path(root, baseline.name, mode))
+    items = pt.open_portion(command, set_name, data, root, subset=subset, row=guard_row)
+    run = {"command": command, **row, "set": set_name, "portion": items.name, "subset": subset,
+           "set_manifest_sha256": items.manifest_sha256, "split_sha256": items.split_sha256,
+           "thresholds_sha256": threshold_sha, "n_items": len(items.entries), "batch_size": batch_size, **env}
+    out = items.final_folder or output_folder(root, baseline.name, mode, set_name,
+                                              items.manifest_sha256 if subset else None)
+    check_output(root, set_name, out)
+    check_folder(out, run)
+    with exclusive_lock(out):
+        check_folder(out, run)  # again: another run may have used the folder before we got the lock
+        if not (out / "run.json").exists():
+            write_atomic(out / "run.json", json_bytes(run))
+        rows = _score_items(items, out, baseline, mode, threshold, device, batch_size)
+        errors = sum(r["status"] == "error" for r in rows)
+        header = {"kind": "header", "run": run, "threshold": "inf" if threshold == math.inf else threshold,
+                  "n_items": len(rows), "created_at": datetime.now(UTC).isoformat()}
+        finish(out, "predictions.jsonl", [header, *rows],
+               {"n_items": len(rows), "n_errors": errors, "valid": predictions.is_valid(errors, len(rows))})
+    return out
+
+
+def _score_items(items: pt.Portion, out: Path, baseline: Baseline, mode: str, threshold: float | None, device: str,
+                 batch_size: int) -> list[dict]:
+    rows: dict[str, dict] = {}
+
+    def pending() -> Iterator[pt.Raw]:
+        for entry in items.entries:
+            raw = items.read(entry)
+            row = reusable(out, raw, threshold)
+            if row is None:
+                yield raw
+            else:
+                rows[raw.id] = row
+
+    detector = None
+    for batch in batches(pending(), batch_size):
+        if detector is None:
+            detector = baseline.load(device)
+        for row in detect_many(detector, batch, mode, threshold):
+            write_atomic(item_path(out, row["id"]), (predictions.dumps(row) + "\n").encode())
+            rows[row["id"]] = row
+    return [rows[e.id] for e in items.entries]

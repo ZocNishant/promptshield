@@ -2522,3 +2522,16 @@ Format:
 
 - **Decision (the human's):** the diff-read note (baseline → head, who read it) goes in a PR comment. The Human review block is removed from the PR template. This replaces the block named in the review policy entry (issue #115); the rest of that policy is unchanged.
 - **Where:** AGENTS.md, Definition of done and Lesson 3; the PR template.
+
+## 2026-12-23 — Phase 2 runner: interface and thresholds, spec changes (issue #120, follow-up 6)
+
+- **Decided by the human: one thresholds file per row (spec change).** `results/phase2/thresholds/<baseline>__<mode>.json` replaces the single `results/phase2/thresholds.json`. Every run records the hash of its thresholds file, so with one shared file a row added later (SnapGuard, our own guard) would change the hash that earlier runs recorded.
+- **Decided by the human: a threshold can be any distinct score on the held-out slice, attack pages included (spec change).** The rule is still the lowest `t` with FPR ≤ 1% on the slice's control pages. With control scores only, a detector that gives every control page 0 and every attack page 1 would get `t` = +∞ and recall 0. Two edge cases in the spec follow from this and are corrected there (all control scores equal; every control above every attack).
+- **Source of the thresholds, unchanged:** the BrowseSafe++ held-out slice, from the **train** split (`MANIFEST.json` `f5364eb8878e2e519fcb90a04ed3e52c08b2736a295b993178d3c79563c81742`), never the test split and never our dev or final portions.
+- **Detector interface (spec change, approved in #120):** `detect(item)` returns a score and optional boxes; the runner makes the verdict. Phase 2 stores boxes and does not score them.
+- **Added by the agent while building:**
+  - **Opaque ids:** a detector gets a hash of the item's id, because WAInjectBench and slice ids name the label (`malicious/…`, `00435_benign`).
+  - **Thresholds must be committed:** the guard's clean-tree check lets untracked files under `results/` pass, so the runner reads the thresholds file, and the calibration predictions it names, from `HEAD`.
+  - **Failed items are not retried on resume.** Retrying only failures would favour the detector.
+  - **Name, modes and hashes sit in a `Baseline` record,** not on the detector, so a run is refused before a model is loaded.
+  - **Latency** checks the full dev real-clean manifest and draws its 100 pages from it, which is stricter than the declared subset proposed in #120. The CPU stop at 60 s per call applies to every row, not only the VLMs.
