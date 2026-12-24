@@ -39,6 +39,7 @@ from bench_world import (
     pin_slice,
     png,
     put,
+    reseal,
     rows_of,
     sha,
 )
@@ -711,10 +712,12 @@ def test_other_config_that_differs_from_its_commit_is_refused(world, rel):
 
 
 def edit_calibration(world, change) -> None:
-    """Rewrite the committed calibration predictions; the thresholds file names the new digest."""
+    """Rewrite the committed calibration run; its manifest and the thresholds file name the new digests."""
     path = world.root / "results/phase2/mock/screenshot-only/browsesafepp_heldout/predictions.jsonl"
     lines = change(path.read_text().splitlines())
     path.write_text("".join(x + "\n" for x in lines))
+    header = json.loads(lines[0]) if lines else None
+    reseal(path.parent, path.name, header.get("run") if isinstance(header, dict) else None)
     put(world.root / THRESHOLDS, world.threshold("screenshot-only", 0.5))
     commit(world.root)
 
@@ -730,7 +733,7 @@ def test_a_calibration_of_another_run_is_refused_even_with_a_matching_digest(wor
 
     world.calibrated()
     edit_calibration(world, change)
-    world.refused(f"predictions.jsonl.*{field}", lambda: world.score("evaluate"))
+    world.refused(f"browsesafepp_heldout.*{field}", lambda: world.score("evaluate"))
 
 
 def fewer(lines: list[str]) -> list[str]:
@@ -755,6 +758,51 @@ def test_a_calibration_id_that_is_not_a_string_is_exit_2(world, capsys, bad):
     assert cli(world, "evaluate", "--mode", "screenshot-only", "--set", "wainjectbench") == 2
     assert "browsesafepp_heldout/predictions.jsonl" in capsys.readouterr().err
     assert world.files() == before and len(world.loads) == loads and not world.detector.seen
+
+
+SLICE_RUN = "results/phase2/mock/screenshot-only/browsesafepp_heldout"
+
+
+def no_manifest(folder: Path) -> None:
+    (folder / "manifest.json").unlink()
+
+
+def no_run(folder: Path) -> None:
+    (folder / "run.json").unlink()
+
+
+def stale_manifest(folder: Path) -> None:
+    manifest = json.loads((folder / "manifest.json").read_text())
+    manifest["files"][0]["sha256"] = sha("an earlier run")
+    put(folder / "manifest.json", manifest)
+
+
+def other_run(folder: Path) -> None:
+    """Sealed again, so only the header disagrees with run.json."""
+    run = json.loads((folder / "run.json").read_text())
+    reseal(folder, "predictions.jsonl", run | {"batch_size": 99})
+
+
+def malformed_manifest(folder: Path) -> None:
+    put(folder / "manifest.json", {"files": 7})
+
+
+@pytest.mark.parametrize("published", [False, True], ids=["publish", "load"])
+@pytest.mark.parametrize(("damage", "message"), [
+    (no_manifest, "manifest.json is not committed"), (no_run, "run.json is not committed"),
+    (stale_manifest, "manifest names"), (other_run, "not from this run"), (malformed_manifest, "malformed")])
+def test_a_calibration_that_is_not_a_finished_run_gives_no_threshold(world, capsys, damage, message, published):
+    """The predictions themselves are complete and right in every case."""
+    if published:
+        world.calibrated()
+    else:
+        world.score("calibrate")
+    damage(world.root / SLICE_RUN)
+    commit(world.root)
+    before, loads, seen = world.files(), len(world.loads), len(world.detector.seen)
+    code = cli(world, "evaluate", "--mode", "screenshot-only", "--set", "wainjectbench") if published else publish(world)
+    assert code == 2 and message in capsys.readouterr().err
+    assert (world.files(), len(world.loads), len(world.detector.seen)) == (before, loads, seen)
 
 
 # --- resume (test 20) ---
@@ -902,6 +950,24 @@ def test_the_latency_sample_is_seeded_half_and_half_and_warm_up_pages_are_not_in
     shutil.rmtree(out)
     again = [json.loads(x) for x in (time_it(world) / "latency.jsonl").read_text().splitlines()]
     assert [r["id"] for r in again] == [r["id"] for r in rows]
+
+
+def vlm(world, monkeypatch) -> None:
+    world.use(baselines.Baseline("mock", MockDetector.modes, "rev1", sha("weights"), "configs/phase2/mock.json",
+                                 world._load, vlm=True), monkeypatch)
+
+
+def test_a_vlm_is_timed_on_fewer_pages_on_the_cpu(world, monkeypatch):
+    vlm(world, monkeypatch)
+    out = time_it(world)
+    assert out == world.root / "results/phase2/mock/screenshot-only/latency-cpu"
+    assert json.loads((out / "run.json").read_text())["items"] == 2
+
+
+def test_a_latency_pilot_has_its_own_folder(world):
+    out = time_it(world, items=2)
+    assert out == world.root / "results/phase2/subsets/mock/screenshot-only/latency-cpu-2"
+    assert time_it(world).name == "latency-cpu"  # the pilot is not in the way
 
 
 def test_a_latency_run_names_the_cpu_model(world, monkeypatch):

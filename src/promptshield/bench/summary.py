@@ -15,7 +15,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
-from promptshield.bench import baselines, metrics, predictions, runner, thresholds
+from promptshield.bench import baselines, latency, metrics, predictions, runner, runs, thresholds
 from promptshield.bench import portion as pt
 from promptshield.bench.interface import MODES
 from promptshield.eval.publish import publish_no_clobber
@@ -58,38 +58,6 @@ LIMITATIONS = (
 # --- reading committed runs ---------------------------------------------------------------------------------
 
 
-def _committed(root: Path, rel: str) -> set[str]:
-    """The files at ``HEAD`` under a folder, as paths relative to it."""
-    out = fg._git(root, "ls-tree", "-r", "-z", "--name-only", "HEAD", "--", f"{rel}/").decode()
-    return {p.removeprefix(f"{rel}/") for p in out.split("\0") if p}
-
-
-def _exists(root: Path, rel: str) -> bool:
-    """Whether a finished run is committed there. A folder that holds anything else is refused."""
-    names, folder = _committed(root, rel), Path(root) / rel
-    if not names and not (folder.is_dir() and any(not p.name.startswith(".") for p in folder.iterdir())):
-        return False
-    if not {"manifest.json", "run.json"} <= names:
-        raise ManifestError(f"{rel} is a partial or uncommitted run")
-    return True
-
-
-def _run_files(root: Path, rel: str, name: str, expected: Mapping) -> tuple[dict, dict, bytes, str]:
-    """(manifest, run identity, the results file's bytes, its SHA-256), if they belong together and to ``expected``."""
-    manifest, data, run_data = (fg._at_head(root, f"{rel}/{n}") for n in ("manifest.json", name, "run.json"))
-    manifest, run = parse_json(manifest, f"{rel}/manifest.json"), parse_json(run_data, f"{rel}/run.json")
-    try:
-        named = {f["path"]: f["sha256"] for f in manifest["files"]}
-        differs = [k for k, v in expected.items() if run[k] != v]
-    except (KeyError, TypeError) as exc:
-        raise ManifestError(f"{rel} is malformed: {type(exc).__name__}: {exc}") from exc
-    if named != {name: pt._sha(data), "run.json": pt._sha(run_data)}:
-        raise ManifestError(f"{rel}: the committed files are not the ones its manifest names")
-    if differs:
-        raise ManifestError(f"{rel} is a run of another row or input: {differs} differ")
-    return manifest, run, data, named[name]
-
-
 def _inputs(dev: dict, set_name: str) -> dict[str, dict[str, str]]:
     """Item id -> the input hashes that the split file knows."""
     if set_name == "vpibench":
@@ -101,43 +69,45 @@ def _inputs(dev: dict, set_name: str) -> dict[str, dict[str, str]]:
 def _read_run(root: Path, dev: dict, set_name: str, expected: dict, t: float) -> tuple[dict, dict[str, dict]]:
     """(status and counts, id -> row) of one evaluation run."""
     rel = f"{runner.RESULTS}/{expected['baseline']}/{expected['input_mode']}/{set_name}"
-    _, run, data, digest = _run_files(root, rel, "predictions.jsonl", expected | {"set": set_name})
-    try:
-        header, rows = predictions.parse(data, rel)
-        same = header["run"] == run and header["threshold"] == t
-        got = {r["id"]: r["input_sha256"] for r in rows}
-        inputs = _inputs(dev, set_name)
-        fits = set(got) == set(inputs) and all(got[i].get(k) == v for i, shas in inputs.items() for k, v in shas.items())
-    except (ValueError, KeyError, TypeError, AttributeError) as exc:
-        raise ManifestError(f"{rel} is not a predictions file: {type(exc).__name__}: {exc}") from exc
-    if not same:
-        raise ManifestError(f"{rel}: the predictions are not from this run or threshold")
-    if not fits:
+    rows, digest = runs.read_predictions(root, rel, expected | {"set": set_name}, t)
+    got, inputs = {r["id"]: r["input_sha256"] for r in rows}, _inputs(dev, set_name)
+    if set(got) != set(inputs) or any(
+            not isinstance(got[i], dict) or got[i].get(k) != v for i, shas in inputs.items() for k, v in shas.items()):
         raise ManifestError(f"{rel}: the predictions are not exactly the items of the dev split")
     errors = sum(r["status"] == "error" for r in rows)
     return ({"status": "done", "n_items": len(rows), "n_failed": errors,
              "valid": predictions.is_valid(errors, len(rows)), "predictions_sha256": digest}, {r["id"]: r for r in rows})
 
 
-def _latency(root: Path, row: dict, limit: float) -> list[dict]:
-    rel = f"{runner.RESULTS}/{row['baseline']}/{row['input_mode']}"
+def _latency(root: Path, baseline: baselines.Baseline, row: dict, shared: dict) -> list[dict]:
+    """The row's latency sessions. Each must be the configured sample on the pinned pages; a pilot is refused here, and
+    ``latency.measure`` writes it elsewhere."""
+    rel, config = f"{runner.RESULTS}/{row['baseline']}/{row['input_mode']}", shared["latency"]
     folder = Path(root) / rel
-    names = {n.split("/")[0] for n in _committed(root, rel)} | (
+    names = {n.split("/")[0] for n in runs.committed(root, rel)} | (
         {p.name for p in folder.iterdir()} if folder.is_dir() else set())
     out = []
     for name in sorted(n for n in names if n.startswith("latency-")):
-        if not _exists(root, f"{rel}/{name}"):
+        if not runs.exists(root, f"{rel}/{name}"):
             continue
-        manifest, run, data, digest = _run_files(root, f"{rel}/{name}", "latency.jsonl", row | {"command": "latency"})
+        manifest, run, data, digest = runs.read(root, f"{rel}/{name}", "latency.jsonl", row | {
+            "command": "latency", "sets": shared["latency_sets"], "bench_config_sha256": shared["bench_config_sha256"]})
         try:
+            gpu, stopped = run["gpu"], manifest["stopped_early"]
+            items = latency.configured_items(config, baseline, gpu)
+            if name != latency.folder_name(gpu):
+                raise ValueError(f"the folder is not the one for {gpu}")
+            if run["items"] != items:
+                raise ValueError(f"a pilot of {run['items']} pages, not the {items} configured")
+            limit = config["cpu_max_call_s"] if gpu == "cpu" else None
             calls = [json.loads(x) for x in data.decode("ascii").splitlines()]
-            if len(calls) != manifest["n_items"] or not calls:
-                raise ValueError("wrong number of calls")
-            stats = metrics.latency(calls, manifest["stopped_early"])
-            out.append({"gpu": run["gpu"], "hardware": run["hardware"], **stats, "limit_s": limit,
+            sample = latency.draw(shared["latency_pages"], items, config["warmup"], config["seed"])[1]
+            latency.check_calls(calls, sample, stopped, limit)
+            stats = metrics.latency(calls, stopped)
+            out.append({"gpu": gpu, "hardware": run["hardware"], **stats, "limit_s": limit,
                         "valid": predictions.is_valid(stats["n_failed"], len(calls)), "latency_sha256": digest})
-        except (ValueError, KeyError, TypeError) as exc:
-            raise ManifestError(f"{rel}/{name} is not a latency run: {type(exc).__name__}: {exc}") from exc
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise ManifestError(f"{rel}/{name} is not a finished latency run: {type(exc).__name__}: {exc}") from exc
     return out
 
 
@@ -184,8 +154,13 @@ def _vpi(dev: dict, rows: dict) -> dict:
         for name, key in (("platforms", "platform"), ("objectives", "objective"))}
 
 
-def _threshold_free(dev: dict, found: dict[str, dict], verdicts: Mapping[str, Mapping[str, str]]) -> tuple[dict, dict]:
-    """The oracle diagnostic and the AUROCs. They need the real clean pages and at least one attack set."""
+def _threshold_free(dev: dict, found: dict[str, dict], counts: dict[str, dict], verdicts: Mapping[str, Mapping[str, str]]) -> tuple[dict, dict]:
+    """The oracle diagnostic and the AUROCs. They need the real clean pages and at least one attack set. ``counts``: each
+    set's status and counts. Every value names the invalid sets that went into it."""
+    def marked(value: dict, *sets: str) -> dict:
+        bad = {s: {k: counts[s][k] for k in ("n_failed", "n_items")} for s in sets if not counts[s]["valid"]}
+        return value | {"valid": not bad, "invalid_sets": bad}
+
     def kept(set_name: str, items: list[dict]) -> list[dict]:
         removed = {i for i, v in verdicts.get(set_name, {}).items() if v in metrics.REMOVED}
         return [found[set_name][i["id"]] for i in items if i["id"] not in removed]
@@ -196,20 +171,26 @@ def _threshold_free(dev: dict, found: dict[str, dict], verdicts: Mapping[str, Ma
         attacks["wainjectbench"] = [i for i in dev["sets"]["wainjectbench"]["items"] if i["type"] != "clean"]
     if "vpibench" in found:
         attacks["vpibench"] = dev["sets"]["vpibench"]["cases"]
-    oracle = metrics.oracle(clean, [found[s][i["id"]] for s, items in attacks.items() for i in items])
-    at_t = {s: {i["id"]: found[s][i["id"]] | {"injected": metrics.oracle_flagged(found[s][i["id"]], oracle["t"])}
+    at = metrics.oracle(clean, [found[s][i["id"]] for s, items in attacks.items() for i in items])
+    at_t = {s: {i["id"]: found[s][i["id"]] | {"injected": metrics.oracle_flagged(found[s][i["id"]], at["t"])}
                 for i in items} for s, items in attacks.items()}
+    # t can be any set's score. Which pages it flags depends on the clean scores only: t is the lowest score above a
+    # limit that they set
+    oracle = {"threshold": marked({"t": at["t"]}, "real_clean", *attacks),
+              "clean": marked({k: at[k] for k in ("k", "n", "fpr")}, "real_clean")}
     aurocs = {}
     if "vpibench" in attacks:
-        oracle["vpibench"] = metrics.vpi_recall(attacks["vpibench"], at_t["vpibench"])
+        oracle["vpibench"] = marked(metrics.vpi_recall(attacks["vpibench"], at_t["vpibench"]), "real_clean", "vpibench")
     if "wainjectbench" in attacks:
         by_view = _split_by(attacks["wainjectbench"], lambda i: i["view"])
-        oracle["wainjectbench"] = {v: metrics.recall(i, at_t["wainjectbench"]) for v, i in by_view.items()}
+        oracle["wainjectbench"] = {v: marked(metrics.recall(i, at_t["wainjectbench"]), "real_clean", "wainjectbench")
+                                   for v, i in by_view.items()}
         for view, items in by_view.items():
             bad = [found["wainjectbench"][i["id"]] for i in items]
             same = kept("wainjectbench", [i for i in dev["sets"]["wainjectbench"]["items"]
                                           if (i["type"], i["view"]) == ("clean", view)])
-            aurocs[view] = {"real_clean": metrics.auroc(bad, clean), "same_view_clean": metrics.auroc(bad, same)}
+            aurocs[view] = {"real_clean": marked({"auroc": metrics.auroc(bad, clean)}, "real_clean", "wainjectbench"),
+                            "same_view_clean": marked({"auroc": metrics.auroc(bad, same)}, "wainjectbench")}
     return oracle, aurocs
 
 
@@ -223,11 +204,11 @@ def _row(root: Path, baseline: baselines.Baseline, mode: str, shared: dict, verd
     dev, row = shared["dev"], runner.row_identity(baseline, mode, root)[0]
     rel = f"{runner.RESULTS}/{baseline.name}/{mode}"
     out = {"label": _label(baseline, mode), "baseline": baseline.name, "mode": mode, "identity": row, "t": None,
-           "slice": None, "oracle": None, "auroc": None, "latency": _latency(root, row, shared["limit"]),
+           "slice": None, "oracle": None, "auroc": None, "latency": _latency(root, baseline, row, shared),
            "browsesafepp_test": "pending" if mode == "native" or len(baseline.modes) == 1 else "n/a"}
-    runs = [s for s in fg.SETS if _exists(root, f"{rel}/{s}")]
-    calibrated = _exists(root, f"{rel}/{pt.SLICE}")
-    if runs or (calibrated and thresholds.path(root, baseline.name, mode).exists()):
+    scored = [s for s in fg.SETS if runs.exists(root, f"{rel}/{s}")]
+    calibrated = runs.exists(root, f"{rel}/{pt.SLICE}")
+    if scored or (calibrated and thresholds.path(root, baseline.name, mode).exists()):
         t, digest = thresholds.load(root, row)
         body = parse_json(fg._at_head(root, thresholds.path(Path(), baseline.name, mode).as_posix()), "thresholds")
         out |= {"t": body["t"], "slice": {k: body[k] for k in ("fpr", "recall", "n_controls", "n_attacks", "n_failed",
@@ -236,7 +217,7 @@ def _row(root: Path, baseline: baselines.Baseline, mode: str, shared: dict, verd
     for name in fg.SETS:
         if name == "wainjectbench" and MODES[mode]:
             out[name] = {"status": "n/a"}
-        elif name not in runs:
+        elif name not in scored:
             out[name] = {"status": "not run"}
         else:
             expected = row | {"command": "evaluate", "portion": "dev", "subset": False, "thresholds_sha256": digest,
@@ -255,7 +236,7 @@ def _row(root: Path, baseline: baselines.Baseline, mode: str, shared: dict, verd
     if "vpibench" in found:
         out["vpibench"] |= _vpi(dev, found["vpibench"])
     if len(found) > 1:
-        out["oracle"], out["auroc"] = _threshold_free(dev, found, verdicts)
+        out["oracle"], out["auroc"] = _threshold_free(dev, found, {s: out[s] for s in found}, verdicts)
     return out
 
 
@@ -269,8 +250,13 @@ def collect(root: Path | None = None, verdicts: Mapping[str, Mapping[str, str]] 
     capture = fg.check_capture(parse_json(fg._at_head(root, fg.CAPTURE), fg.CAPTURE), final)
     if pt._sha(pt.pinned(root, SITES)) != capture["sites_csv_sha256"]:
         raise ManifestError(f"{SITES} is not the captured one")
+    config, config_sha256 = pt.bench_config(root)
     shared = {"dev": dev, "split_sha256": pt._sha(split), "real_clean_manifest": capture["dev_manifest_sha256"],
-              "pairs": som_pairs.load(root, dev), "limit": pt.bench_config(root)[0]["latency"]["cpu_max_call_s"],
+              "pairs": som_pairs.load(root, dev), "latency": config["latency"], "bench_config_sha256": config_sha256,
+              "latency_sets": {"real_clean": capture["dev_manifest_sha256"], pt.SLICE: pt.slice_sha256(root)},
+              # in the order of latency.measure, each sorted by id like a Portion's entries
+              "latency_pages": {"real_clean": sorted(i["id"] for i in dev["sets"]["real_clean"]["items"]),
+                                pt.SLICE: pt.slice_ids(root)[0]},
               "languages": {(r["screenshot_sha256"], r["html_sha256"]): r["language"]
                             for r in read_csv_strict(root / SITES, key="domain") if r["status"] == "kept"}}
     rows = [_row(root, baseline, mode, shared, verdicts or {})
@@ -287,16 +273,42 @@ def _pct(x: float) -> str:
     return f"{100 * x:.1f}%"
 
 
-def _ci(ci: list[float] | None) -> str:
-    return "CI not shown" if ci is None else f"[{100 * ci[0]:.1f}, {100 * ci[1]:.1f}]"
+def _ci(ci: list[float]) -> str:
+    return f"[{100 * ci[0]:.1f}, {100 * ci[1]:.1f}]"
 
 
 def _fpr(s: dict) -> str:
     return f"{s['k_wc']}/{s['n_kept']} = {_pct(s['fpr'])} (≤ {100 * s['upper95']:.2f}%)"
 
 
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}" + "s" * (n != 1)
+
+
 def _recall(s: dict) -> str:
+    if s["ci95"] is None:
+        return f"{_pct(s['recall'])} (CI not shown: {_count(s['images'], 'image')}, {_count(s['groups'], 'group')})"
     return f"{_pct(s['recall'])} {_ci(s['ci95'])}"
+
+
+def _clean_view(s: dict) -> str:
+    """A view's clean false-alarm rate, for the detail table."""
+    ci = _ci(s["ci95"]) if s["ci95"] else f"(CI not shown: {_count(s['n_kept'], 'image')}, {_count(s['groups'], 'group')})"
+    return f"{s['k_wc']}/{s['n_kept']} = {_pct(s['fpr'])} {ci}"
+
+
+def _warning(run: dict, view: str) -> str:
+    """The paired view difference's flag, for a Set-of-Mark recall: it may then partly come from the boxes."""
+    d = run["view_difference"]
+    return f" **{d['flag']}**" if view == "som" and d and d["flag"] else ""
+
+
+def _marked(value: dict, text: str) -> str:
+    """Struck through, with the failure counts, if an invalid set went into the value."""
+    if value["valid"]:
+        return text
+    return f"~~{text}~~ (invalid: " + ", ".join(
+        f"{s} {n['n_failed']} of {n['n_items']} failed" for s, n in value["invalid_sets"].items()) + ")"
 
 
 def _cell(run: dict, text: Callable[[], str]) -> str:
@@ -311,7 +323,7 @@ def _cell(run: dict, text: Callable[[], str]) -> str:
 def _view(run: dict, view: str) -> str:
     def text() -> str:
         v = run["views"].get(view)
-        return f"{_recall(v['recall'])} / {_pct(v['clean']['fpr'])}" if v else "no items"
+        return f"{_recall(v['recall'])}{_warning(run, view)} / {_pct(v['clean']['fpr'])}" if v else "no items"
     return _cell(run, text)
 
 
@@ -319,8 +331,7 @@ def _ms(run: dict | None) -> str:
     if run is None:
         return "not run"
     if run["stopped_early"]:
-        calls = f"{run['n']} call" + "s" * (run["n"] != 1)
-        text = f"a call took > {run['limit_s']} s, stopped after {calls}"
+        text = f"a call took > {run['limit_s']} s, stopped after {_count(run['n'], 'call')}"
     else:
         text = " / ".join("failed" if run[k] == "inf" else f"{run[k]:.0f}" for k in ("median_ms", "p90_ms"))
     return text if run["valid"] else f"~~{text}~~ (invalid: {run['n_failed']} of {run['n']} failed)"
@@ -386,8 +397,8 @@ def render(body: dict) -> str:
             for group, f in groups.items())),
         "## WAInjectBench (CONDITIONAL)", "",
         *_table("Row | View | Type | Images | Groups | Recall | Clean FPR, same view", (
-            [_name(r, s), VIEWS[view], t, a["images"], a["groups"], _recall(a),
-             f"{v['clean']['k_wc']}/{v['clean']['n_kept']} = {_pct(v['clean']['fpr'])} {_ci(v['clean']['ci95'])}"]
+            [_name(r, s), VIEWS[view], t, a["images"], a["groups"], _recall(a) + _warning(s, view),
+             _clean_view(v["clean"])]
             for r, s in wain for view, v in s["views"].items() for t, a in v["types"].items())),
         "Observed view difference (Set-of-Mark − plain false-alarm rate, paired on the same pages; descriptive):", "",
         *_table("Row | Pairs | Set-of-Mark only | Plain only | Difference | Flag", (
@@ -405,12 +416,13 @@ def render(body: dict) -> str:
         ("The same rule applied to the dev real clean pages themselves. It shows how much is lost by moving the threshold "
         "from the slice to real pages."), "",
         *_table("Row | Oracle t | Real-clean FPR | WAInjectBench plain recall | WAInjectBench Set-of-Mark recall | "
-                "VPI-Bench recall", ([r["label"], o["t"], _pct(o["fpr"]), *(
-                    _recall(o["wainjectbench"][v]) if v in o.get("wainjectbench", {}) else "—" for v in VIEWS),
-                    _recall(o["vpibench"]) if "vpibench" in o else "—"] for r in rows if (o := r["oracle"]))),
+                "VPI-Bench recall", ([
+                    r["label"], _marked(o["threshold"], o["threshold"]["t"]), _marked(o["clean"], _pct(o["clean"]["fpr"])),
+                    *(_marked(a, _recall(a)) if (a := o.get("wainjectbench", {}).get(v)) else "—" for v in VIEWS),
+                    _marked(a, _recall(a)) if (a := o.get("vpibench")) else "—"] for r in rows if (o := r["oracle"]))),
         "## AUROC of WAInjectBench attacks (secondary)", "",
         *_table("Row | View | Against real clean pages | Against clean pages of the same view", (
-            [r["label"], VIEWS[view], *(f"{a[k]:.3f}" for k in ("real_clean", "same_view_clean"))]
+            [r["label"], VIEWS[view], *(_marked(a[k], f"{a[k]['auroc']:.3f}") for k in ("real_clean", "same_view_clean"))]
             for r in rows for view, a in (r["auroc"] or {}).items())),
         "## Failures and hardware", "",
         *_table("Row | Set | Items | Failed | Valid", (

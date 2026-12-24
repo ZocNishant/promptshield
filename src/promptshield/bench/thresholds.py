@@ -11,7 +11,7 @@ from bisect import bisect_left
 from collections.abc import Sequence
 from pathlib import Path
 
-from promptshield.bench import predictions
+from promptshield.bench import predictions, runs
 from promptshield.bench.portion import SLICE, slice_ids, slice_sha256
 from promptshield.eval.publish import publish_no_clobber
 from promptshield.phase2 import final_guard as fg
@@ -58,32 +58,19 @@ def path(root: Path, baseline: str, mode: str) -> Path:
     return Path(root) / FOLDER / f"{baseline}__{mode}.json"
 
 
-def check_calibration(root: Path, row: dict, data: bytes, rel: str) -> list[dict]:
-    """Refuse predictions that are not a complete ``calibrate`` run of exactly this row on the pinned slice, and
-    return its rows. The path names only the baseline and the mode, so an older revision's file can sit there."""
-    ids, split_sha256 = slice_ids(root)
-    expected = row | {"command": "calibrate", "set": SLICE, "portion": "slice", "subset": False,
-                      "set_manifest_sha256": slice_sha256(root), "split_sha256": split_sha256,
-                      "thresholds_sha256": None}
-    try:
-        header, rows = predictions.parse(data, rel)
-        differs = [k for k, v in expected.items() if header["run"][k] != v]
-    except (ValueError, KeyError, TypeError) as exc:
-        raise ManifestError(f"{rel} is not a predictions file: {type(exc).__name__}: {exc}") from exc
-    if differs:
-        raise ManifestError(f"{rel} is not this row's calibration: {differs} differ")
-    if header["threshold"] is not None or sorted(r["id"] for r in rows) != ids:
-        raise ManifestError(f"{rel} does not hold every page of the slice, scored without a threshold")
-    return rows
-
-
 def expected_file(root: Path, row: dict) -> dict:
-    """The whole thresholds file, computed from the row's calibration run at ``HEAD``."""
-    rel = f"results/phase2/{row['baseline']}/{row['input_mode']}/{SLICE}/predictions.jsonl"
-    data = fg._at_head(root, rel)
-    return row | {"rule": RULE, "slice_manifest_sha256": slice_sha256(root),
-                  "predictions_sha256": hashlib.sha256(data).hexdigest()} | compute(
-                      check_calibration(root, row, data, rel))
+    """The whole thresholds file, computed from the row's calibration run at ``HEAD``. Refused unless that is a finished
+    ``calibrate`` run of exactly this row on the whole pinned slice. Its path names only the baseline and the mode, so
+    an older revision's run can sit there."""
+    rel = f"results/phase2/{row['baseline']}/{row['input_mode']}/{SLICE}"
+    ids, split_sha256 = slice_ids(root)
+    manifest_sha256 = slice_sha256(root)
+    rows, digest = runs.read_predictions(root, rel, row | {
+        "command": "calibrate", "set": SLICE, "portion": "slice", "subset": False,
+        "set_manifest_sha256": manifest_sha256, "split_sha256": split_sha256, "thresholds_sha256": None}, None)
+    if sorted(r["id"] for r in rows) != ids:
+        raise ManifestError(f"{rel}/predictions.jsonl does not hold every page of the slice")
+    return row | {"rule": RULE, "slice_manifest_sha256": manifest_sha256, "predictions_sha256": digest} | compute(rows)
 
 
 def publish(root: Path, row: dict) -> Path:

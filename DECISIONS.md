@@ -2569,3 +2569,13 @@ Format:
   - **The registry's order is the table's order,** so rows are never sorted by a result.
   - **AUROC is per view,** like recall.
   - **The final table is not built here.** Its command needs the review rules of #123.
+
+## 2026-12-24 — Phase 2 results table: Codex round 1 on PR #124 (528ee23, no P1, three P2s, one P3, fixed)
+
+- **Calibration is checked like every other run:** `run.json` and `manifest.json` committed, both digests right, header equal to `run.json`. Before, complete predictions without a manifest gave a threshold. The checks are in one module, `bench.runs`.
+- **Latency runs must be the configured sample** (pinned pages, committed `bench.json`, seeded ids in order). An early stop must be a prefix that ends in a call over the limit.
+  - **VLMs on the CPU** use `cpu_vlm_items` (20) from `bench.json`. A row is a VLM if its `Baseline` says `vlm=True`, so the short sample cannot be used for another row.
+  - **Pilots go to `results/phase2/subsets/`,** so the planned 100-item pilot neither reaches the table nor blocks the real session. The summary also refuses one found in the headline folder.
+  - **Limit of the check:** a failed call has no time, so an early stop on one is accepted without proof that it was slow.
+- **Invalid sets mark the diagnostics:** each oracle and AUROC value names the invalid sets that went into it, in the JSON and struck through in the table. The oracle's recall on one attack set does not depend on the other: only the clean scores decide which pages it flags.
+- **P3:** the paired warning is shown beside the Set-of-Mark recalls, and a hidden interval shows its image and group counts.

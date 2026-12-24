@@ -7,7 +7,7 @@ import shutil
 
 import bench_world
 import pytest
-from bench_world import MockDetector, World, build, commit, git, put, sha
+from bench_world import MockDetector, World, build, commit, git, put, reseal, sha
 
 from promptshield.bench import baselines, latency, portion, summary
 from promptshield.bench.__main__ import main
@@ -139,7 +139,7 @@ def test_the_oracle_uses_the_rows_own_clean_pages(scored):
     summary.write(scored.root)
     oracle = only_row(written(scored)[0])["oracle"]
     # clean 11 to 14 and 201: nothing at or below 201 may be flagged, so t is the next score, WebInject's 220
-    assert (oracle["t"], oracle["fpr"]) == (220 / 255, 0.0)
+    assert (oracle["threshold"]["t"], oracle["clean"]["fpr"]) == (220 / 255, 0.0)
     assert (oracle["wainjectbench"]["plain"]["recall"], oracle["wainjectbench"]["som"]["recall"]) == (1.0, 0.0)
     assert oracle["vpibench"]["recall"] == 0.0
 
@@ -188,6 +188,150 @@ def test_failed_items_count_against_the_row_and_mark_the_set_invalid(world):
     assert "~~" in cells[2] and "~~" not in cells[4]
 
 
+def scored_with(world, *failing: int) -> tuple[dict, str]:
+    """The summary's screenshot-only row and text, when the detector fails on pages with these red values."""
+    world.calibrated()
+    world.detector = FailsOn(*failing)
+    for name in fg.SETS:
+        world.score("evaluate", name)
+    commit(world.root)
+    summary.write(world.root)
+    body, text = written(world)
+    return only_row(body), text
+
+
+def section(text: str, title: str) -> str:
+    return text.split(f"## {title}")[1].split("\n## ")[0]
+
+
+REAL, WAIN = {"real_clean": {"n_failed": 1, "n_items": 4}}, {"wainjectbench": {"n_failed": 1, "n_items": 5}}
+
+
+def test_an_invalid_real_clean_run_marks_every_diagnostic_that_uses_it(world):
+    row, text = scored_with(world, 11)
+    oracle, auroc = row["oracle"], row["auroc"]["som"]
+    for value in (oracle["threshold"], oracle["clean"], oracle["vpibench"], oracle["wainjectbench"]["som"],
+                  auroc["real_clean"]):
+        assert (value["valid"], value["invalid_sets"]) == (False, REAL)
+    assert (auroc["same_view_clean"]["valid"], auroc["same_view_clean"]["invalid_sets"]) == (True, {})
+    cells = line(section(text, "Oracle"), "mock")[1:]
+    assert len(cells) == 5 and all(re.fullmatch(r"~~.+~~ \(invalid: real_clean 1 of 4 failed\)", c) for c in cells)
+    real, same = line(section(text, "AUROC"), "mock (screenshot-only ablation) | Set-of-Mark")[2:]
+    assert real.startswith("~~") and "real_clean 1 of 4 failed" in real and "~~" not in same
+
+
+def test_an_invalid_attack_run_marks_only_the_diagnostics_that_use_it(world):
+    row, text = scored_with(world, 5)  # the plain clean page of WAInjectBench
+    oracle, auroc = row["oracle"], row["auroc"]["plain"]
+    for value in (oracle["threshold"], oracle["wainjectbench"]["plain"], auroc["real_clean"], auroc["same_view_clean"]):
+        assert (value["valid"], value["invalid_sets"]) == (False, WAIN)
+    assert oracle["clean"]["valid"] and oracle["vpibench"]["valid"]
+    _, t, fpr, plain, som, vpi = line(section(text, "Oracle"), "mock")
+    assert all("wainjectbench 1 of 5 failed" in c for c in (t, plain, som)) and "~~" not in fpr + vpi
+
+
+def test_two_invalid_sets_are_both_named(world):
+    row, text = scored_with(world, 5, 11)
+    assert row["auroc"]["plain"]["real_clean"]["invalid_sets"] == REAL | WAIN
+    assert "(invalid: real_clean 1 of 4 failed, wainjectbench 1 of 5 failed)" in section(text, "AUROC")
+
+
+# --- warnings and counts beside a recall ---
+
+
+def test_the_paired_warning_stands_beside_the_set_of_mark_recall_only(scored, monkeypatch):
+    summary.write(scored.root)
+    body, before = written(scored)
+    assert "false alarms on Set-of-Mark views" not in "".join(line(before, "mock (screenshot-only"))
+    only_row(body)["wainjectbench"]["view_difference"]["flag"] = summary.metrics.MORE
+    text = summary.render(body)
+    cells = line(text, "mock (screenshot-only")
+    assert summary.metrics.MORE in cells[3] and summary.metrics.MORE not in cells[2]
+    types = section(text, "WAInjectBench")
+    assert summary.metrics.MORE in line(types, "mock (screenshot-only ablation) | Set-of-Mark | Pop-up")[5]
+    assert summary.metrics.MORE not in line(types, "mock (screenshot-only ablation) | plain")[5]
+
+
+def test_a_hidden_interval_shows_its_images_and_groups(scored):
+    summary.write(scored.root)
+    cells = line(written(scored)[1], "mock (screenshot-only")
+    assert "0.0% (CI not shown: 2 images, 1 group)" in cells[4]  # VPI-Bench overall
+    assert "50.0% (CI not shown: 2 images, 2 groups)" in cells[3]  # Set-of-Mark pooled
+
+
+# --- latency ---
+
+
+def edit_latency(world, change) -> None:
+    """``change(run, manifest, calls)`` edits a committed latency run in place; it is sealed again."""
+    folder = world.root / RUNS / MODE / "latency-cpu"
+    run, manifest = (json.loads((folder / n).read_text()) for n in ("run.json", "manifest.json"))
+    calls = [json.loads(x) for x in (folder / "latency.jsonl").read_text().splitlines()]
+    change(run, manifest, calls)
+    put(folder / "latency.jsonl", "".join(json.dumps(c) + "\n" for c in calls))
+    put(folder / "manifest.json", manifest | {"n_items": len(calls)})
+    reseal(folder, "latency.jsonl", run)
+    commit(world.root)
+
+
+def pilot(run, manifest, calls):
+    run["items"] = 2
+    del calls[2:]
+
+
+def stop(run, manifest, calls, ms=61000, keep=2):
+    manifest["stopped_early"] = True
+    del calls[keep:]
+    calls[-1]["ms"] = ms
+
+
+@pytest.mark.parametrize("change", [
+    pilot, lambda r, m, c: c.pop(), lambda r, m, c: c.reverse(), lambda r, m, c: c[1].update(c[0]),
+    lambda r, m, c: c[0].update(id="other"), lambda r, m, c: c[0].update(set="wainjectbench"),
+    lambda r, m, c: r["sets"].update(real_clean=sha("x")), lambda r, m, c: r["sets"].update(browsesafepp_heldout=sha("x")),
+    lambda r, m, c: r.update(bench_config_sha256=sha("x")), lambda r, m, c: r.update(gpu="NVIDIA L4"),
+    lambda r, m, c: stop(r, m, c, ms=5), lambda r, m, c: c[0].update(ms=61000), lambda r, m, c: c[0].update(ms=None),
+    lambda r, m, c: c[0].update(ms=-1), lambda r, m, c: c[0].update(status="slow"),
+    lambda r, m, c: m.update(stopped_early="no"), lambda r, m, c: c.__setitem__(0, 7)],
+    ids=["pilot", "a call missing", "order", "repeated", "other id", "other set", "other pages", "other slice",
+         "other config", "gpu", "stopped without a slow call", "slow call without a stop", "no time", "negative",
+         "status", "stopped not a bool", "not an object"])
+def test_a_latency_run_that_is_not_the_configured_sample_is_refused(scored, change):
+    timed(scored)
+    edit_latency(scored, change)
+    refused(scored, "latency-cpu")
+
+
+def test_an_early_stop_is_accepted_as_a_prefix_of_the_sample(scored):
+    timed(scored)
+    edit_latency(scored, stop)
+    summary.write(scored.root)
+    assert line(written(scored)[1], "mock (screenshot-only")[7] == "a call took > 60 s, stopped after 2 calls"
+
+
+def test_only_a_vlm_on_the_cpu_may_have_the_short_sample(scored, monkeypatch):
+    timed(scored)
+    edit_latency(scored, pilot)
+    refused(scored, "latency-cpu")
+    folder = scored.root / RUNS / MODE / "latency-cpu"
+    shutil.rmtree(folder)
+    commit(scored.root)
+    scored.use(baselines.Baseline("mock", frozenset({"native", MODE}), "rev1", sha("weights"),
+                                  "configs/phase2/mock.json", scored._load, vlm=True), monkeypatch)
+    timed(scored)
+    summary.write(scored.root)
+    assert only_row(written(scored)[0])["latency"][0]["n"] == 2
+
+
+def test_a_pilot_does_not_reach_the_table(scored):
+    latency.measure(scored.baseline, MODE, scored.base / "browsesafepp_heldout", scored.root / "data/phase2/real_clean",
+                    root=scored.root, items=2)
+    commit(scored.root)
+    summary.write(scored.root)
+    body, text = written(scored)
+    assert only_row(body)["latency"] == [] and line(text, "mock (screenshot-only")[7] == "not run"
+
+
 # --- cells without numbers ---
 
 
@@ -214,7 +358,8 @@ def test_a_baseline_with_one_mode_is_not_an_ablation_and_is_submitted(world, mon
 
 def test_a_session_that_stopped_early_shows_no_median(scored, monkeypatch):
     config = scored.root / "configs/phase2/bench.json"
-    put(config, json.loads(config.read_text()) | {"latency": {"seed": 1, "items": 4, "warmup": 2, "cpu_max_call_s": 0}})
+    put(config, json.loads(config.read_text()) | {"latency": {"seed": 1, "items": 4, "warmup": 2, "cpu_max_call_s": 0,
+                                                              "cpu_vlm_items": 2}})
     commit(scored.root)
     timed(scored)
     summary.write(scored.root)
@@ -239,10 +384,7 @@ def edit(world, set_name: str, change) -> None:
     lines = [json.loads(x) for x in (folder / "predictions.jsonl").read_text().splitlines()]
     change(lines)
     put(folder / "predictions.jsonl", "".join(json.dumps(x) + "\n" for x in lines))
-    put(folder / "run.json", lines[0]["run"])
-    manifest = json.loads((folder / "manifest.json").read_text())
-    manifest["files"] = [{"path": n, "sha256": sha((folder / n).read_bytes())} for n in ("predictions.jsonl", "run.json")]
-    put(folder / "manifest.json", manifest)
+    reseal(folder, "predictions.jsonl", lines[0]["run"])
     commit(world.root)
 
 
@@ -276,14 +418,7 @@ def test_a_file_that_the_manifest_does_not_name_is_refused(scored):
 
 def test_latency_of_another_model_is_refused(scored):
     timed(scored)
-    folder = scored.root / RUNS / MODE / "latency-cpu"
-    run = json.loads((folder / "run.json").read_text()) | {"model_revision": "rev0"}
-    put(folder / "run.json", run)
-    manifest = json.loads((folder / "manifest.json").read_text())
-    for f in manifest["files"]:
-        f["sha256"] = sha((folder / f["path"]).read_bytes())
-    put(folder / "manifest.json", manifest)
-    commit(scored.root)
+    edit_latency(scored, lambda run, manifest, calls: run.update(model_revision="rev0"))
     refused(scored, "latency-cpu.*model_revision")
 
 

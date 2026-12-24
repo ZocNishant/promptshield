@@ -430,7 +430,8 @@ class Detector(Protocol):
   - CUDA is synchronised before each timer stops. The GPU name is recorded.
   - Colab offers no consumer GPU, so the **L4 is the reference** and is labelled as such. An A100 number is added if a run happens there anyway.
 - **CPU:** the human's laptop, with the CPU model and thread count recorded.
-  - For the 4B and 0.8B VLMs: 20 items, stopping early and reporting "> 60 s" if one call exceeds 60 s.
+  - For the 4B and 0.8B VLMs: 20 items (`cpu_vlm_items`; the row's `Baseline` says `vlm=True`), stopping early and reporting "> 60 s" if one call exceeds 60 s.
+- **Pilots** (any other number of items) go to `results/phase2/subsets/`, never where the results table looks (follow-up 7, issue #122).
 - **Masking:** the ROADMAP speed target includes masking, which no baseline does. The table says latency is detection only.
 
 ### Baselines
@@ -493,6 +494,10 @@ Outputs:
 **As built** (follow-up 7, issue #122), `python -m promptshield.bench thresholds | summary`:
 - **`summary` reads committed runs only,** dev only. It refuses (exit 2, nothing written) a partial or uncommitted run, a run of another model, adapter config, mode, threshold or split, predictions that are not exactly the split's items, and an existing summary. The final table and its command come with 7b.
 - **The dev table can be built before the human review** (amended; before, a missing verdict blocked it). Unreviewed flags count as false alarms and the table says "review pending". On final, a missing verdict still blocks the summary.
+- **One check for every finished run** (`bench.runs`): calibration, evaluation and latency runs are used only if `run.json` and `manifest.json` are committed, both digests match, and the header names the same run. `bench thresholds` and `bench evaluate` check the calibration this way too.
+- **Latency runs must be the configured sample:** the pinned pages, the committed `bench.json`, and the seeded ids in their order. A session that stopped early must be a prefix that ends in a call over the limit (a failed call has no time, so a stop on one is accepted).
+- **An invalid set marks every diagnostic it feeds:** oracle and AUROC values made from it are struck through with the failure counts, and carry `valid` and `invalid_sets` in the JSON.
+- **The paired view warning stands beside the Set-of-Mark recalls,** and a hidden CI shows its image and group counts.
 - **No recall without the row's own real-clean FPR:** until that run exists, the recall cells say "withheld".
 - **Set-of-Mark pairs:** the 108 dev pairs are committed as `configs/phase2/som_pairs_dev_v1.json`, taken from the pinned `wainjectbench_check.json`. That file also names final items, so the 185 final pairs are taken from it at the unlock.
 - **CPU latency runs record the CPU model,** and are refused if it cannot be read.

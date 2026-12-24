@@ -7,13 +7,14 @@ cannot be resumed: nothing is written until every call is done.
 
 from __future__ import annotations
 
+import math
 import os
 import platform
 import random
 import re
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from promptshield.bench import portion as pt
@@ -23,14 +24,24 @@ from promptshield.eval.publish import exclusive_lock
 from promptshield.phase2.manifest import ManifestError
 
 
-def draw(portions: list[pt.Portion], items: int, warmup: int, seed: int) -> tuple[list, list]:
-    """(warm-up, sample) as (portion, entry) pairs: the sample is half from each portion, in a seeded order."""
+def configured_items(config: dict, baseline: Baseline, gpu: str) -> int:
+    """How many pages a session times. Any other number is a pilot."""
+    return config["cpu_vlm_items" if baseline.vlm and gpu == "cpu" else "items"]
+
+
+def folder_name(gpu: str) -> str:
+    return f"latency-{re.sub(r'[^a-z0-9]+', '-', gpu.lower()).strip('-')}"
+
+
+def draw(pages: Mapping[str, Sequence], items: int, warmup: int, seed: int) -> tuple[list, list]:
+    """(warm-up, sample) as (set name, page) pairs: the sample is half from each set, in a seeded order. It depends
+    only on the order of the pages (by id), so the ids alone give the same sample."""
     rng, spare, sample = random.Random(seed), [], []
     half, extra = items // 2, -(-warmup // 2)
-    for portion in portions:
-        if len(portion.entries) < half + extra:
-            raise ManifestError(f"{portion.set_name} has too few pages for {items} items and {warmup} warm-up calls")
-        picked = [(portion, e) for e in rng.sample(portion.entries, half + extra)]
+    for name, entries in pages.items():
+        if len(entries) < half + extra:
+            raise ManifestError(f"{name} has too few pages for {items} items and {warmup} warm-up calls")
+        picked = [(name, e) for e in rng.sample(entries, half + extra)]
         sample += picked[:half]
         spare += picked[half:]
     rng.shuffle(sample)
@@ -53,12 +64,15 @@ def measure(baseline: Baseline, mode: str, slice_data: Path, real_clean: Path, *
     row, adapter = runner.row_identity(baseline, mode, root)
     env = runner.environment(root, device)
     config = pt.bench_config(root)[0]["latency"]
-    items = config["items"] if items is None else items
+    planned = configured_items(config, baseline, env["gpu"])
+    items = planned if items is None else items
     if items < 2 or items % 2:
         raise ManifestError(f"the number of items must be even and at least 2: {items}")
     portions = [pt.open_portion("evaluate", "real_clean", real_clean, root),
                 pt.open_portion("calibrate", pt.SLICE, slice_data, root)]
-    warmup, sample = draw(portions, items, config["warmup"], config["seed"])
+    by_name = {p.set_name: p for p in portions}
+    drawn = draw({name: p.entries for name, p in by_name.items()}, items, config["warmup"], config["seed"])
+    warmup, sample = ([(by_name[name], entry) for name, entry in pairs] for pairs in drawn)
     cpu = cpu_model()
     if env["gpu"] == "cpu" and not cpu:
         raise ManifestError("the CPU model is unknown, and a CPU latency run must record it")
@@ -66,8 +80,9 @@ def measure(baseline: Baseline, mode: str, slice_data: Path, real_clean: Path, *
                 "omp_num_threads": os.environ.get("OMP_NUM_THREADS")}
     run = {"command": "latency", **row, "sets": {p.set_name: p.manifest_sha256 for p in portions}, "items": items,
            "hardware": hardware, **env}
-    slug = re.sub(r"[^a-z0-9]+", "-", env["gpu"].lower()).strip("-")
-    out = root / runner.RESULTS / baseline.name / mode / f"latency-{slug}"
+    out = root / runner.RESULTS / baseline.name / mode / folder_name(env["gpu"])
+    if items != planned:  # a pilot: never where the results table looks
+        out = root / runner.RESULTS / "subsets" / baseline.name / mode / f"{out.name}-{items}"
     runner.check_folder(out, run)
     for portion in portions:
         portion.preflight([e for p, e in (*warmup, *sample) if p is portion])
@@ -92,6 +107,25 @@ def measure(baseline: Baseline, mode: str, slice_data: Path, real_clean: Path, *
                       {"n_items": len(rows), "n_errors": errors, "stopped_early": stopped,
                        "valid": predictions.is_valid(errors, len(rows))})
     return out
+
+
+def check_calls(calls: Sequence[dict], sample: Sequence[tuple[str, str]], stopped: bool, limit: float | None) -> None:
+    """``ValueError`` unless ``measure`` could have written these calls for this sample of (set name, id): all of them
+    in order, or, after a call over ``limit`` seconds, the part up to that call. ``limit``: ``None`` on a GPU."""
+    if not isinstance(stopped, bool) or (stopped and limit is None):
+        raise ValueError(f"stopped_early is {stopped!r}")
+    if not calls or [(c["set"], c["id"]) for c in calls] != list(sample[:len(calls)]):
+        raise ValueError("the calls are not the configured sample, in its order")
+    if not stopped and len(calls) != len(sample):
+        raise ValueError(f"{len(calls)} of {len(sample)} calls, and no early stop")
+    for c in calls:
+        timed = isinstance(c["ms"], float | int) and not isinstance(c["ms"], bool) and 0 <= c["ms"] < math.inf
+        if not (timed if c["status"] == "ok" else c["status"] == "error" and c["ms"] is None):
+            raise ValueError(f"an inconsistent call: {c['id']}")
+    slow = [c["ms"] is not None and limit is not None and c["ms"] > limit * 1000 for c in calls]
+    # a failed call has no time, so a stop on one cannot be checked
+    if any(slow[:-1]) or slow[-1] and not stopped or stopped and not slow[-1] and calls[-1]["status"] == "ok":
+        raise ValueError("the early stop does not fit the calls' times")
 
 
 def _time(detector, raw: pt.Raw, mode: str, clock: Callable[[], float]) -> tuple[float, str | None]:

@@ -97,7 +97,7 @@ def build(base: Path) -> None:
     git(root, "init", "-q", "-b", "main")
     put(root / ".gitignore", "data/\nresults/phase2/**/items/\n")
     put(root / "configs/phase2/bench.json", {"generic_task": TASK, "latency": {
-        "seed": 1, "items": 4, "warmup": 2, "cpu_max_call_s": 60}})
+        "seed": 1, "items": 4, "warmup": 2, "cpu_max_call_s": 60, "cpu_vlm_items": 2}})
     put(root / "configs/phase2/mock.json", {"prompt": "p"})
     slice_folder(base, root)
     bodies = {p: one_side(base, root, p) for p in ("dev", "final")}
@@ -245,6 +245,15 @@ class World:
             call()
         assert self.files() == before
         assert len(self.detector.seen) == seen
+
+
+def reseal(folder: Path, name: str, run: dict | None = None) -> None:
+    """After an edit of a run's files: make its manifest name the new hashes, and ``run.json`` hold ``run``."""
+    if run is not None:
+        put(folder / "run.json", run)
+    manifest = json.loads((folder / "manifest.json").read_text())
+    put(folder / "manifest.json", manifest | {"files": [
+        {"path": n, "sha256": sha256_file(folder / n)} for n in sorted((name, "run.json"))]})
 
 
 def rows_of(out: Path) -> dict[str, dict]:
