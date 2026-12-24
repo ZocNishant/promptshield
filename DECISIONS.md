@@ -2622,15 +2622,19 @@ Format:
   3. **The v1 row's identity is the Hub's `model.safetensors`.** Tensor check on 2026-12-24: identical to the release checkpoint (`f2717805…70ab6`), 269 tensors, 23,567,298 values, equal bit for bit.
   4. **More recorded versions:** OpenCV, pytesseract, tokenizers and the Tesseract program are in `run.json`.
   5. **The compute table's estimates** assumed viewport pages. New numbers are below.
-- **Speed test, before the adapters were designed in detail, and again with the finished ones.** Pages made from our own v1 pages, stacked to 1024×5280 (the slice's median height). M3 with 16 GB, on battery, other apps open, so these are rough:
+- **Speed test** (repeated after the review of #132, because the first one did not time what a run does: batch size 1, the default then, never uses the workers). M3 with 16 GB, on mains power, other apps open, so these are rough:
 
-| Row | Median page (1024×5280) | 1280×800 page | Calibrate + dev, projected | #129 assumed |
-| --- | --- | --- | --- | --- |
-| OCR + Prompt Guard 2, 4 workers | 20.4 s (5 tiles) | 3.1 s | about 16 h | about 3 h |
-| v1 ResNet, one process | 8.5 s (10 windows) | 0.8 s | about 6.5 h | 0.9 to 4.4 h |
-| SnapGuard, 4 workers | 3.1 s | 0.5 s | about 2.6 h | 2 to 5 h |
+| Row | Batch size | 1024×5280 (the slice's median) | 1280×2048 | 1280×800 | Calibrate + dev, **projected** | #129 assumed |
+| --- | --- | --- | --- | --- | --- | --- |
+| OCR + Prompt Guard 2, 4 workers | 8 | 18.0 s (5 tiles; 16 pages) | 8.2 s (2 tiles; 8 pages) | 2.5 s (16 pages) | about 16 h | about 3 h |
+| v1 ResNet, one process | 1 | 8.3 s (10 windows; 8 pages) | 2.5 s (3 windows; 8 pages) | 0.8 s (16 pages) | about 7 h | 0.9 to 4.4 h |
+| SnapGuard, 4 workers | 8 | 3.0 s (16 pages) | 1.3 s (8 pages) | 0.5 s (16 pages) | about 2.7 h | 2 to 5 h |
 
-  - **The projection** scales by tiles (SnapGuard: by height), with a mean slice height of about 6,800 px, taken from the mean of 6.8 viewports of pixels. How dense the text on real slice pages is, is not known; OCR time depends on it.
+  - **Method:** `runner.detect_many`, the function that `calibrate` and `evaluate` call, from encoded PNG bytes to prediction rows, on our own v1 pages, stacked to each size. Warm-up: 8 pages of 1280×800, not counted; they also start the workers. Seconds per page are the **elapsed time of all batches divided by the pages**, not the time inside a worker. Loading the model, reading and hashing files and writing rows are not in it.
+  - **The invocation behind the projections** is the default one, `bench calibrate` or `bench evaluate` with `--device cpu` and no `--batch-size`: each baseline now has its own batch size (table above).
+  - **The projection** multiplies seconds per tile (SnapGuard: per pixel) by the counts from the image headers of the 2,000 slice pages and 1,822 dev pages (659 WAInjectBench, 163 VPI, 1,000 real clean): 15,827 OCR tiles and 30,268 v1 windows, of which the slice has 13,605 and 27,639. The slice pages are all 1,024 px wide, with a mean height of 7,535 px. No page was decoded or scored for this.
+  - **Not known:** how dense the text on real pages is. OCR time depends on it.
+  - **The first test,** for the record: `detect_batch` on one batch of 3 (OCR) or 8 (SnapGuard) median pages and 8 viewport pages, after 4 warm-up pages; v1 page by page on 2 median and 4 viewport pages without a warm-up; on battery. Its projections (16 h, 6.5 h, 2.6 h) used a mean height of about 6,800 px. That was an equivalent height at width 1024, inferred from the mean pixel count, not a measured height.
   - **Why OCR is slower than assumed:** #129 used the v1 pilot's 4.73 s per page. The full v1 run itself recorded 10.3 s per page and worker, with 7 workers.
 - **Chosen by the agent:**
   - **Workers: half the cores** (4 on the M3). In the test, 7 workers took 3.8 s per OCR tile and 4 took 3.5 s.
@@ -2638,4 +2642,8 @@ Format:
   - **The Qwen judge has no batch path:** padding can change a bf16 score. It computes only the last position's logits; those of every position would take about 5 GB for a page at the pixel limit.
   - **The last tile is moved up** instead of being shorter, so a v1 window never needs padding, and no tile is a thin strip.
   - **`OMP_THREAD_LIMIT=1` is set only in the workers.** In the main process it also slows torch down.
+- **After the review of #132:**
+  - **v1 windows** round the window down and the overlap up in whole source pixels. Rounding both to the nearest pixel gave 99.2 px of overlap after scaling on an 800 px wide page.
+  - **Each baseline has a tile policy** that every result is checked against: live, on resume and read back from git. The tiles must be exactly the expected ones, and only OCR may have a tile without a score. The tile settings are constants in the code; a config that states others is refused.
+  - **Prediction rows hold the page's `size`** (width, height). Without it, a missing last tile could not be seen in a committed file. No prediction rows had been committed yet.
 - **Not checked yet:** the Qwen row has not run with its real weights. Its test against v1's committed scores needs the GPU of that run (an RTX PRO 6000, Colab's G4), because bf16 scores can differ between GPUs.

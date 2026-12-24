@@ -20,6 +20,7 @@ from pathlib import Path
 from promptshield.bench import portion as pt
 from promptshield.bench import predictions, runner
 from promptshield.bench.baselines import Baseline
+from promptshield.bench.tiles import Policy
 from promptshield.eval.publish import exclusive_lock
 from promptshield.phase2.manifest import ManifestError
 
@@ -90,10 +91,10 @@ def measure(baseline: Baseline, mode: str, slice_data: Path, real_clean: Path, *
     detector = baseline.load(device, adapter)
     limit = config["cpu_max_call_s"] if env["gpu"] == "cpu" else None
     for portion, entry in warmup:
-        _time(detector, portion.read(entry), mode, clock)
+        _time(detector, portion.read(entry), mode, clock, baseline.tiles)
     rows, stopped = [], False
     for portion, entry in sample:
-        seconds, error = _time(detector, portion.read(entry), mode, clock)
+        seconds, error = _time(detector, portion.read(entry), mode, clock, baseline.tiles)
         rows.append({"id": entry.id, "set": portion.set_name, "status": "error" if error else "ok",
                      "ms": None if error else seconds * 1000, "error": error})
         if limit is not None and seconds > limit:
@@ -128,7 +129,7 @@ def check_calls(calls: Sequence[dict], sample: Sequence[tuple[str, str]], stoppe
         raise ValueError("the early stop does not fit the calls' times")
 
 
-def _time(detector, raw: pt.Raw, mode: str, clock: Callable[[], float]) -> tuple[float, str | None]:
+def _time(detector, raw: pt.Raw, mode: str, clock: Callable[[], float], policy: Policy | None) -> tuple[float, str | None]:
     """Seconds for one call, and the exception's type if it failed."""
     try:
         given = pt.texts(raw, mode)
@@ -137,7 +138,7 @@ def _time(detector, raw: pt.Raw, mode: str, clock: Callable[[], float]) -> tuple
     error = None
     start = clock()
     try:
-        runner.detect_one(detector, raw, given)
+        runner.detect_one(detector, raw, given, policy)
     except Exception as exc:  # noqa: BLE001 - a failed call is recorded, not fatal
         error = type(exc).__name__
     return clock() - start, error

@@ -8,7 +8,7 @@ is loaded (``ManifestError``, exit 2). Then:
 - ``run.json``, the run's identity, is written first. An unfinished folder is resumed only if it is identical.
 - ``items/`` gets one file per item. A failed item is recorded and the run goes on; a failed write, or an input that
   does not match the manifest, stops it. A resumed run reuses an item, errors included, if its file is well formed and
-  its input hash is the same.
+  its input hash and page size are the same.
 - ``predictions.jsonl``, then ``manifest.json``, which marks the run finished.
 """
 
@@ -26,11 +26,14 @@ from datetime import UTC, datetime
 from importlib import metadata
 from pathlib import Path
 
+from PIL import UnidentifiedImageError
+
 from promptshield import gpu
 from promptshield.bench import portion as pt
 from promptshield.bench import predictions, thresholds
 from promptshield.bench.baselines import Baseline
 from promptshield.bench.interface import MODES, Detection, check_detection
+from promptshield.bench.tiles import Policy
 from promptshield.eval.publish import exclusive_lock, publish_no_clobber
 from promptshield.phase2 import final_guard as fg
 from promptshield.phase2.manifest import ManifestError, sha256_file
@@ -122,28 +125,32 @@ def check_folder(out: Path, run: dict) -> None:
         raise ManifestError(f"cannot resume {out}: {differs} differ from its run.json")
 
 
-def detect_one(detector, raw: pt.Raw, given: tuple[str | None, str | None]) -> Detection:
-    """Decode and detect: exactly what the latency timer covers. ``given``: from ``portion.texts``."""
+def detect_one(detector, raw: pt.Raw, given: tuple[str | None, str | None],
+               policy: Policy | None) -> tuple[Detection, tuple[int, int]]:
+    """Decode and detect: exactly what the latency timer covers. ``given``: from ``portion.texts``. Also gives the
+    page's size."""
     item = pt.to_item(raw, given)
     detection = detector.detect(item)
-    check_detection(detection, item.screenshot.size)
-    return detection
+    check_detection(detection, item.screenshot.size, policy)
+    return detection, item.screenshot.size
 
 
-def detect_many(detector, raws: list[pt.Raw], mode: str, threshold: float | None) -> list[dict]:
+def detect_many(detector, raws: list[pt.Raw], mode: str, threshold: float | None,
+                policy: Policy | None) -> list[dict]:
     if len(raws) > 1 and hasattr(detector, "detect_batch"):
         try:
             items = [pt.to_item(raw, pt.texts(raw, mode)) for raw in raws]
             found = detector.detect_batch(items)
             for item, detection in zip(items, found, strict=True):
-                check_detection(detection, item.screenshot.size)
-            return [predictions.scored(raw, d, threshold) for raw, d in zip(raws, found, strict=True)]
+                check_detection(detection, item.screenshot.size, policy)
+            return [predictions.scored(raw, d, item.screenshot.size, threshold)
+                    for raw, item, d in zip(raws, items, found, strict=True)]
         except Exception as exc:  # noqa: BLE001 - one bad item fails the whole batch; only that item is an error
             print(f"batch of {len(raws)} failed ({type(exc).__name__}): scoring it one by one", file=sys.stderr)
     rows = []
     for raw in raws:
         try:
-            rows.append(predictions.scored(raw, detect_one(detector, raw, pt.texts(raw, mode)), threshold))
+            rows.append(predictions.scored(raw, *detect_one(detector, raw, pt.texts(raw, mode), policy), threshold))
         except Exception as exc:  # noqa: BLE001 - a failed item is recorded, not fatal
             rows.append(predictions.failed(raw, exc))
     return rows
@@ -153,11 +160,13 @@ def item_path(out: Path, item_id: str) -> Path:
     return out / "items" / f"{hashlib.sha256(item_id.encode()).hexdigest()[:32]}.json"
 
 
-def reusable(out: Path, raw: pt.Raw, threshold: float | None) -> dict | None:
+def reusable(out: Path, raw: pt.Raw, threshold: float | None, policy: Policy | None) -> dict | None:
     try:
         row = json.loads(item_path(out, raw.id).read_text(encoding="utf-8"))
-        predictions.check_row(row, threshold)
-    except (FileNotFoundError, ValueError):
+        predictions.check_row(row, threshold, policy)
+        if row["size"] is not None and tuple(row["size"]) != pt.image_size(raw.screenshot):
+            return None
+    except (FileNotFoundError, ValueError, UnidentifiedImageError):  # the last: a scored page that is no image
         return None
     return row if (row["id"], row["input_sha256"]) == (raw.id, raw.input_sha256) else None
 
@@ -185,9 +194,11 @@ def finish(out: Path, name: str, rows: list[dict], summary: dict) -> None:
 
 
 def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path, *, root: Path | None = None,
-          device: str = "cpu", batch_size: int = 1, subset: bool = False) -> Path:
-    """Score every item and return the output folder. ``command``: ``calibrate``, ``evaluate`` or ``final``."""
+          device: str = "cpu", batch_size: int | None = None, subset: bool = False) -> Path:
+    """Score every item and return the output folder. ``command``: ``calibrate``, ``evaluate`` or ``final``.
+    ``batch_size``: the baseline's own if not given."""
     root = check_root(root)
+    batch_size = baseline.batch_size if batch_size is None else batch_size
     if batch_size < 1:
         raise ManifestError("the batch size must be at least 1")
     row, config = row_identity(baseline, mode, root)
@@ -210,7 +221,7 @@ def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path
         check_folder(out, run)  # again: another run may have used the folder before we got the lock
         if not (out / "run.json").exists():
             write_atomic(out / "run.json", json_bytes(run))
-        rows = _score_items(items, out, lambda: baseline.load(device, config), mode, threshold, batch_size)
+        rows = _score_items(items, out, lambda: baseline.load(device, config), mode, threshold, batch_size, baseline.tiles)
         errors = sum(r["status"] == "error" for r in rows)
         header = {"kind": "header", "run": run, "threshold": "inf" if threshold == math.inf else threshold,
                   "n_items": len(rows), "created_at": datetime.now(UTC).isoformat()}
@@ -220,13 +231,13 @@ def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path
 
 
 def _score_items(items: pt.Portion, out: Path, load: Callable[[], object], mode: str, threshold: float | None,
-                 batch_size: int) -> list[dict]:
+                 batch_size: int, policy: Policy | None) -> list[dict]:
     rows: dict[str, dict] = {}
 
     def pending() -> Iterator[pt.Raw]:
         for entry in items.entries:
             raw = items.read(entry)
-            row = reusable(out, raw, threshold)
+            row = reusable(out, raw, threshold, policy)
             if row is None:
                 yield raw
             else:
@@ -236,7 +247,7 @@ def _score_items(items: pt.Portion, out: Path, load: Callable[[], object], mode:
     for batch in batches(pending(), batch_size):
         if detector is None:
             detector = load()
-        for row in detect_many(detector, batch, mode, threshold):
+        for row in detect_many(detector, batch, mode, threshold, policy):
             write_atomic(item_path(out, row["id"]), (predictions.dumps(row) + "\n").encode())
             rows[row["id"]] = row
     return [rows[e.id] for e in items.entries]

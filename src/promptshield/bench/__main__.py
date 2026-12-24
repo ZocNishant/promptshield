@@ -50,7 +50,7 @@ def parser() -> argparse.ArgumentParser:
     for p in (calibrate, evaluate, timing, threshold, table, sheet, take, file, record):
         p.add_argument("--root", type=Path, help="only accepts the checkout this code was imported from")
     for p in (calibrate, evaluate):
-        p.add_argument("--batch-size", type=int, default=1)
+        p.add_argument("--batch-size", type=int, help="default: the baseline's own")
     calibrate.add_argument("--data", type=Path, required=True)
     evaluate.add_argument("--set", required=True, choices=portion.FOLDERS)
     evaluate.add_argument("--data", type=Path, help="default: the set's folder in data/phase2/")

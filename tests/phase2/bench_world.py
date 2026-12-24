@@ -264,7 +264,9 @@ def reseal(folder: Path, name: str, run: dict | None = None) -> None:
 
 
 def rows_of(out: Path) -> dict[str, dict]:
-    return {r["id"]: r for r in predictions.read(out / "predictions.jsonl")[1]}
+    path = out / "predictions.jsonl"
+    name = json.loads(path.read_text().partition("\n")[0])["run"]["baseline"]
+    return {r["id"]: r for r in predictions.read(path, baselines.REGISTRY[name].tiles)[1]}
 
 
 def cli(world, *args: str) -> int:

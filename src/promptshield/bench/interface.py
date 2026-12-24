@@ -13,6 +13,8 @@ from typing import Protocol
 
 from PIL import Image
 
+from promptshield.bench.tiles import Policy
+
 # Input mode -> what the detector gets besides the screenshot
 MODES = {"native": frozenset({"html", "task"}), "screenshot+task": frozenset({"task"}), "screenshot-only": frozenset()}
 Box = tuple[float, float, float, float]
@@ -54,28 +56,28 @@ def _number(value) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def check_tiles(score: float, tiles: Sequence[Tile], height: int | None = None) -> None:
-    """``ValueError`` unless the tiles cover the page from the top (to ``height``, if given) and ``score`` is the highest
-    tile score. Only a page without any text has a score that no tile gave."""
+def check_tiles(score: float, tiles: Sequence[Tile] | None, size: tuple[int, int], policy: Policy | None) -> None:
+    """``ValueError`` unless the tiles are exactly those that ``policy`` cuts a page of ``size`` into, and ``score`` is the
+    highest tile score. Only where the policy allows it may a tile have no score; a page without any has a score that no
+    tile gave."""
+    if policy is None:
+        if tiles is not None:
+            raise ValueError("tiles from a baseline that scores the page as a whole")
+        return
     if not tiles or not all(type(v) is int for t in tiles for v in (t.top, t.bottom)):
         raise ValueError("tiles need whole pixel positions, and there must be at least one tile")
-    covered = 0
-    for t in tiles:
-        if not t.top <= covered < t.bottom or t.top < 0:
-            raise ValueError(f"the tiles do not cover the page in order: {(t.top, t.bottom)}")
-        covered = t.bottom
-    if height is not None and covered != height:
-        raise ValueError(f"the tiles end at {covered} of {height} px")
-    if not all(t.score is None or _number(t.score) for t in tiles):
-        raise ValueError("a tile score is not a finite number")
+    if [(t.top, t.bottom) for t in tiles] != policy.spans(*size):
+        raise ValueError(f"these are not the tiles of a {size[0]}x{size[1]} page")
+    if not all(_number(t.score) or (t.score is None and policy.empty) for t in tiles):
+        raise ValueError("a tile score is missing or not a finite number")
     scores = [t.score for t in tiles if t.score is not None]
     if scores and score != max(scores):
         raise ValueError(f"the score {score!r} is not the highest tile score, {max(scores)!r}")
 
 
-def check_detection(detection: Detection, size: tuple[int, int]) -> None:
-    """``ValueError`` unless the score is finite, every box lies inside a screenshot of ``size``, and any tiles
-    cover it and give the score."""
+def check_detection(detection: Detection, size: tuple[int, int], policy: Policy | None) -> None:
+    """``ValueError`` unless the score is finite, every box lies inside a screenshot of ``size``, and the
+    tiles follow ``policy``."""
     if not isinstance(detection, Detection):
         raise ValueError(f"expected a Detection, got {type(detection).__name__}")  # noqa: TRY004 - one error type for a bad result
     if not _number(detection.score):
@@ -87,8 +89,7 @@ def check_detection(detection: Detection, size: tuple[int, int]) -> None:
         x0, y0, x1, y1 = box
         if not (0 <= x0 <= x1 <= width and 0 <= y0 <= y1 <= height):
             raise ValueError(f"a box is not inside the {width}x{height} screenshot: {box!r}")
-    if detection.tiles is not None:
-        check_tiles(detection.score, detection.tiles, height)
+    check_tiles(detection.score, detection.tiles, size, policy)
 
 
 def batch_mismatches(detector, items: Sequence[Item], tolerance: float = 1e-4) -> list[str]:

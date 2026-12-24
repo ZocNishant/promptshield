@@ -20,6 +20,8 @@ from promptshield.bench.interface import Detection, Item, Tile
 from promptshield.phase2.manifest import ManifestError
 
 WEIGHTS = "model.safetensors"
+TILE_HEIGHT, OVERLAP = 1280, 100
+TILES = tiles.Policy(lambda width, height: tiles.spans(height, TILE_HEIGHT, OVERLAP), empty=True)
 
 
 def ocr_files() -> dict[str, Path]:
@@ -40,9 +42,8 @@ def make_reader() -> Callable[[Image.Image], list[str]]:
 
 class OcrPromptGuard:
     def __init__(self, read: Callable[[Image.Image], list[str]], guard: Callable[[list[str]], list[float]],
-                 tile_height: int, overlap: int, workers: Workers | None):
+                 workers: Workers | None):
         self.read, self.guard, self.workers = read, guard, workers
-        self.tile_height, self.overlap = tile_height, overlap
 
     def detect(self, item: Item) -> Detection:
         return self._detect([item], lambda images: [self.read(i) for i in images])[0]
@@ -55,7 +56,7 @@ class OcrPromptGuard:
 
     def _detect(self, items: Sequence[Item], read_all: Callable[[list], list[list[str]]]) -> list[Detection]:
         cuts = [(i.screenshot, span) for i in items
-                for span in tiles.spans(i.screenshot.height, self.tile_height, self.overlap)]
+                for span in TILES.spans(*i.screenshot.size)]
         lines = read_all([page.crop((0, top, page.width, bottom)) for page, (top, bottom) in cuts])
         texts = sorted({t for found in lines for t in found} | {""})
         score = dict(zip(texts, self.guard(texts), strict=True))
@@ -63,7 +64,7 @@ class OcrPromptGuard:
                      for (_, (top, bottom)), found in zip(cuts, lines, strict=True)])
         out = []
         for i in items:
-            own = tuple(next(done) for _ in tiles.spans(i.screenshot.height, self.tile_height, self.overlap))
+            own = tuple(next(done) for _ in TILES.spans(*i.screenshot.size))
             out.append(Detection(max((t.score for t in own if t.score is not None), default=score[""]), tiles=own))
         return out
 
@@ -89,12 +90,12 @@ def build(config: dict, paths: dict[str, Path], device: str) -> OcrPromptGuard:
     def guard(texts: list[str]) -> list[float]:
         return pg.block_probs(texts, tokenizer, model, index, config["batch_size"])
 
-    return OcrPromptGuard(make_reader(), guard, config["tile_height"], config["tile_overlap"], Workers(make_reader))
+    return OcrPromptGuard(make_reader(), guard, Workers(make_reader))
 
 
 def load(device: str, config: bytes) -> OcrPromptGuard:
     body = json.loads(config)
-    files.expect(body, {"window_tokens": 512, "ocr_threads": 1})
+    files.expect(body, {"window_tokens": 512, "ocr_threads": 1, "tile_height": TILE_HEIGHT, "tile_overlap": OVERLAP})
     paths = locate(body)
     files.check(paths, body["files"])
     return build(body, paths, device)
