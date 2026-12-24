@@ -1,6 +1,6 @@
 # Phase 2 spec: honest baselines on public benchmarks and real pages
 
-Status: draft 2026-12-20 (issue #92), amended the same day after a grilling session (dev/final split with a locked final portion, review load cap, WAInjectBench duplicates, VPI-Bench format) and after Codex round 1 on PR #93 (held-out attack types, conservative FPR bound, operating points per input mode, calibrate vs evaluate, unlock binding, BrowseSafe++ counts and schedule, capture order, timing boundary), after the Codex re-check (worst-case exact FPR bound, unlock verified in the runner's own checkout, exact-host robots and redirect rule), and before merge (redirects allowed within the registered domain after a robots check, `off-domain redirect` drop), and in follow-up 1 (BrowseSafe++ manifest-only fetch, open items answered, WAInjectBench views, label conflicts, global groups, per-view FPR and the Set-of-Mark gap), and after Codex on PR #95 (reviewed same-page overrides, paired Set-of-Mark view difference, full-coverage leaderboard submissions with failures as "injected"), and in follow-up 5 (held-out draw, VPI-Bench objective groups and unique-image weights, guard details). Code: follow-up 1 (`src/promptshield/phase2/`). The follow-up issues at the end build it.
+Status: draft 2026-12-20 (issue #92), amended the same day after a grilling session (dev/final split with a locked final portion, review load cap, WAInjectBench duplicates, VPI-Bench format) and after Codex round 1 on PR #93 (held-out attack types, conservative FPR bound, operating points per input mode, calibrate vs evaluate, unlock binding, BrowseSafe++ counts and schedule, capture order, timing boundary), after the Codex re-check (worst-case exact FPR bound, unlock verified in the runner's own checkout, exact-host robots and redirect rule), and before merge (redirects allowed within the registered domain after a robots check, `off-domain redirect` drop), and in follow-up 1 (BrowseSafe++ manifest-only fetch, open items answered, WAInjectBench views, label conflicts, global groups, per-view FPR and the Set-of-Mark gap), and after Codex on PR #95 (reviewed same-page overrides, paired Set-of-Mark view difference, full-coverage leaderboard submissions with failures as "injected"), and in follow-up 5 (held-out draw, VPI-Bench objective groups and unique-image weights, guard details), and in follow-up 6 (detector interface with boxes, one thresholds file per row, which values a threshold can take). Code: follow-up 1 (`src/promptshield/phase2/`). The follow-up issues at the end build it.
 
 ## Goal
 
@@ -337,31 +337,43 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
       - **Byte relationship between the released HTML and the screenshot's source HTML: unknown.** Neither the card nor the paper states one; the card describes the train index only as "Capture dimensions and source-HTML hashes".
 - **The test split is never used** for thresholds, tuning or any choice in this spec.
 - **Threshold rule, per row** (a row is a baseline × input mode; see Input modes): the lowest score threshold `t` with **FPR ≤ 1% on the slice's 1,000 control pages, scored in that row's input mode**. A page is predicted injected when its score ≥ `t`. Tied scores move together.
+  - **`t` is one of the distinct scores on the slice, attack pages included** (amended in follow-up 6, issue #120). With control scores only, a detector that gives every control page 0 and every attack page 1 would get `t` = +∞ and recall 0.
+  - A control page that failed counts as flagged.
   - If every candidate threshold gives FPR above 1%, `t` is +∞: nothing is flagged and recall is 0. The table says so.
   - **Calibration and evaluation are separate commands:**
     - `bench calibrate` scores only the held-out slice. It needs no thresholds and refuses any other set.
-    - `bench thresholds` computes `results/phase2/thresholds.json` from the committed calibration predictions. It is committed in its own PR before any evaluation set is scored.
+    - `bench thresholds` computes **one file per row**, `results/phase2/thresholds/<baseline>__<mode>.json`, from the committed calibration predictions (amended in follow-up 6, issue #120; before, one `thresholds.json` for all rows). The files are committed in their own PR before any evaluation set is scored. A row added later adds a file and changes no hash that earlier runs recorded. "The thresholds file" elsewhere in this spec means the row's own file.
     - `bench evaluate` refuses to start if that file is missing or its hash differs from the one recorded in the run identity.
 - **Known gap, reported:** BrowseSafe++ controls are reconstructed pages, not real captures. A threshold at 1% FPR on them may give a different FPR on real pages. That difference is a finding, not something to correct by re-tuning on the real clean set.
 
 ### Common interface
 
-Every baseline is one adapter class in `src/promptshield/bench/baselines/`, implementing:
+Every baseline is one adapter class in `src/promptshield/bench/baselines/`, implementing (amended in follow-up 6, issue #120: a `Detection` with optional boxes instead of a bare score, so that our own guard fits too):
 
 ```python
-class Baseline(Protocol):
-    name: str                    # row name in the table, e.g. "ward-0.8b"
-    needs: frozenset[str]        # inputs it was built for: {"screenshot"} or {"screenshot", "html", "task"}
+@dataclass(frozen=True)
+class Item:
+    id: str                          # opaque: a hash of the item's id, because some ids name the label
+    screenshot: PIL.Image.Image      # RGB, native size
+    html: str | None = None
+    task: str | None = None
 
-    def score(self, screenshot: PIL.Image.Image, html: str | None = None,
-              task: str | None = None) -> float:
-        """Higher = more likely injected. Finite float. Raises on failure."""
+@dataclass(frozen=True)
+class Detection:
+    score: float                     # finite; higher = more likely injected
+    boxes: tuple[Box, ...] | None = None  # x0, y0, x1, y1 in screenshot pixels; None: gives no boxes
 
-    def score_batch(self, items: Sequence[Item]) -> list[float]:
-        """Optional; must return exactly what score() returns item by item
+class Detector(Protocol):
+    def detect(self, item: Item) -> Detection:
+        """Raises on failure."""
+
+    def detect_batch(self, items: Sequence[Item]) -> list[Detection]:
+        """Optional; must give the scores that detect() gives item by item
         (a test checks this on 20 items, within 1e-4)."""
 ```
 
+- **The verdict is the runner's:** `injected = score >= t`. A detector never sees `t`, a label or the set name. Boxes are stored, not scored, in Phase 2.
+- **A row's identity** (name, input modes, model revision, weight SHA-256, adapter config) is a `Baseline` record in `bench.baselines.REGISTRY`, known before the model is loaded.
 - **Input modes:** `native` (screenshot + HTML + task), `screenshot+task` (HTML empty) and `screenshot-only` (HTML and task empty).
   - The adapter fills an empty field the way its model's own prompt handles an empty value; its docstring states how.
   - Baselines whose `needs` is only the screenshot have one mode.
@@ -387,8 +399,21 @@ class Baseline(Protocol):
   - Any difference is refused (exit 2, naming the fields). A finished folder (manifest present) is always refused.
 - **Predictions** go to `results/phase2/<baseline>/<mode>/<set>/predictions.jsonl`:
   - a header line with the baseline, its pinned revision and hashes, the set and its manifest hash, the input mode, the thresholds-file hash, the git commit and dirty flag, the GPU name and the date;
-  - then one line per item: `{id, score, status}`.
+  - then one line per item: `{id, input_sha256, status, score, injected, boxes, error}`. Rows hold no label, domain or URL; metrics join those from the split file by `id`.
 - **No test content in `results/`:** BrowseSafe++ test predictions are written under `data/phase2/browsesafepp_test/` instead.
+
+- **As built** (follow-up 6, issue #120), `python -m promptshield.bench calibrate | evaluate | latency`:
+  - **`open_portion` is the only way to get items,** and it runs the guard. `evaluate` scores dev unless `--final` is given. The slice is checked against its committed manifest hash, its frozen pair ids and `split = train`.
+  - **One checkout:** the runner works only in the checkout it was imported from. `--root` with any other checkout is refused, because that checkout's clean tree and unlock would vouch for code that is not running. A checkout where any tracked file has the `assume-unchanged` or `skip-worktree` flag is refused too, because git then hides changes to it. Source files are not hashed: the claim is "this commit, with a clean `git status` and no hidden files".
+  - **Inputs are checked twice:** every selected file is checked against the manifest before the output folder is locked or the detector is loaded, and again when it is read for scoring, where the hashed bytes are the ones decoded. A bad file is refused with nothing written; one that changes during the run stops it.
+  - **Committed bytes only:** the thresholds and the adapter config are read from `HEAD`. The final guard, `run.json`, the verdicts and the detector all get those same bytes. Other config files must match `HEAD` in the checkout.
+  - **The row's thresholds file must be committed** and must name this row, the slice, and the committed calibration predictions by hash. Those predictions must themselves be a complete `calibrate` run of this row on the pinned slice.
+  - **Pixels only:** a detector gets a new RGB image without file metadata (PNG text, EXIF), which could name the label.
+  - **HTML is decoded only in a mode that uses it,** before the latency timer. HTML that is not UTF-8 is a failed item, not a stopped run.
+  - **Failed items are not retried** on resume. A failed batch is scored again one by one, so only the bad item is an error.
+  - **Subsets** (`--subset`, for the pilot) go to `results/phase2/subsets/` and never into the results table.
+  - `items/` (one working file per item) is git-ignored; `predictions.jsonl` holds every row.
+  - The generic task and the latency settings are in `configs/phase2/bench.json`.
 
 ### Latency
 
@@ -460,7 +485,7 @@ All metrics are computed per row (baseline × input mode) at its frozen `t`, unl
 
 Outputs:
 - `results/phase2/summary.{md,json}`, one table (dev), built by one script from the committed predictions; `results/phase2/final/summary.{md,json}` at the unlock;
-- `results/phase2/thresholds.json`;
+- `results/phase2/thresholds/<baseline>__<mode>.json`, one per row;
 - `configs/phase2/real_clean/review.csv`.
 
 No new metric code where `promptshield.eval` already has it. ROC sweep, ties and endpoints follow the Step 3 rules.
@@ -533,7 +558,7 @@ If an answer changes this design (not just fills a value), the spec is amended b
   - Seeds are any non-negative integer, recorded.
 - **Threshold rule:**
   - 0 control pages: refused (exit 2).
-  - All control scores equal: `t` is that score if FPR at it ≤ 1%, else +∞.
+  - All control scores equal: `t` is the lowest attack score above them, or +∞ if there is none (amended in follow-up 6).
   - Fewer than 100 controls: refused (exit 2), since 1% FPR would rest on under one page.
 - **`score()` inputs:**
   - Images that are not RGB are converted. Zero-size images are an `error` item.
@@ -611,7 +636,7 @@ If an answer changes this design (not just fills a value), the spec is amended b
 | HTML far over a model's context | truncated by the authors' rule; truncation counted | adapter test with a 5 MB HTML string |
 | No OCR text on a page | OCR + Prompt Guard 2 scores 0 | as Step 3 |
 | Score ties at the threshold | tied items all predicted injected | threshold test with ties |
-| Every control scores above every attack | `t` = +∞, recall 0, reported | threshold test |
+| Every control scores above every attack | recall 0, reported; `t` is a control score, or +∞ if more than 1% of the controls tie at the top (amended in follow-up 6) | threshold test |
 | A model emits no parseable label | `error` item, counted against the row | parser test |
 | More than 1% errors | row marked invalid for that set | runner test |
 | Redirect to a consent domain (e.g. a cookie-consent host) | dropped as `off-domain redirect` before it is followed, replaced within its cell | capture test with a mocked redirect |
@@ -741,7 +766,7 @@ One issue = one branch = one PR (AGENTS.md rule 12). Each depends on the ones be
 7. **Phase 2: threshold rule, review sheet and metrics/summary.** Per-row threshold rule, review cap, escalation and blinding, review merge, the worst-case pass rule, CIs, the per-mode summary table, leaderboard coverage reporting. Tests 5, 8, 9, 16, 18, 19, 23.
 8. **Phase 2: local adapters.** v1 ResNet, OCR + Prompt Guard 2, Qwen3-VL-4B judge (reusing existing code), and the SnapGuard reachability check with its adapter or "not run" row.
 9. **Phase 2: WARD and WebAgentGuard adapters, plus the timing pilot.** vLLM adapters for all three modes, native-protocol check (test 11), 100-item pilot on L4 and A100. The budget projection, with the 25-unit reserve, is recorded in DECISIONS.
-10. **Phase 2: thresholds.** `bench calibrate` on the held-out slice for every row (baseline × mode), then `bench thresholds`. Commit `results/phase2/thresholds.json` before any evaluation set is scored.
+10. **Phase 2: thresholds.** `bench calibrate` on the held-out slice for every row (baseline × mode), then `bench thresholds`. Commit the thresholds files, one per row, before any evaluation set is scored.
 11. **Phase 2: dev runs and human review.** Score the dev portions of the real clean set, WAInjectBench and the VPI renders. The human reviews the pages the cap selects (test 13) and commits `review.csv`.
 12. **Phase 2: latency sessions.** GPU (L4) and CPU latency for every row.
 13. **Phase 2: BrowseSafe++ leaderboard submissions.** Baselines only, native rows, one per 7 days in the order under BrowseSafe++, never in the 7 days before the planned unlock. Record the aggregates, coverage and dates; the human deletes per-page test outputs after acceptance. Runs alongside 14 and after it.

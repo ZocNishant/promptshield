@@ -201,3 +201,15 @@ def test_vpibench_fetch_keeps_hub_cache_out_of_the_verified_root(tmp_path, monke
         verify(root, body)
     with pytest.raises(ManifestError, match="overwrite"):
         fetch.fetch_vpibench(staging, src)
+
+
+def test_a_null_sha256_needs_a_git_blob(tmp_path):
+    path = tmp_path / "m.json"
+    for entry, ok in (({"sha256": None, "git_blob": "ab"}, True), ({"sha256": "ab"}, True), ({"sha256": None}, False),
+                      ({"sha256": None, "git_blob": None}, False), ({"sha256": [], "git_blob": "ab"}, False)):
+        path.write_text(json.dumps({"n_files": 1, "files": [{"path": "a", "size": 1} | entry]}))
+        if ok:
+            assert read_manifest(path)["files"][0]["path"] == "a"
+        else:
+            with pytest.raises(ManifestError, match="m.json"):
+                read_manifest(path)

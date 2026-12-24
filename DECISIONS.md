@@ -2522,3 +2522,33 @@ Format:
 
 - **Decision (the human's):** the diff-read note (baseline → head, who read it) goes in a PR comment. The Human review block is removed from the PR template. This replaces the block named in the review policy entry (issue #115); the rest of that policy is unchanged.
 - **Where:** AGENTS.md, Definition of done and Lesson 3; the PR template.
+
+## 2026-12-23 — Phase 2 runner: interface and thresholds, spec changes (issue #120, follow-up 6)
+
+- **Decided by the human: one thresholds file per row (spec change).** `results/phase2/thresholds/<baseline>__<mode>.json` replaces the single `results/phase2/thresholds.json`. Every run records the hash of its thresholds file, so with one shared file a row added later (SnapGuard, our own guard) would change the hash that earlier runs recorded.
+- **Decided by the human: a threshold can be any distinct score on the held-out slice, attack pages included (spec change).** The rule is still the lowest `t` with FPR ≤ 1% on the slice's control pages. With control scores only, a detector that gives every control page 0 and every attack page 1 would get `t` = +∞ and recall 0. Two edge cases in the spec follow from this and are corrected there (all control scores equal; every control above every attack).
+- **Source of the thresholds, unchanged:** the BrowseSafe++ held-out slice, from the **train** split (`MANIFEST.json` `f5364eb8878e2e519fcb90a04ed3e52c08b2736a295b993178d3c79563c81742`), never the test split and never our dev or final portions.
+- **Detector interface (spec change, approved in #120):** `detect(item)` returns a score and optional boxes; the runner makes the verdict. Phase 2 stores boxes and does not score them.
+- **Added by the agent while building:**
+  - **Opaque ids:** a detector gets a hash of the item's id, because WAInjectBench and slice ids name the label (`malicious/…`, `00435_benign`).
+  - **Thresholds must be committed:** the guard's clean-tree check lets untracked files under `results/` pass, so the runner reads the thresholds file, and the calibration predictions it names, from `HEAD`.
+  - **A failed item is never dropped (stated at the human's request).** It is recorded in `predictions.jsonl` with `status: error`, and the follow-up 7 metrics count it against the detector: a failed attack page is a miss, a failed clean page is a false alarm (`predictions.flagged`).
+  - **Failed items are not retried on resume.** Retrying only failures would favour the detector.
+  - **Name, modes and hashes sit in a `Baseline` record,** not on the detector, so a run is refused before a model is loaded.
+  - **Latency** checks the full dev real-clean manifest and draws its 100 pages from it, which is stricter than the declared subset proposed in #120. The CPU stop at 60 s per call applies to every row, not only the VLMs.
+
+## 2026-12-23 — Phase 2 runner: Codex round 1 on PR #121 (0bba58f, one P1, six P2s, fixed)
+
+- **P1, one checkout:** the root is the checkout the package was imported from; a different `--root` is refused before any guard or output. Before, code from checkout A could score final data on the clean tree and unlock of checkout B.
+- **Same bytes for guard and scoring:** the final guard gets the row built from the committed adapter config and thresholds, not `make_row`'s hashes of the checkout's files. `load(device, config)` hands the detector the committed config bytes. **Added by the agent:** `bench.json`, `manifests.json` and the split and capture files that the dev guard reads from the checkout must equal `HEAD`.
+- **Calibration bound to its row:** the predictions that a thresholds file names must be a complete `calibrate` run of the same row on the pinned slice. Before, only their digest was checked, and their path does not name the model revision.
+- **Pixels only:** detectors get a new RGB image. PNG text and EXIF used to survive the conversion. Whether any dataset image holds such text was not checked.
+- **Preflight:** every selected input is checked before the lock and the model load; the check at read time stays.
+- **Malformed manifests** are a `ManifestError` naming the file (fixed in `phase2.manifest.read_manifest`, so the guards and the other Phase 2 tools get it too).
+- **HTML decoding** happens only in a mode that uses HTML, and a failure is a recorded item error that a resume reuses. In a latency run such an item has no time.
+
+## 2026-12-23 — Phase 2 runner: Codex re-check on PR #121 (367c235, no P1, three P2s, fixed)
+
+- **Hidden changes are refused, sources are not hashed (the human's choice).** The runner exits 2 if any tracked file has the `assume-unchanged` or `skip-worktree` flag (`git ls-files -v`), since `git status` then calls the tree clean whatever the file holds. A sparse checkout sets `skip-worktree`, so it is refused as well. Lesson 8 now says only what is enforced.
+- **Manifest hashes:** `read_manifest` accepts a `sha256` that is a string, or `null` for an entry with a `git_blob` string. Anything else is a `ManifestError`.
+- **Prediction ids** must be strings; a calibration file with any other id is refused by name before the detector is loaded or anything is written.
