@@ -2532,6 +2532,7 @@ Format:
 - **Added by the agent while building:**
   - **Opaque ids:** a detector gets a hash of the item's id, because WAInjectBench and slice ids name the label (`malicious/…`, `00435_benign`).
   - **Thresholds must be committed:** the guard's clean-tree check lets untracked files under `results/` pass, so the runner reads the thresholds file, and the calibration predictions it names, from `HEAD`.
+  - **A failed item is never dropped (stated at the human's request).** It is recorded in `predictions.jsonl` with `status: error`, and the follow-up 7 metrics count it against the detector: a failed attack page is a miss, a failed clean page is a false alarm (`predictions.flagged`).
   - **Failed items are not retried on resume.** Retrying only failures would favour the detector.
   - **Name, modes and hashes sit in a `Baseline` record,** not on the detector, so a run is refused before a model is loaded.
   - **Latency** checks the full dev real-clean manifest and draws its 100 pages from it, which is stricter than the declared subset proposed in #120. The CPU stop at 60 s per call applies to every row, not only the VLMs.

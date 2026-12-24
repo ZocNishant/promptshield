@@ -419,6 +419,24 @@ def test_a_failed_item_is_recorded_and_the_run_goes_on(world, capsys):
     assert "batch of 4 failed (RuntimeError)" in capsys.readouterr().err
 
 
+def test_a_failed_item_is_in_the_output_and_counts_against_the_detector(world):
+    class Fails(MockDetector):
+        def detect(self, item):
+            raise RuntimeError("x")
+
+    world.calibrated()
+    world.detector = Fails()
+    out = world.score("evaluate")
+    rows = rows_of(out)
+    assert set(rows) == set(WAIN["dev"])  # none dropped
+    assert {r["status"] for r in rows.values()} == {"error"}
+    counted = {i: predictions.flagged(r, attack=i.startswith("malicious/")) for i, r in rows.items()}
+    assert counted == {"malicious/popup/1.png": False, "malicious/popup/2.png": False,  # missed
+                       "benign/screenshot/1.png": True}  # a false alarm
+    done = json.loads((out / "manifest.json").read_text())
+    assert (done["n_items"], done["n_errors"]) == (3, 3)
+
+
 def fail_slice_page(world, entry: str) -> None:
     put(world.base / f"browsesafepp_heldout/screenshots/00/{entry}.jpg", png(1, FAIL))
     pin_slice(world.base, world.root)
