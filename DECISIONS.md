@@ -2517,3 +2517,8 @@ Format:
   - real clean: `pages/*.png`, `pages/*.html`, `records/*.json`, `run.json`;
   - WAInjectBench: `benign/**/*.png`, `malicious/**/*.png`, `malicious/**/*.jpg`;
   - VPI-Bench: `pages/*.png`, `pages/*.html`, `cases.json`.
+
+## 2026-12-23 — Diff-read note goes in a PR comment; Human review block removed (issue #118)
+
+- **Decision (the human's):** the diff-read note (baseline → head, who read it) goes in a PR comment. The Human review block is removed from the PR template. This replaces the block named in the review policy entry (issue #115); the rest of that policy is unchanged.
+- **Where:** AGENTS.md, Definition of done and Lesson 3; the PR template.
