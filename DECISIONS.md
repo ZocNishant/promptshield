@@ -2579,3 +2579,23 @@ Format:
   - **Limit of the check:** a failed call has no time, so an early stop on one is accepted without proof that it was slow.
 - **Invalid sets mark the diagnostics:** each oracle and AUROC value names the invalid sets that went into it, in the JSON and struck through in the table. The oracle's recall on one attack set does not depend on the other: only the clean scores decide which pages it flags.
 - **P3:** the paired warning is shown beside the Set-of-Mark recalls, and a hidden interval shows its image and group counts.
+
+## 2026-12-24 — Phase 2 review sheet, final summary and leaderboard recording (issue #123, follow-up 7b)
+
+- **Decided by the human (all seven points of #123 as proposed):**
+  1. **No URL on the review sheet,** only the screenshot. A URL gives away the set and invites judging the site instead of the page.
+  2. **One review file per sheet,** `configs/phase2/review/<portion>-<n>.csv`, keyed by set and id. No committed verdict is ever rewritten.
+  3. **Errors give the number of pages and never name them.** A list would tell the reviewer which pages were flagged.
+  4. **The review load counts rows, not baselines:** 8 rows, at worst about 900 pages on dev and 1,200 on final. **The human reviews all of it, for all 8 rows.** The sample size is not lowered for any row, and nothing is sampled after results are seen.
+  5. **The 150 / 300 minimum of unflagged pages is for real clean only;** WAInjectBench gets the 20%.
+  6. **Every row is submitted under the leaderboard's `screenshot` view,** and the description says what else it reads.
+  7. **Scoring the BrowseSafe++ test split is its own issue** (#125), before follow-up 13. Nothing did it.
+- **Also decided by the human:** the hidden-HTML limitation (the reviewer sees only the screenshot, so a flag for injection text hidden in the HTML counts as a false alarm) is printed beside the native rows in the tables, not only in the notes.
+- **Added by the agent while building:**
+  - **One seeded page order for all rows.** Each row's sample is still random, samples overlap, and a row scored later leaves earlier samples unchanged.
+  - **`unusable` needs a reason too,** since it also removes a page for every row.
+  - **An answer file names its sheet,** so the answers of one sheet cannot be imported for another.
+  - **Planned sets on final:** an ablation without HTML and task needs no VPI-Bench run, as in the spec's list of rows.
+  - **A breakdown group whose pages are all removed** shows "no pages left" instead of stopping the summary.
+  - **`bench.scored`** reads and checks the runs for both the sheet and the table, so they cannot disagree on what was scored.
+  - **`review.json` and `leaderboard.json` are separate from `bench.json`,** whose hash is part of every run's identity.

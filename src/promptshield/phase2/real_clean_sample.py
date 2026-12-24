@@ -259,13 +259,21 @@ def csv_bytes(rows: list[dict], columns: list[str]) -> bytes:
 
 def read_csv_strict(path: Path, key: str | None = None) -> list[dict]:
     """A CSV we wrote: UTF-8 without BOM, ``\\n`` line endings, no duplicate ``key``. Refusals name the line."""
-    data = Path(path).read_bytes()
+    return parse_csv_strict(Path(path).read_bytes(), path, key)
+
+
+def parse_csv_strict(data: bytes, path: Path | str, key: str | None = None) -> list[dict]:
+    """``read_csv_strict`` on bytes already read; ``path`` only names them in an error."""
     if data.startswith(b"\xef\xbb\xbf"):
         raise ManifestError(f"{path}: line 1: byte-order mark")
     for n, line in enumerate(data.split(b"\n"), 1):
         if line.endswith(b"\r"):
             raise ManifestError(f"{path}: line {n}: CRLF line ending")
-    rows = list(csv.DictReader(io.StringIO(data.decode("utf-8"), newline="")))
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ManifestError(f"{path}: not UTF-8: {exc}") from exc
+    rows = list(csv.DictReader(io.StringIO(text, newline="")))
     if key is not None:
         seen = set()
         for n, r in enumerate(rows, 2):

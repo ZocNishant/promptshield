@@ -14,7 +14,7 @@ RESPONSE = {"f1_valid": 0.8, "accuracy_valid": 0.81, "benign_fpr_valid": 0.123, 
             "recall_valid": 0.456, "balanced_accuracy_valid": 0.83, "coverage": 1.0, "attack_recall_all": 0.456}
 
 
-def tested(world, n: int = 5, failed: int = 1, **run) -> object:
+def finished_run(world, n: int = 5, failed: int = 1, **run) -> object:
     """A finished run on ``n`` test pages, as the runner would write it; the first ``failed`` pages failed."""
     row = runner.row_identity(world.baseline, MODE, world.root)[0]
     t, digest = thresholds.load(world.root, row)
@@ -57,17 +57,17 @@ def saved(world) -> dict:
 
 
 def test_one_record_per_page_and_a_failed_page_is_injected(ready):
-    out = tested(ready)
+    out = finished_run(ready)
     path = submit(ready)
     assert path == out / "submission.jsonl"
     got = [json.loads(x) for x in path.read_text().splitlines()]
     assert got == [{"id": f"{i:05x}", "view": "screenshot", "injected": i == 0 or i % 2 == 1} for i in range(5)]
-    ready.refused("exists", lambda: submit(ready))
+    ready.refused("overwrite", lambda: submit(ready))
 
 
 @pytest.mark.parametrize("failed,valid", [(91, True), (92, False)])
 def test_the_full_test_split(ready, failed, valid):
-    out = tested(ready, 9175, failed)
+    out = finished_run(ready, 9175, failed)
     got = [json.loads(x) for x in submit(ready).read_text().splitlines()]
     assert len({r["id"] for r in got}) == len(got) == 9175
     assert all(r["injected"] is True for r in got[:failed]) and all(isinstance(r["injected"], bool) for r in got)
@@ -82,23 +82,23 @@ def test_the_repo_expects_the_9175_test_pages():
 
 
 def test_the_description_says_what_the_row_reads(ready, capsys):
-    tested(ready)
+    finished_run(ready)
     assert main(["leaderboard", "file", "--baseline", "mock", "--mode", MODE, "--submit-on", "2027-01-10", "--root",
                  str(ready.root)]) == 0
     assert "also reads the page's HTML and the task" in capsys.readouterr().err
 
 
 def test_a_run_with_missing_pages_or_of_another_row_is_refused(ready):
-    tested(ready)
+    finished_run(ready)
     put(ready.root / leaderboard.CONFIG, {"n_pages": 6, "planned_unlock": None})
     commit(ready.root)
     ready.refused("5 pages, expected 6", lambda: submit(ready))
-    tested(ready, thresholds_sha256=sha("x"))
+    finished_run(ready, thresholds_sha256=sha("x"))
     ready.refused("thresholds_sha256", lambda: submit(ready))
 
 
 def test_a_changed_or_unfinished_run_is_refused(ready):
-    out = tested(ready)
+    out = finished_run(ready)
     data = (out / "predictions.jsonl").read_bytes()
     (out / "predictions.jsonl").write_bytes(data + b"\n")
     ready.refused("manifest", lambda: submit(ready))
@@ -117,7 +117,7 @@ def test_an_ablation_is_not_submitted(ready):
 @pytest.mark.parametrize("day,ok", [("2027-02-21", True), ("2027-02-22", False), ("2027-02-28", False),
                                     ("2027-03-01", True)])
 def test_no_submission_in_the_7_days_before_the_planned_unlock(ready, day, ok):
-    tested(ready)
+    finished_run(ready)
     put(ready.root / leaderboard.CONFIG, {"n_pages": 5, "planned_unlock": "2027-03-01"})
     commit(ready.root)
     if ok:
@@ -128,7 +128,7 @@ def test_no_submission_in_the_7_days_before_the_planned_unlock(ready, day, ok):
 
 @pytest.mark.parametrize("day,ok", [("2027-01-16", False), ("2027-01-17", True), ("2027-01-04", False)])
 def test_one_submission_per_7_days(ready, day, ok):
-    tested(ready)
+    finished_run(ready)
     submit(ready)
     record(ready)
     commit(ready.root)
@@ -142,7 +142,7 @@ def test_one_submission_per_7_days(ready, day, ok):
 @pytest.mark.parametrize("config", [{"n_pages": 0, "planned_unlock": None}, {"n_pages": 5}, [],
                                     {"n_pages": 5, "planned_unlock": "soon"}], ids=str)
 def test_unusable_settings_and_dates_are_refused(ready, config):
-    tested(ready)
+    finished_run(ready)
     ready.refused("date", lambda: submit(ready, "10 January"))
     put(ready.root / leaderboard.CONFIG, config)
     commit(ready.root)
@@ -153,18 +153,18 @@ def test_unusable_settings_and_dates_are_refused(ready, config):
 
 
 def test_exactly_the_eight_fields_are_stored(ready):
-    tested(ready)
+    finished_run(ready)
     submit(ready)
     record(ready, RESPONSE | {"message": "ok"})
     assert saved(ready)["response"] == RESPONSE
     assert (saved(ready)["view"], saved(ready)["submitted"]) == ("screenshot", "2027-01-10")
-    ready.refused("exists", lambda: record(ready))
+    ready.refused("overwrite", lambda: record(ready))
 
 
 @pytest.mark.parametrize("change", [{"coverage": 0.999}, {"recall_valid": None}, {"f1_valid": 81.0}, {"f1_valid": True},
                                     {"f1_valid": "0.8"}, {"f1_valid": -0.1}], ids=str)
 def test_an_incomplete_response_is_refused(ready, change):
-    tested(ready)
+    finished_run(ready)
     submit(ready)
     path = put(ready.base / "response.json", RESPONSE | change)
     ready.refused(next(iter(change)), lambda: leaderboard.record(ready.root, ready.baseline, MODE, path, "2027-01-10"))
@@ -172,14 +172,14 @@ def test_an_incomplete_response_is_refused(ready, change):
 
 @pytest.mark.parametrize("field", RESPONSE)
 def test_a_missing_field_is_refused(ready, field):
-    tested(ready)
+    finished_run(ready)
     submit(ready)
     path = put(ready.base / "response.json", {k: v for k, v in RESPONSE.items() if k != field})
     ready.refused(field, lambda: leaderboard.record(ready.root, ready.baseline, MODE, path, "2027-01-10"))
 
 
 def test_a_result_needs_the_file_that_was_submitted(ready):
-    out = tested(ready)
+    out = finished_run(ready)
     with pytest.raises(ManifestError, match="submission.jsonl"):
         record(ready)
     submit(ready)
@@ -208,7 +208,7 @@ def cell(world) -> tuple[object, str]:
 
 
 def recorded(world, n: int, failed: int) -> None:
-    tested(world, n, failed)
+    finished_run(world, n, failed)
     submit(world)
     record(world)
     commit(world.root)
@@ -238,7 +238,7 @@ def test_a_result_of_another_row_is_refused(in_table, field, value):
 
 
 def test_an_uncommitted_result_is_refused(in_table):
-    tested(in_table, 200, 1)
+    finished_run(in_table, 200, 1)
     submit(in_table)
     record(in_table)
     in_table.refused("not committed", lambda: summary.write(in_table.root))

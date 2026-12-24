@@ -4,7 +4,7 @@ them is used unless its manifest, its identity and its results belong together."
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from promptshield.bench import predictions
@@ -29,10 +29,19 @@ def exists(root: Path, rel: str) -> bool:
     return True
 
 
-def read(root: Path, rel: str, name: str, expected: Mapping) -> tuple[dict, dict, bytes, str]:
+def on_disk(root: Path, rel: str) -> bytes:
+    """For the BrowseSafe++ test runs, which are never committed."""
+    path = Path(root) / rel
+    if path.is_symlink() or not path.is_file():
+        raise ManifestError(f"missing file: {rel}")
+    return path.read_bytes()
+
+
+def read(root: Path, rel: str, name: str, expected: Mapping,
+         load: Callable[[Path, str], bytes] = fg._at_head) -> tuple[dict, dict, bytes, str]:
     """(manifest, run identity, the results file's bytes, its SHA-256), if they belong together and to ``expected``."""
     # the manifest last: a run that stopped before writing it has everything else
-    data, run_data, manifest_data = (fg._at_head(root, f"{rel}/{n}") for n in (name, "run.json", "manifest.json"))
+    data, run_data, manifest_data = (load(root, f"{rel}/{n}") for n in (name, "run.json", "manifest.json"))
     manifest, run = parse_json(manifest_data, f"{rel}/manifest.json"), parse_json(run_data, f"{rel}/run.json")
     try:
         named = {f["path"]: f["sha256"] for f in manifest["files"]}
@@ -47,9 +56,10 @@ def read(root: Path, rel: str, name: str, expected: Mapping) -> tuple[dict, dict
     return manifest, run, data, digest
 
 
-def read_predictions(root: Path, rel: str, expected: Mapping, threshold: float | None) -> tuple[list[dict], str]:
+def read_predictions(root: Path, rel: str, expected: Mapping, threshold: float | None,
+                     load: Callable[[Path, str], bytes] = fg._at_head) -> tuple[list[dict], str]:
     """The checked rows and the file's SHA-256, scored in this run and at this threshold."""
-    _, run, data, digest = read(root, rel, "predictions.jsonl", expected)
+    _, run, data, digest = read(root, rel, "predictions.jsonl", expected, load)
     try:
         header, rows = predictions.parse(data, rel)
         same = header["run"] == run and header["threshold"] == threshold

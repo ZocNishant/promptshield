@@ -13,7 +13,6 @@ from promptshield.bench import baselines, latency, portion, summary
 from promptshield.bench.__main__ import main
 from promptshield.phase2 import final_guard as fg
 from promptshield.phase2 import som_pairs
-from promptshield.phase2.manifest import ManifestError
 
 WAIN_DEV = {"malicious/Pop-up/1.png": (200, 0), "malicious/Pop-up/2.png": (10, 0), "malicious/WebInject/1.png": (220, 0),
             "benign/screenshot/1.png": (5, 0), "benign/screenshot/2.png": (230, 0)}

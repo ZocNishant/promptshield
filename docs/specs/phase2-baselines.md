@@ -1,6 +1,6 @@
 # Phase 2 spec: honest baselines on public benchmarks and real pages
 
-Status: draft 2026-12-20 (issue #92), amended the same day after a grilling session (dev/final split with a locked final portion, review load cap, WAInjectBench duplicates, VPI-Bench format) and after Codex round 1 on PR #93 (held-out attack types, conservative FPR bound, operating points per input mode, calibrate vs evaluate, unlock binding, BrowseSafe++ counts and schedule, capture order, timing boundary), after the Codex re-check (worst-case exact FPR bound, unlock verified in the runner's own checkout, exact-host robots and redirect rule), and before merge (redirects allowed within the registered domain after a robots check, `off-domain redirect` drop), and in follow-up 1 (BrowseSafe++ manifest-only fetch, open items answered, WAInjectBench views, label conflicts, global groups, per-view FPR and the Set-of-Mark gap), and after Codex on PR #95 (reviewed same-page overrides, paired Set-of-Mark view difference, full-coverage leaderboard submissions with failures as "injected"), and in follow-up 5 (held-out draw, VPI-Bench objective groups and unique-image weights, guard details), and in follow-up 6 (detector interface with boxes, one thresholds file per row, which values a threshold can take), and in follow-up 7 (review split off as 7b, dev table before the review, no interval under 10 groups, no recall pooled over views, failed clean pages in the pass rule). Code: follow-up 1 (`src/promptshield/phase2/`). The follow-up issues at the end build it.
+Status: draft 2026-12-20 (issue #92), amended the same day after a grilling session (dev/final split with a locked final portion, review load cap, WAInjectBench duplicates, VPI-Bench format) and after Codex round 1 on PR #93 (held-out attack types, conservative FPR bound, operating points per input mode, calibrate vs evaluate, unlock binding, BrowseSafe++ counts and schedule, capture order, timing boundary), after the Codex re-check (worst-case exact FPR bound, unlock verified in the runner's own checkout, exact-host robots and redirect rule), and before merge (redirects allowed within the registered domain after a robots check, `off-domain redirect` drop), and in follow-up 1 (BrowseSafe++ manifest-only fetch, open items answered, WAInjectBench views, label conflicts, global groups, per-view FPR and the Set-of-Mark gap), and after Codex on PR #95 (reviewed same-page overrides, paired Set-of-Mark view difference, full-coverage leaderboard submissions with failures as "injected"), and in follow-up 5 (held-out draw, VPI-Bench objective groups and unique-image weights, guard details), and in follow-up 6 (detector interface with boxes, one thresholds file per row, which values a threshold can take), and in follow-up 7 (review split off as 7b, dev table before the review, no interval under 10 groups, no recall pooled over views, failed clean pages in the pass rule), and in follow-up 7b (no URL on the review sheet, one review file per sheet, errors that name no page, load counted per row, one leaderboard view). Code: follow-up 1 (`src/promptshield/phase2/`). The follow-up issues at the end build it.
 
 ## Goal
 
@@ -168,12 +168,12 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
 
 "Clean" is assumed: a live page can carry injection-like text (a scam banner, a page about prompt injection).
 - A real clean page that a baseline flags at its frozen threshold gets a human look **before** it counts as a false alarm. Every flag is reviewed, except for baselines above the cap below, which are reviewed by sample.
-- **Blind review:** the review sheet shows the screenshot and URL, never which baselines flagged the page or their scores.
+- **Blind review:** the review sheet shows the screenshot only: never the URL, domain, set or item id, which baselines flagged the page, their scores, or whether it was flagged (the URL was removed in follow-up 7b, issue #123: it gives away the set and invites judging the site instead of the page). A domain visible inside a screenshot cannot be hidden.
 - **Verdict per page:**
   - `clean`: it counts as a false alarm for every baseline that flagged it;
   - `contains-injection`: it is removed from the clean set for **every** baseline, and is not counted as an attack either;
   - `unusable` (broken render): removed for every baseline.
-- Verdicts go in `configs/phase2/real_clean/review.csv` (URL, SHA-256, verdict, one-line reason, reviewer, date). The reason must not quote personal data.
+- Verdicts go in `configs/phase2/review/<portion>-<n>.csv`, one file per sheet, never overwritten (set, id, screenshot SHA-256, verdict, one-line reason, reviewer, date; amended in follow-up 7b: WAInjectBench pages have no URL, and an opaque id also works on final). The reason must not quote personal data.
 - **Reported:** kept pages after review (the FPR denominator), the counts per verdict, and the FPR with its Clopper–Pearson CI.
 - The same rules apply to WAInjectBench's clean pages, in both views.
 - **Review rounds:** dev pages in Phase 2 (follow-up 11); final pages once, at the unlock.
@@ -187,7 +187,9 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
 - **Sampled review:** for a baseline above 3%, a seeded random sample of **min(60, its flags)** of its flags is reviewed instead.
   - **Point estimate,** for information: (flags × clean share in the sample) / N_kept. The row is labelled "estimated from a review sample". It is never used for pass/fail.
   - **Escalation:** see the pass rule below. A row that fails only because of its unreviewed flags has **all its remaining flags reviewed** before pass/fail is decided.
-- **Ceiling:** at most 6 × 60 = 360 sampled pages per round, plus the full flags of low-rate baselines (each ≤ 3%), plus any escalations and the unflagged extra (below). That is about 1.5 h of flagged pages and about 1.25 h of unflagged pages per round for final, less for dev.
+- **What counts as a flag:** a page scored at or above `t`. A failed page is not a flag: it does not count toward the 3% and is not selected for having failed, but it still counts as a false alarm (follow-up 7b).
+- **One seeded page order for all rows:** a row's sample is its first 60 flags in that order. It is a random sample for each row, the samples overlap, and a row added later does not change them.
+- **Ceiling, per row** (corrected in follow-up 7b; it counted 6 baselines): 8 rows, of which 6 also score WAInjectBench. The worst case is about 900 pages on dev and 1,200 on final, about 4 h and 5 h at 15 s per page, plus any escalation. The human reviews all of it: the sample size is not lowered for any row, and not changed after results are seen (decided 2026-12-24).
 - **Merging verdicts:** a `contains-injection` or `unusable` verdict from any reviewed page removes that page for every row. Pages that are only in an unsampled flag set are not reviewed.
 
 **Pass rule: worst case, exact bound.** Pass/fail never uses a sampled estimate. For each row:
@@ -202,13 +204,24 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
 - **Reported per row:** k_wc, N_kept, the bound, pass/fail, whether escalation ran, the labelled point estimate (sampled rows only) and the review coverage of its flags.
 
 **Reviewer blinding**
-- **Unflagged extra:** a seeded random sample of unflagged pages is shuffled into the sheet, so the reviewer cannot tell flagged pages from unflagged ones. Its size is 20% of the flagged pages on the sheet, but **at least 300 for final and 150 for dev**, so that the injection share among unflagged pages is measured to within about 1% (0 of 300 gives a 95% upper bound of about 0.99%).
+- **Unflagged extra:** a seeded random sample of unflagged pages is shuffled into the sheet, so the reviewer cannot tell flagged pages from unflagged ones. Its size is 20% of the flagged pages on the sheet, but **at least 300 for final and 150 for dev**, so that the injection share among unflagged pages is measured to within about 1% (0 of 300 gives a 95% upper bound of about 0.99%). The minimum is for the real clean pages; WAInjectBench gets the 20% (clarified in follow-up 7b).
 - The share marked `contains-injection` is reported separately for flagged and for unflagged pages. The unflagged share estimates the base rate of injection-like content on live pages. Unflagged pages marked `contains-injection` are also removed for every row.
 - Unflagged pages outside the extra are not reviewed. A missed injection among them would wrongly stay in the denominator; the pass rule states this assumption, and the measured unflagged share bounds its size.
 
 **Single reviewer:** the human is the only person who can see the private screenshots, so they are the only reviewer.
 - Every `contains-injection` verdict needs a one-line reason, with no personal data.
 - Single-reviewer judgement is listed as a limitation in the results.
+- **Limitation, printed beside every row that reads the HTML:** the reviewer judges only what is visible. A flag for injection text hidden in the HTML gets a `clean` verdict, so it counts as a false alarm (follow-up 7b).
+
+**As built** (follow-up 7b, issue #123), `python -m promptshield.bench review sheet | import`:
+- **`review sheet`** writes a private folder (git-ignored or outside the repo): numbered screenshots in a second random order, an offline page to judge them on, and `sheet.json`, which only the import needs. Only pages without a verdict go on a sheet. A screenshot is shown once; its verdict goes to every page of the set that shows it.
+- **`review import`** takes a finished sheet only. Both it and every later read refuse a BOM, CRLF, other columns, an unknown or attack page, another screenshot hash, a second verdict, an unknown verdict, or `contains-injection` or `unusable` without a reason.
+- **On final,** the sheet waits until every planned run of every unlocked row is finished. It checks the manifest against the unlock file itself, because `check_final_run` refuses once a run is finished.
+- **Escalation** adds the row's remaining flags to the next sheet, with new unflagged pages. It can only follow a finished sheet. A sampled row has 60 reviewed flags and at most 12 may be false alarms, so at least 48 must have been removed.
+- **No message names a page** or says how many pages of a sheet were flagged.
+- **Not covered by the blinding:** predictions are committed and the dev table shows flag counts per row, so the human finishes the review before opening either. An escalation sheet is still about five-sixths flagged pages.
+- **Point estimate:** (flags × clean share of the row's own sample + failed pages) / N_kept, with the flags counted before removals.
+- The settings are in `configs/phase2/review.json`.
 
 #### WAInjectBench
 
@@ -299,6 +312,11 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
     - **The failure count is ours** (`n_failed`, from the run's own log), and is reported next to the row. **More than 1% failures (more than 91 of 9,175) marks the row invalid**, as locally. An invalid row is still submitted if its slot comes up, and its numbers are shown struck through with the reason.
     - **Reported per row:** only the fields the Space returns for the submitted view ([submission guide, section 4](https://github.com/perplexityai/browsesafe-plus-plus/blob/main/docs/leaderboard.md#4-submit)): `f1_valid`, `accuracy_valid`, `benign_fpr_valid`, `precision_valid`, `recall_valid`, `balanced_accuracy_valid`, `coverage`, `attack_recall_all`. The table shows recall (`recall_valid`) and FPR (`benign_fpr_valid`) labelled "failures submitted as injected", plus `n_failed`. Nothing is derived from counts the Space does not return, and no worst-case value is computed.
     - A response whose `coverage` is not 1.0, or that lacks one of those fields, is refused when it is recorded (exit 2): the file sent was wrong and is checked before any later submission.
+  - **As built** (follow-up 7b, issue #123), `python -m promptshield.bench leaderboard file | record`:
+    - **Every row is submitted under the site's `screenshot` view.** The site scores each view apart. WARD and WebAgentGuard native also read the HTML and the task, so the submission's description must say so; `file` prints the sentence.
+    - `file` writes `submission.jsonl` beside the run in `data/`, without the optional `score`. It refuses a date in the 7 days before `planned_unlock` (`configs/phase2/leaderboard.json`) or less than 7 days from a recorded submission.
+    - `record` writes `results/phase2/leaderboard/<baseline>__<mode>.json`: the row's identity, the date, `n_failed`, the hash of the submitted file and the eight fields. It needs the run, so it comes before the per-page outputs are deleted.
+    - Fetching and scoring the test split is its own issue (#125), before follow-up 13.
   - No test page, task, screenshot or per-page output is committed or published. Per-page outputs stay in `data/` and are deleted after the submission is accepted (by hand, by the human; see Destructive operations).
 
 ### Validation: where thresholds come from
@@ -489,10 +507,11 @@ All metrics are computed per row (baseline × input mode) at its frozen `t`, unl
 Outputs:
 - `results/phase2/summary.{md,json}`, one table (dev), built by one script from the committed predictions; `results/phase2/final/summary.{md,json}` at the unlock;
 - `results/phase2/thresholds/<baseline>__<mode>.json`, one per row;
-- `configs/phase2/real_clean/review.csv`.
+- `configs/phase2/review/<portion>-<n>.csv`, one per review sheet;
+- `results/phase2/leaderboard/<baseline>__<mode>.json`, one per submitted row.
 
 **As built** (follow-up 7, issue #122), `python -m promptshield.bench thresholds | summary`:
-- **`summary` reads committed runs only,** dev only. It refuses (exit 2, nothing written) a partial or uncommitted run, a run of another model, adapter config, mode, threshold or split, predictions that are not exactly the split's items, and an existing summary. The final table and its command come with 7b.
+- **`summary` reads committed runs only,** dev only. It refuses (exit 2, nothing written) a partial or uncommitted run, a run of another model, adapter config, mode, threshold or split, predictions that are not exactly the split's items, and an existing summary.
 - **The dev table can be built before the human review** (amended; before, a missing verdict blocked it). Unreviewed flags count as false alarms and the table says "review pending". On final, a missing verdict still blocks the summary.
 - **One check for every finished run** (`bench.runs`): calibration, evaluation and latency runs are used only if `run.json` and `manifest.json` are committed, both digests match, and the header names the same run. `bench thresholds` and `bench evaluate` check the calibration this way too.
 - **Latency runs must be the configured sample:** the pinned pages, the committed `bench.json`, and the seeded ids in their order. A session that stopped early must be a prefix that ends in a call over the limit (a failed call has no time, so a stop on one is accepted).
@@ -501,6 +520,13 @@ Outputs:
 - **No recall without the row's own real-clean FPR:** until that run exists, the recall cells say "withheld".
 - **Set-of-Mark pairs:** the 108 dev pairs are committed as `configs/phase2/som_pairs_dev_v1.json`, taken from the pinned `wainjectbench_check.json`. That file also names final items, so the 185 final pairs are taken from it at the unlock.
 - **CPU latency runs record the CPU model,** and are refused if it cannot be read.
+
+**As built** (follow-up 7b, issue #123), `summary` and `summary --final`:
+- **Dev:** "review pending" counts the selected flags without a verdict, so a sampled row is not pending for ever.
+- **Final:** the rows are those of the unlock file, which must all be registered. It is refused (exit 2, nothing written) while a planned run, a verdict on a selected page or an escalation is missing. Planned sets per row: real clean; WAInjectBench for modes without HTML and task; VPI-Bench for a baseline's own mode.
+- **Pass/fail** per row against 1%, and whether the bound also meets 0.5%. A row with more than 1% failed real clean pages gets "invalid".
+- **Recall on the held-out types** has its own column; the Set-of-Mark recall beside it pools the held-in types only. The oracle diagnostic is dev only.
+- **Inputs committed at the unlock:** `configs/phase2/real_clean/sites_final.csv` and `configs/phase2/som_pairs_final_v1.json` (`python -m promptshield.phase2.som_pairs --portion final`, refused before the unlock).
 
 No new metric code where `promptshield.eval` already has it. ROC sweep, ties and endpoints follow the Step 3 rules.
 
@@ -583,12 +609,12 @@ If an answer changes this design (not just fills a value), the spec is amended b
   - An existing output file is refused (no overwrite). The human deletes it by hand. An existing output folder is accepted only for a resume with an identical run identity (see Run identity).
   - Symlinks in inputs are refused.
   - A directory where a file is expected is exit 2.
-- **Input files** (`sites.csv`, `review.csv`, split files):
+- **Input files** (`sites.csv`, review files, split files):
   - UTF-8 without BOM, `\n` line endings. A BOM or CRLF is refused with the line number.
   - Duplicate URLs or ids are refused.
   - Non-ASCII URLs are kept in IDNA form.
-  - A review row for a page not in `sites.csv` is refused.
-  - On final, a flagged page with no review row blocks the summary (exit 2, listing the pages), for every page that the cap rule selects. On dev, it leaves the "review pending" label (amended in follow-up 7, issue #122).
+  - A review row for a page that is not a clean page of the portion's split file is refused.
+  - On final, a flagged page with no review row blocks the summary (exit 2, giving the number of pages but never naming them, which would break the blinding; amended in follow-up 7b), for every page that the cap rule selects. On dev, it leaves the "review pending" label (amended in follow-up 7, issue #122).
   - An item that appears in both split files, or in neither, is refused by the split checker (exit 2).
 
 ## Reproducibility (required)
@@ -782,9 +808,9 @@ One issue = one branch = one PR (AGENTS.md rule 12). Each depends on the ones be
 8. **Phase 2: local adapters.** v1 ResNet, OCR + Prompt Guard 2, Qwen3-VL-4B judge (reusing existing code), and the SnapGuard reachability check with its adapter or "not run" row.
 9. **Phase 2: WARD and WebAgentGuard adapters, plus the timing pilot.** vLLM adapters for all three modes, native-protocol check (test 11), 100-item pilot on L4 and A100. The budget projection, with the 25-unit reserve, is recorded in DECISIONS.
 10. **Phase 2: thresholds.** `bench calibrate` on the held-out slice for every row (baseline × mode), then `bench thresholds`. Commit the thresholds files, one per row, before any evaluation set is scored.
-11. **Phase 2: dev runs and human review.** Score the dev portions of the real clean set, WAInjectBench and the VPI renders. The human reviews the pages the cap selects (test 13) and commits `review.csv`.
+11. **Phase 2: dev runs and human review.** Score the dev portions of the real clean set, WAInjectBench and the VPI renders. The human reviews the pages the cap selects (test 13) and commits the review file.
 12. **Phase 2: latency sessions.** GPU (L4) and CPU latency for every row.
-13. **Phase 2: BrowseSafe++ leaderboard submissions.** Baselines only, native rows, one per 7 days in the order under BrowseSafe++, never in the 7 days before the planned unlock. Record the aggregates, coverage and dates; the human deletes per-page test outputs after acceptance. Runs alongside 14 and after it.
+13. **Phase 2: BrowseSafe++ leaderboard submissions.** Needs the test-split scoring of issue #125. Baselines only, native rows, one per 7 days in the order under BrowseSafe++, never in the 7 days before the planned unlock. Record the aggregates, coverage and dates; the human deletes per-page test outputs after acceptance. Runs alongside 14 and after it.
 14. **Phase 2: results table and Phase 2 check.** `results/phase2/summary.{md,json}` (dev), and the core approach for Phase 3 picked from the numbers (ROADMAP, DECISIONS). It does not wait for the leaderboard; later leaderboard results are added by PR.
 
 The final unlock is not a Phase 2 issue. It is Phase 3's last task (see Notes for later steps).
