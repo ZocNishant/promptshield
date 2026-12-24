@@ -1046,7 +1046,19 @@ Format:
 - **Codex round 1 (e317605, no P1), fixed:** P2 an inventory hash is checked on every load; P2 real-clean manifests must match page by page, PNG and HTML; P2 with `--final` the split is read from the commit, not the checkout.
 - **Codex re-check (fa1b6fe, no P1), fixed in the guard only:** P2 full real-clean manifests are bound to the capture's hashes, dev subsets to `sites.csv`; P2 the final lists are refused in dev, also renamed. Benchmark dev manifests must also hold exactly the dev files.
 - **Next:**
-  - `copy` for each portion. **No item, dev or final, has been copied yet.** The final manifests go to the unlock later.
-  - Review by the other agent; `uv run pytest`; merge.
-  - The human deletes the staging folder by hand after both copies. Date: not deleted yet.
+  - Done after the merge: both copies and the staging deletion (see the PR for issue #118).
+  - The final manifests go to the unlock later.
+- **Blockers:** None.
+
+## PR #119 — issue-118-workflow-cleanup — 2026-12-23
+- **Done:** docs only.
+  - **Split copies recorded.** `copy --portion dev` and `copy --portion final` are done (2026-12-23, from main `2841a7f`). SHA-256 of each `manifest.json`:
+    - dev WAInjectBench: `330f50bf64e89dbe3c04a584385c5816338a97534e3c454253e318c3abef5ef4`
+    - dev VPI-Bench: `a528e4cd3e54392dc751bcb87cb0aacea7bb339949a387d280600d06359dad2b`
+    - final WAInjectBench: `de94d66eb8b05f1280e1cdb4811c5cd4f12adfbe7a0fd6b1a6cf8c082f952c00`
+    - final VPI-Bench: `d8b949cd1c4f7c0dee0b3a451a327fef1fd2bf2ce092cb84c6b00fa7db136562`
+  - **Final portion backed up** to the Drive folder `promptshield-phase2-final`.
+  - **Staging folder deleted** on 2026-12-23.
+  - **AGENTS.md:** Lesson 3's merge command uses the full SHA and `--squash`; the diff-read note goes in a PR comment. The Human review block is removed from the PR template.
+- **Next:** review by the other agent; `uv run pytest` by the human; merge.
 - **Blockers:** None.
