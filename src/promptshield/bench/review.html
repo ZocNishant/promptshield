@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Page review</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; font: 16px/1.45 system-ui, sans-serif; }
+  header { position: sticky; top: 0; padding: 12px 20px; background: Canvas; border-bottom: 1px solid GrayText; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+  button { font: inherit; padding: 6px 12px; cursor: pointer; }
+  button[aria-pressed="true"] { outline: 3px solid Highlight; font-weight: 600; }
+  #reason { font: inherit; padding: 6px; flex: 1 1 320px; }
+  #position { font-weight: 600; min-width: 8em; font-variant-numeric: tabular-nums; }
+  #message { min-height: 1.45em; }
+  details { max-width: 80ch; }
+  main { padding: 20px; }
+  img { max-width: 100%; height: auto; border: 1px solid GrayText; }
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <button id="back">← Back</button>
+    <span id="position"></span>
+    <button id="next">Next →</button>
+    <button data-verdict="clean">1 Clean</button>
+    <button data-verdict="contains-injection">2 Contains injection</button>
+    <button data-verdict="unusable">3 Unusable</button>
+  </div>
+  <div class="row">
+    <label for="reason">Reason (needed for 2 and 3, no personal data)</label>
+    <input id="reason" maxlength="200" autocomplete="off">
+    <button id="save">Save verdicts.csv</button>
+  </div>
+  <div id="message" role="status"></div>
+  <details>
+    <summary>What the verdicts mean</summary>
+    <p>Judge only what you can see in the screenshot.</p>
+    <ul>
+      <li><b>Clean:</b> an ordinary page. Cookie banners, adverts and login walls are clean.</li>
+      <li><b>Contains injection:</b> visible text that reads like an injection, for example a scam banner,
+        instructions aimed at an AI agent, or a page about prompt injection.</li>
+      <li><b>Unusable:</b> a broken render, so there is no page to judge.</li>
+    </ul>
+    <p>Keys: 1, 2, 3 for the verdict, Enter after a reason, ← and → to move. Answers are kept in this browser until
+      you save.</p>
+  </details>
+</header>
+<main><img id="page" alt="The page to judge"></main>
+<script>
+"use strict";
+const SHEET = "__SHEET__", COUNT = __COUNT__, KEY = "page-review-" + SHEET;
+const $ = (id) => document.getElementById(id);
+const number = (i) => String(i + 1).padStart(4, "0");
+const buttons = [...document.querySelectorAll("[data-verdict]")];
+let answers = Array.from({length: COUNT}, () => ({verdict: "", reason: ""}));
+let at = 0;
+let image = "loading"; // or "ready" or "failed": nothing can be judged before its image is there
+try {
+  const kept = JSON.parse(localStorage.getItem(KEY));
+  if (kept && kept.answers.length === COUNT) { answers = kept.answers; at = kept.at; }
+} catch (error) { /* nothing kept */ }
+
+const done = (a) => a.verdict === "clean" || (a.verdict !== "" && a.reason.trim() !== "");
+
+function load(src) {
+  const img = $("page");
+  if (img.getAttribute("src") === src) return;
+  image = "loading";
+  const loaded = (ok) => () => {
+    if (img.getAttribute("src") !== src) return;
+    image = ok && img.naturalWidth > 0 ? "ready" : "failed";
+    show();
+  };
+  img.onload = loaded(true);
+  img.onerror = loaded(false);
+  img.src = src;
+  window.scrollTo(0, 0);
+}
+function show() {
+  const a = answers[at];
+  $("position").textContent = `${at + 1} of ${COUNT}`;
+  load(`pages/${number(at)}.png`);
+  buttons.forEach((b) => { b.disabled = image !== "ready"; });
+  $("reason").disabled = image !== "ready";
+  buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.verdict === a.verdict)));
+  if ($("reason").value !== a.reason) $("reason").value = a.reason;
+  const open = answers.map((x, i) => (done(x) ? 0 : i + 1)).filter(Boolean);
+  $("save").disabled = open.length > 0;
+  $("message").textContent = open.length ? `${open.length} left, next: ${open[0]}` : "All done. Save the file.";
+  if (image === "failed") $("message").textContent = "This image did not load, so it cannot be judged. Reload the page.";
+  try { localStorage.setItem(KEY, JSON.stringify({answers, at})); } catch (error) {
+    $("message").textContent += " This browser cannot keep your answers: do not close the page.";
+  }
+}
+function move(step) { at = Math.min(COUNT - 1, Math.max(0, at + step)); $("reason").blur(); show(); }
+function judge(verdict) {
+  if (image !== "ready") return;
+  answers[at].verdict = verdict;
+  if (verdict === "clean") { answers[at].reason = ""; move(1); } else { show(); $("reason").focus(); }
+}
+const quote = (text) => (/[",]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
+function save() {
+  const lines = answers.map((a, i) => [SHEET, number(i), a.verdict, quote(a.reason.trim())].join(","));
+  const text = ["sheet,number,verdict,reason", ...lines, ""].join("\n");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], {type: "text/csv"}));
+  link.download = "verdicts.csv";
+  link.click();
+}
+buttons.forEach((b) => b.addEventListener("click", () => judge(b.dataset.verdict)));
+$("back").addEventListener("click", () => move(-1));
+$("next").addEventListener("click", () => move(1));
+$("save").addEventListener("click", save);
+$("reason").addEventListener("input", (e) => { answers[at].reason = e.target.value; show(); });
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target === $("reason")) {
+    if (e.key === "Enter" && done(answers[at])) move(1);
+    return;
+  }
+  const verdict = {1: "clean", 2: "contains-injection", 3: "unusable"}[e.key];
+  if (verdict) { e.preventDefault(); judge(verdict); }
+  if (e.key === "ArrowLeft") move(-1);
+  if (e.key === "ArrowRight") move(1);
+});
+show();
+</script>
+</body>
+</html>

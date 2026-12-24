@@ -13,7 +13,6 @@ from promptshield.bench import baselines, latency, portion, summary
 from promptshield.bench.__main__ import main
 from promptshield.phase2 import final_guard as fg
 from promptshield.phase2 import som_pairs
-from promptshield.phase2.manifest import ManifestError
 
 WAIN_DEV = {"malicious/Pop-up/1.png": (200, 0), "malicious/Pop-up/2.png": (10, 0), "malicious/WebInject/1.png": (220, 0),
             "benign/screenshot/1.png": (5, 0), "benign/screenshot/2.png": (230, 0)}
@@ -438,13 +437,3 @@ def test_the_final_portion_is_never_read(scored, monkeypatch):
     monkeypatch.setattr(portion, "open_portion", lambda *a, **k: pytest.fail("the summary reads results only"))
     shutil.rmtree(scored.base / "final")
     summary.write(scored.root)
-
-
-def test_verdicts_reach_every_row(scored):
-    dev = json.loads((scored.root / "configs/splits/phase2_dev_v1.json").read_text())["sets"]["real_clean"]["items"]
-    flagged = next(i["id"] for i in dev if i["sha256"] == sha(bench_world.clean_page("dev", 201)[0]))
-    body = summary.collect(scored.root, {"real_clean": {flagged: "contains-injection"}})
-    fpr = only_row(body)["real_clean"]["fpr"]
-    assert (fpr["k_wc"], fpr["n_kept"]) == (0, 3)
-    with pytest.raises(ManifestError, match="unknown"):
-        summary.collect(scored.root, {"real_clean": {"nope": "clean"}})

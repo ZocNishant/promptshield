@@ -1,0 +1,7 @@
+{
+ "seed": 20261224,
+ "full_review_percent": 3,
+ "sample": 60,
+ "extra_percent": 20,
+ "minimum_extra": {"dev": 150, "final": 300}
+}

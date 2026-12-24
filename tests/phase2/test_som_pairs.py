@@ -82,3 +82,25 @@ def test_the_repo_has_the_108_dev_pairs():
     assert len(som_pairs.check(body, dev)) == 108
     names = {i["id"] for i in final["sets"]["wainjectbench"]["items"]}
     assert not names & {p[v] for p in body["pairs"] for v in ("plain", "som")}
+
+
+def final_split(data: bytes) -> dict:
+    items = [{"id": i, "sha256": sha(i), "type": "clean", "view": v, "group": 7} for i, v in
+             (("benign/8.png", "plain"), ("benign/9.png", "som"))]
+    return {"inputs": {"wainjectbench_check.json": sha(data)}, "sets": {"wainjectbench": {"items": items}}}
+
+
+def test_the_final_pairs_come_from_the_same_file():
+    data = check_file(GOOD, FINAL)
+    body = som_pairs.extract(data, final_split(data), "final")
+    assert body["portion"] == "final"
+    assert body["pairs"] == [{"group": 7, "plain": "benign/8.png", "som": "benign/9.png"}]
+    with pytest.raises(ManifestError, match="dev pairs"):
+        som_pairs.check(body, final_split(data), "dev")
+
+
+def test_the_final_pairs_wait_for_the_unlock(tmp_path, capsys):
+    path = put(tmp_path / "check.json", check_file(GOOD, FINAL).decode())
+    assert som_pairs.main(["--check-file", str(path), "--portion", "final"]) == 2
+    assert "final_unlock.json" in capsys.readouterr().err
+    assert not (som_pairs.REPO_ROOT / som_pairs.PATHS["final"]).exists()

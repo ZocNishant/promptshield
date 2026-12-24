@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from promptshield.bench.interface import MODES, Detector
 
 NAME = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*")
-RESERVED = {"final", "thresholds", "subsets"}  # the other folders in results/phase2/
+RESERVED = {"final", "thresholds", "subsets", "leaderboard"}  # the other folders in results/phase2/
 
 
 @dataclass(frozen=True)

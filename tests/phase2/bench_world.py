@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 from promptshield.bench import baselines, portion, predictions, runner, thresholds
 from promptshield.bench.__main__ import main
@@ -27,8 +27,10 @@ def sha(data: bytes | str) -> str:
 
 
 def png(red: int, blue: int = 0, green: int = 0) -> bytes:
-    out = io.BytesIO()
-    Image.new("RGB", (20, 10), (red, green, blue)).save(out, "PNG")
+    """A screenshot whose metadata names the label, as a real file's may. No detector and no reviewer may see it."""
+    out, info = io.BytesIO(), PngImagePlugin.PngInfo()
+    info.add_text("Description", "benign or malicious")
+    Image.new("RGB", (20, 10), (red, green, blue)).save(out, "PNG", pnginfo=info)
     return out.getvalue()
 
 
@@ -98,6 +100,8 @@ def build(base: Path) -> None:
     put(root / ".gitignore", "data/\nresults/phase2/**/items/\n")
     put(root / "configs/phase2/bench.json", {"generic_task": TASK, "latency": {
         "seed": 1, "items": 4, "warmup": 2, "cpu_max_call_s": 60, "cpu_vlm_items": 2}})
+    put(root / "configs/phase2/review.json", {"seed": 1, "full_review_percent": 3, "sample": 60, "extra_percent": 20,
+                                              "minimum_extra": {"dev": 1, "final": 1}})
     put(root / "configs/phase2/mock.json", {"prompt": "p"})
     slice_folder(base, root)
     bodies = {p: one_side(base, root, p) for p in ("dev", "final")}

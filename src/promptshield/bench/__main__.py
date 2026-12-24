@@ -5,9 +5,14 @@
     uv run --no-sync python -m promptshield.bench evaluate  --baseline B --mode M --set S --data D --final
     uv run --no-sync python -m promptshield.bench latency   --baseline B --mode M --slice <browsesafepp_heldout>
     uv run --no-sync python -m promptshield.bench thresholds --baseline B --mode M
-    uv run --no-sync python -m promptshield.bench summary
+    uv run --no-sync python -m promptshield.bench summary [--final]
+    uv run --no-sync python -m promptshield.bench review sheet  [--final] --out <private folder>
+    uv run --no-sync python -m promptshield.bench review import [--final] --sheet <that folder> --reviewer R
+    uv run --no-sync python -m promptshield.bench leaderboard file   --baseline B --mode M --submit-on DATE
+    uv run --no-sync python -m promptshield.bench leaderboard record --baseline B --mode M --response R.json --submitted DATE
 
-``evaluate`` scores the dev portion unless ``--final`` is given. ``thresholds`` and ``summary`` read committed runs only.
+``evaluate`` scores the dev portion unless ``--final`` is given. ``thresholds``, ``review`` and ``summary`` read committed
+runs only.
 A refused run exits 2.
 """
 
@@ -17,7 +22,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from promptshield.bench import baselines, latency, portion, runner, summary, thresholds
+from promptshield.bench import baselines, latency, leaderboard, portion, review, runner, summary, thresholds
 from promptshield.bench.interface import MODES
 from promptshield.eval.publish import LockError
 from promptshield.gpu import UnsupportedGPU
@@ -30,13 +35,19 @@ def parser() -> argparse.ArgumentParser:
     sub = out.add_subparsers(dest="command", required=True)
     calibrate, evaluate, timing = (sub.add_parser(name) for name in ("calibrate", "evaluate", "latency"))
     threshold = sub.add_parser("thresholds", help="write one row's thresholds file from its calibration run")
-    table = sub.add_parser("summary", help="write the results table of the dev portion")
-    for p in (calibrate, evaluate, timing, threshold):
+    table = sub.add_parser("summary", help="write the results table")
+    look = sub.add_parser("review", help="the blind human review of clean pages").add_subparsers(dest="step", required=True)
+    sheet = look.add_parser("sheet", help="write the next review sheet, a private folder")
+    take = look.add_parser("import", help="turn a finished sheet into a review file")
+    board = sub.add_parser("leaderboard", help="BrowseSafe++ submissions").add_subparsers(dest="step", required=True)
+    file = board.add_parser("file", help="write the predictions file of a finished test run")
+    record = board.add_parser("record", help="record the site's response")
+    for p in (calibrate, evaluate, timing, threshold, file, record):
         p.add_argument("--baseline", required=True)
         p.add_argument("--mode", required=True, choices=MODES)
     for p in (calibrate, evaluate, timing):
         p.add_argument("--device", default="cpu", help="cuda, cuda:N or cpu")
-    for p in (calibrate, evaluate, timing, threshold, table):
+    for p in (calibrate, evaluate, timing, threshold, table, sheet, take, file, record):
         p.add_argument("--root", type=Path, help="only accepts the checkout this code was imported from")
     for p in (calibrate, evaluate):
         p.add_argument("--batch-size", type=int, default=1)
@@ -45,19 +56,39 @@ def parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--data", type=Path, help="default: the set's folder in data/phase2/")
     evaluate.add_argument("--subset", action="store_true", help="the manifest holds only some of the dev items")
     evaluate.add_argument("--final", action="store_true", help="the final portion: once, after the unlock")
+    for p in (table, sheet, take):
+        p.add_argument("--final", action="store_true", help="the final portion, after the unlock and its scoring")
+    sheet.add_argument("--real-clean", type=Path, help="default on dev: data/phase2/real_clean")
+    sheet.add_argument("--wainjectbench", type=Path, help="default on dev: data/phase2/wainjectbench")
+    sheet.add_argument("--out", type=Path, required=True, help="a new folder outside the repo, or one that git ignores")
+    take.add_argument("--sheet", type=Path, required=True)
+    take.add_argument("--verdicts", type=Path, help="default: verdicts.csv in the sheet's folder")
+    take.add_argument("--reviewer", required=True, help="initials, as committed")
+    file.add_argument("--submit-on", required=True, help="the planned date, YYYY-MM-DD")
+    record.add_argument("--response", type=Path, required=True, help="JSON with the eight returned fields")
+    record.add_argument("--submitted", required=True, help="the date of the submission, YYYY-MM-DD")
     timing.add_argument("--slice", type=Path, required=True)
     timing.add_argument("--data", type=Path, help="real clean dev; default: data/phase2/real_clean")
     timing.add_argument("--items", type=int, help="default: configs/phase2/bench.json")
     return out
 
 
-def run(args: argparse.Namespace) -> Path:
+def run(args: argparse.Namespace) -> Path | str:
     root = runner.check_root(args.root)
+    side = "final" if getattr(args, "final", False) else "dev"
     if args.command == "summary":
-        return summary.write(root)
+        return summary.write(root, side)
+    if args.command == "review":
+        return _review(args, root, side)
     if args.baseline not in baselines.REGISTRY:
         raise ManifestError(f"unknown baseline {args.baseline!r}; registered: {sorted(baselines.REGISTRY)}")
     baseline = baselines.REGISTRY[args.baseline]
+    if args.command == "leaderboard":
+        if args.step == "record":
+            return leaderboard.record(root, baseline, args.mode, args.response, args.submitted)
+        out = leaderboard.write_file(root, baseline, args.mode, args.submit_on)
+        print(f"Say in the submission's description: {leaderboard.description(args.mode)}", file=sys.stderr)
+        return out
     if args.command == "thresholds":
         return thresholds.publish(root, runner.row_identity(baseline, args.mode, root)[0])
     dev = root / "data/phase2"
@@ -71,6 +102,21 @@ def run(args: argparse.Namespace) -> Path:
         raise ManifestError("--final needs --data, the final portion's folder")
     return runner.score("final" if args.final else "evaluate", baseline, args.mode, args.set,
                         args.data or dev / portion.FOLDERS[args.set], subset=args.subset, **common)
+
+
+def _review(args: argparse.Namespace, root: Path, side: str) -> str:
+    """What the reviewer reads: a count and the next command, no path."""
+    final = " --final" if side == "final" else ""
+    if args.step == "import":
+        n = review.take(root, side, args.sheet, args.reviewer, args.verdicts)
+        return f"{n} pages imported. Commit the new review file, then run: bench summary{final}"
+    data = {"real_clean": args.real_clean, "wainjectbench": args.wainjectbench}
+    if side == "final" and None in data.values():
+        raise ManifestError("--final needs --real-clean and --wainjectbench, the final portion's folders")
+    n = review.write_sheet(root, side, {s: d or root / "data/phase2" / portion.FOLDERS[s] for s, d in data.items()},
+                           args.out)
+    return (f"{n} pages to judge. Open index.html in the --out folder and save verdicts.csv there, then run: "
+            f"bench review import{final} --sheet <that folder> --reviewer <initials>")
 
 
 def main(argv: list[str] | None = None) -> int:

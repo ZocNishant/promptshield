@@ -1075,3 +1075,9 @@ Format:
 - **Codex round 1 (528ee23, no P1, three P2s, one P3), all fixed:** calibration runs get the same run-file checks as the others; latency runs must be the configured sample, and pilots have their own folder; invalid sets mark the oracle and AUROC values; the paired warning and hidden-CI counts are in the table. Details in DECISIONS.
 - **Next:** the diff from 528ee23 to the head is read and noted in a PR comment; `uv run pytest` by the human; merge. Then #123 (7b: review sheet, verdicts, leaderboard, final summary), and the adapters (follow-ups 8 and 9).
 - **Blockers:** None.
+
+## PR #126 — issue-123-review — 2026-12-24
+- **Done:** Phase 2 follow-up 7b: `bench review sheet | import` (blind sheet as an offline page, strict verdict files, escalation on final), `bench summary` with verdicts and `bench summary --final` with pass/fail and the held-out types apart, `bench leaderboard file | record`. Final Set-of-Mark pairs can be taken at the unlock. The hidden-HTML limitation stands beside the native rows. Spec tests 8, 16, 23 and the workflow half of 18. Spec amended; the seven decisions are in DECISIONS. Issue #125 opened for scoring the BrowseSafe++ test split. No real scoring, no real review, nothing read from the final portion.
+- **Codex round 1 (04f9615, no P1, five P2s, one P3), all fixed:** the answer key is outside the reviewer's folder and the images are pixel-only; the import checks every image; committed final sheets are replayed; the final summary never computes the oracle; review messages give counts and the next command only; synthetic names in the tests. Details in DECISIONS.
+- **Next:** the human clicks through the sheet page once in a browser; the diff from 04f9615 to the head is read and noted in a PR comment; `uv run pytest` by the human; merge. Then the adapters (follow-ups 8 and 9).
+- **Blockers:** None.

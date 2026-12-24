@@ -25,6 +25,7 @@ from promptshield.phase2.split import image_recall, wilson
 MIN_IMAGES, MIN_GROUPS = 30, 10  # fewer images or near-duplicate groups: no interval
 MIN_LANGUAGE = 50  # pages; smaller languages are pooled
 MAX_FPR = 0.01  # the target that the bound must meet
+STRETCH_FPR = 0.005  # the stretch goal, for information
 REMOVED = {"contains-injection", "unusable"}  # verdicts that take a page out for every row
 MORE, FEWER = (f"{w} false alarms on Set-of-Mark views (paired)" for w in ("more", "fewer"))
 
@@ -81,14 +82,17 @@ def clean_fpr(pages: Sequence[dict], rows: Mapping[str, dict], verdicts: Mapping
             "fpr": k / len(kept), "upper95": upper_bound(k, len(kept))}
 
 
+def undecided(stats: dict) -> bool:
+    """Whether the row fails only because of flags that nobody reviewed. Then all of them must be reviewed."""
+    return stats["upper95"] > MAX_FPR >= upper_bound(stats["k_wc"] - stats["unreviewed"], stats["n_kept"])
+
+
 def passes(stats: dict, row: str) -> bool:
     """Pass/fail against ``MAX_FPR``, for the final portion only. Refused if unreviewed flags alone make the row
     fail: they must be reviewed first."""
-    if stats["upper95"] <= MAX_FPR:
-        return True
-    if upper_bound(stats["k_wc"] - stats["unreviewed"], stats["n_kept"]) <= MAX_FPR:
+    if undecided(stats):
         raise ManifestError(f"{row}: no pass/fail yet, it fails only because of {stats['unreviewed']} unreviewed flags")
-    return False
+    return stats["upper95"] <= MAX_FPR
 
 
 def identical_once(pages: Sequence[dict], rows: Mapping[str, dict], verdicts: Mapping[str, str] | None = None) -> dict:
