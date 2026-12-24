@@ -1070,7 +1070,7 @@ Format:
 - **Next:** the diff from 367c235 to the head is read and noted in a PR comment; `uv run pytest` by the human; merge. Then follow-up 7 (`bench thresholds`, review sheet, metrics).
 - **Blockers:** None.
 
-## PR #TBD — issue-122-thresholds-metrics — 2026-12-24
+## PR #124 — issue-122-thresholds-metrics — 2026-12-24
 - **Done:** Phase 2 follow-up 7: `bench thresholds` (one row's file from its committed calibration run; `t` recomputed on load), `bench.metrics`, and `bench summary` (dev results table, JSON and Markdown). Spec tests 5, 9, 19 and the metric half of 18. The 108 dev Set-of-Mark pairs committed from the pinned check file. CPU latency runs record the CPU model. Spec amended; the five decisions and three additions from #122 are in DECISIONS. The bench tests' mock world moved to `tests/phase2/bench_world.py`. No real scoring.
 - **Next:** review by the other agent; `uv run pytest` by the human; merge. Then #123 (7b: review sheet, verdicts, leaderboard, final summary), and the adapters (follow-ups 8 and 9).
 - **Blockers:** None.
