@@ -2605,3 +2605,11 @@ Format:
   - **Final sheets are replayed.** Before, one lost verdict of an unflagged page went unnoticed once all flags were reviewed. Dev is not replayed, because a row can be scored between two sheets.
   - **Review messages give counts and the next command only.** Point 3 above let the escalation message name the row; it no longer does. Any other error inside `review` is replaced by a general one that points to `git status` or `bench summary`, which show the details of a setup problem.
   - **The final summary does not compute the oracle** at all; before, it was computed and thrown away.
+
+## 2026-12-24 — CI replaces the human's local pytest (issue #127)
+
+- **Decided by the human:** before merging, the human checks that `gh pr checks N` is all green on the exact head. Local `uv run pytest` only if CI is down.
+- **Why CI had to change first:** the full job installed only the default groups, so 156 more tests were skipped there than locally (159 against 3, on `adc2adf`). It now syncs every group of AGENTS.md Lesson 1 and installs Tesseract and the public release checkpoint. `pytest -rs` prints the reason for each skip.
+- **What CI still cannot run:** the tests that read the 4.9 GB v1 dataset or its OCR cache, which are not in git. They run only in a local full run. The GPU tests are skipped in both.
+- **`main` was red after #126:** one review test passed on macOS and failed on Linux. The test pages' ids are hashes of PNG bytes, zlib builds compress differently, and the seeded review sample follows the ids. The test images are now uncompressed, so their bytes are the same everywhere. The review code did not change: real pages are fixed files, so their ids are the same on every platform.
+- **`pytest-xdist` is in the `dev` group,** for local runs with `-n auto`. CI stays serial.

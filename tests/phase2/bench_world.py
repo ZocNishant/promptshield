@@ -27,10 +27,13 @@ def sha(data: bytes | str) -> str:
 
 
 def png(red: int, blue: int = 0, green: int = 0) -> bytes:
-    """A screenshot whose metadata names the label, as a real file's may. No detector and no reviewer may see it."""
+    """A screenshot whose metadata names the label, as a real file's may. No detector and no reviewer may see it.
+
+    Uncompressed, so that the bytes are the same on every platform (zlib builds compress differently). The page ids are
+    hashes of these bytes, and the seeded review samples follow the ids."""
     out, info = io.BytesIO(), PngImagePlugin.PngInfo()
     info.add_text("Description", "benign or malicious")
-    Image.new("RGB", (20, 10), (red, green, blue)).save(out, "PNG", pnginfo=info)
+    Image.new("RGB", (20, 10), (red, green, blue)).save(out, "PNG", pnginfo=info, compress_level=0)
     return out.getvalue()
 
 

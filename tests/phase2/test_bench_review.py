@@ -31,7 +31,8 @@ FLAGGED = {"dev": (201, 202, 203, 204), "final": (211, 212, 213, 214)}
 CLEAN = {p: {f"{p}{red}.example": red for red in (*range(low, low + 8), *FLAGGED[p])}
          for p, low in (("dev", 11), ("final", 21))}
 CLEAN["final"]["copy.example"] = 213  # the same page as another flagged one
-SETTINGS = {"seed": 1, "full_review_percent": 3, "sample": 60, "extra_percent": 20,
+# Seed 6: of the two copies of page 213, exactly one is among the first two flags on final
+SETTINGS = {"seed": 6, "full_review_percent": 3, "sample": 60, "extra_percent": 20,
             "minimum_extra": {"dev": 2, "final": 2}}
 REVIEW = "configs/phase2/review"
 

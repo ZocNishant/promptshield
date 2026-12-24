@@ -24,7 +24,7 @@ Rules for every AI agent (Claude, Gemini, Codex, Copilot, etc.) working in this 
 
 A PR is done only when all of these are true:
 
-1. `uv run pytest` passes, run by the human in their own terminal.
+1. CI is green on the exact head: before merging, the human checks that `gh pr checks N` shows every check as `pass` (or `skipping`, for a job that belongs to the other trigger). The human runs `uv run pytest` locally only if CI is down.
 2. An agent that did not build the PR has reviewed it (rule 6); findings are handled per the severity rule (P1/P2 fixed, P3 at the human's discretion).
 3. The human has read the diff. If commits followed the baseline, the diff read is noted in a PR comment (below).
 4. PROGRESS.md is updated.
@@ -41,7 +41,7 @@ After that the human merges; later findings go to a follow-up issue if they matt
 
 ## Project basics
 
-- Python 3.11, managed with [uv](https://docs.astral.sh/uv/). Install: the full group sync in [Lessons](#lessons) 1. Run tests: `uv run pytest`.
+- Python 3.11, managed with [uv](https://docs.astral.sh/uv/). Install: the full group sync in [Lessons](#lessons) 1. Run tests: `uv run pytest`, or `uv run pytest -n auto` to use every core.
 - **Lint before pushing: run exactly `uv run ruff check`**, with no paths and no other flags. That is the command CI runs, with the same pinned ruff (the `dev` group in `uv.lock`) and the same file set, notebooks (`.ipynb`) included. Linting only some folders misses files that CI checks.
 - Code lives in `src/promptshield/`. Tests live in `tests/`.
 - Branches are named `issue-N-<short-name>`, where N is the task's GitHub issue number.
@@ -60,3 +60,4 @@ Repeatable mistakes found in review, one line each (rule 13). Read them before s
 7. Truncate text by characters, never bytes; a record that cannot be encoded is a per-item failure, a failed disk write stops the run.
 8. **Check what the run uses:** the runner accepts only the checkout its code was imported from, with a clean `git status` and no `assume-unchanged` or `skip-worktree` flag; the guard and the run share one read of the committed thresholds and adapter config; every input is checked before the first output is written. Source files are not hashed, so do not claim more than that.
 9. **Blinding covers everything the blinded person can open or read:** every file in the folder they get (contents and metadata, not only names), and every error message, not only the normal output. Test both.
+10. **A local pass is not a CI pass:** check `gh pr checks N` on the head before calling it done. Tests must not depend on bytes that an encoder produces (a PNG compresses differently on macOS and Linux).
