@@ -1082,7 +1082,7 @@ Format:
 - **Next:** the human clicks through the sheet page once in a browser; the diff from 04f9615 to the head is read and noted in a PR comment; `uv run pytest` by the human; merge. Then the adapters (follow-ups 8 and 9).
 - **Blockers:** None.
 
-## PR #PRNUM — issue-127-ci-gate — 2026-12-24
+## PR #128 — issue-127-ci-gate — 2026-12-24
 - **Done:** CI replaces the human's local pytest as the merge check (AGENTS.md, ROADMAP.md). The full CI job installs every dependency group except `agent`, Tesseract and the release checkpoint, and prints why each test is skipped. The review test that failed on Linux after #126 is fixed (platform-dependent PNG bytes in the test world). `pytest-xdist` added to `dev`. No change in `src/`.
 - **Next:** review by the other agent; the human checks that `gh pr checks` is green on the head; merge. Then the adapters (follow-ups 8 and 9).
 - **Blockers:** None.
