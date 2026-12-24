@@ -2613,3 +2613,29 @@ Format:
 - **What CI still cannot run:** the tests that read the 4.9 GB v1 dataset or its OCR cache, which are not in git. They run only in a local full run. The GPU tests are skipped in both.
 - **`main` was red after #126:** one review test passed on macOS and failed on Linux. The test pages' ids are hashes of PNG bytes, zlib builds compress differently, and the seeded review sample follows the ids. The test images are now uncompressed, so their bytes are the same everywhere. The review code did not change: real pages are fixed files, so their ids are the same on every platform.
 - **`pytest-xdist` is in the `dev` group,** for local runs with `-n auto`. CI stays serial.
+
+## 2026-12-24 — Phase 2 local adapters: v1 ResNet, OCR + Prompt Guard 2, Qwen judge, SnapGuard (issue #129, follow-up 8)
+
+- **Decided by the human (all five points of #129 as proposed, with additions):**
+  1. **Tiles for tall pages:** OCR 1,280 px, v1 800 px windows, SnapGuard's OCR step above 32,000 px, each with 100 px of overlap. The highest tile score wins. **Added:** each row stores its tile scores, and the results say that this makes the OCR and v1 thresholds stricter for 1280×800 pages.
+  2. **SnapGuard at the authors' own setting:** one line under the table, marked "authors' operating point, not at 1% FPR".
+  3. **The v1 row's identity is the Hub's `model.safetensors`.** Tensor check on 2026-12-24: identical to the release checkpoint (`f2717805…70ab6`), 269 tensors, 23,567,298 values, equal bit for bit.
+  4. **More recorded versions:** OpenCV, pytesseract, tokenizers and the Tesseract program are in `run.json`.
+  5. **The compute table's estimates** assumed viewport pages. New numbers are below.
+- **Speed test, before the adapters were designed in detail, and again with the finished ones.** Pages made from our own v1 pages, stacked to 1024×5280 (the slice's median height). M3 with 16 GB, on battery, other apps open, so these are rough:
+
+| Row | Median page (1024×5280) | 1280×800 page | Calibrate + dev, projected | #129 assumed |
+| --- | --- | --- | --- | --- |
+| OCR + Prompt Guard 2, 4 workers | 20.4 s (5 tiles) | 3.1 s | about 16 h | about 3 h |
+| v1 ResNet, one process | 8.5 s (10 windows) | 0.8 s | about 6.5 h | 0.9 to 4.4 h |
+| SnapGuard, 4 workers | 3.1 s | 0.5 s | about 2.6 h | 2 to 5 h |
+
+  - **The projection** scales by tiles (SnapGuard: by height), with a mean slice height of about 6,800 px, taken from the mean of 6.8 viewports of pixels. How dense the text on real slice pages is, is not known; OCR time depends on it.
+  - **Why OCR is slower than assumed:** #129 used the v1 pilot's 4.73 s per page. The full v1 run itself recorded 10.3 s per page and worker, with 7 workers.
+- **Chosen by the agent:**
+  - **Workers: half the cores** (4 on the M3). In the test, 7 workers took 3.8 s per OCR tile and 4 took 3.5 s.
+  - **v1 has no batch path:** 4 windows at once took 1.1 s each, one at a time 0.9 s.
+  - **The Qwen judge has no batch path:** padding can change a bf16 score. It computes only the last position's logits; those of every position would take about 5 GB for a page at the pixel limit.
+  - **The last tile is moved up** instead of being shorter, so a v1 window never needs padding, and no tile is a thin strip.
+  - **`OMP_THREAD_LIMIT=1` is set only in the workers.** In the main process it also slows torch down.
+- **Not checked yet:** the Qwen row has not run with its real weights. Its test against v1's committed scores needs the GPU of that run (an RTX PRO 6000, Colab's G4), because bf16 scores can differ between GPUs.

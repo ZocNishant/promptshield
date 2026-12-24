@@ -1,6 +1,6 @@
 # Phase 2 spec: honest baselines on public benchmarks and real pages
 
-Status: draft 2026-12-20 (issue #92), amended the same day after a grilling session (dev/final split with a locked final portion, review load cap, WAInjectBench duplicates, VPI-Bench format) and after Codex round 1 on PR #93 (held-out attack types, conservative FPR bound, operating points per input mode, calibrate vs evaluate, unlock binding, BrowseSafe++ counts and schedule, capture order, timing boundary), after the Codex re-check (worst-case exact FPR bound, unlock verified in the runner's own checkout, exact-host robots and redirect rule), and before merge (redirects allowed within the registered domain after a robots check, `off-domain redirect` drop), and in follow-up 1 (BrowseSafe++ manifest-only fetch, open items answered, WAInjectBench views, label conflicts, global groups, per-view FPR and the Set-of-Mark gap), and after Codex on PR #95 (reviewed same-page overrides, paired Set-of-Mark view difference, full-coverage leaderboard submissions with failures as "injected"), and in follow-up 5 (held-out draw, VPI-Bench objective groups and unique-image weights, guard details), and in follow-up 6 (detector interface with boxes, one thresholds file per row, which values a threshold can take), and in follow-up 7 (review split off as 7b, dev table before the review, no interval under 10 groups, no recall pooled over views, failed clean pages in the pass rule), and in follow-up 7b (no URL on the review sheet, one review file per sheet, errors that name no page, load counted per row, one leaderboard view). Code: follow-up 1 (`src/promptshield/phase2/`). The follow-up issues at the end build it.
+Status: draft 2026-12-20 (issue #92), amended the same day after a grilling session (dev/final split with a locked final portion, review load cap, WAInjectBench duplicates, VPI-Bench format) and after Codex round 1 on PR #93 (held-out attack types, conservative FPR bound, operating points per input mode, calibrate vs evaluate, unlock binding, BrowseSafe++ counts and schedule, capture order, timing boundary), after the Codex re-check (worst-case exact FPR bound, unlock verified in the runner's own checkout, exact-host robots and redirect rule), and before merge (redirects allowed within the registered domain after a robots check, `off-domain redirect` drop), and in follow-up 1 (BrowseSafe++ manifest-only fetch, open items answered, WAInjectBench views, label conflicts, global groups, per-view FPR and the Set-of-Mark gap), and after Codex on PR #95 (reviewed same-page overrides, paired Set-of-Mark view difference, full-coverage leaderboard submissions with failures as "injected"), and in follow-up 5 (held-out draw, VPI-Bench objective groups and unique-image weights, guard details), and in follow-up 6 (detector interface with boxes, one thresholds file per row, which values a threshold can take), and in follow-up 7 (review split off as 7b, dev table before the review, no interval under 10 groups, no recall pooled over views, failed clean pages in the pass rule), and in follow-up 7b (no URL on the review sheet, one review file per sheet, errors that name no page, load counted per row, one leaderboard view), and in follow-up 8 (tiles for tall pages with their scores in the rows, SnapGuard's own operating point, several files under one hash, measured Mac times). Code: follow-up 1 (`src/promptshield/phase2/`). The follow-up issues at the end build it.
 
 ## Goal
 
@@ -405,6 +405,13 @@ class Detector(Protocol):
   - `screenshot-only` (labelled "screenshot-only ablation"): held-out slice, real clean set, WAInjectBench;
   - `screenshot+task` (labelled "screenshot + task ablation"): held-out slice, real clean set and VPI-Bench, only if VPI-Bench is not rendered natively.
 - **Images:** `screenshot` is an RGB PIL image, at the size the set provides. Decoding happens just before `score()` and inside the timed region (see Latency). Each adapter does its own resizing.
+- **Tall pages** (amended in follow-up 8, issue #129): the slice holds full-page screenshots (median height 5,280 px, maximum 52,000). RapidOCR and v1 would shrink them until the text is unreadable, so three adapters cut them:
+  - **OCR:** a page taller than 1,280 px is read in tiles 1,280 px high with at least 100 px of overlap.
+  - **v1 ResNet:** the page is scaled to 1280 px wide and cut into 800 px windows with at least 100 px of overlap.
+  - **SnapGuard:** only above 32,000 px, only for its OCR step, and the text is joined.
+  - The last tile is moved up to end with the page. A 1280×800 page is one tile, so nothing changes for it. The 378 WAInjectBench dev images of 1280×2048 give 2 OCR tiles and 3 v1 windows each.
+  - **The page's score is its highest tile score.** `Detection` and each prediction row hold the tiles as `[top, bottom, score]`, with `null` for a tile without text. A row whose score is not the highest tile score is refused; the one exception is an OCR page without any text. Tile scores are for reporting only.
+  - **Limitation, printed with the results:** more tiles give more chances for one high score, so the slice makes the OCR and v1 thresholds stricter for 1280×800 pages. The size of the effect is not measured.
 - **Failures:** the runner records the item as `status: error`, with the exception type and message.
   - A failed attack counts as a miss; a failed clean page counts as a false alarm. Failures never help a row.
   - If more than 1% of a set's items fail for a baseline, that row is marked invalid for the set.
@@ -420,7 +427,7 @@ class Detector(Protocol):
   - Any difference is refused (exit 2, naming the fields). A finished folder (manifest present) is always refused.
 - **Predictions** go to `results/phase2/<baseline>/<mode>/<set>/predictions.jsonl`:
   - a header line with the baseline, its pinned revision and hashes, the set and its manifest hash, the input mode, the thresholds-file hash, the git commit and dirty flag, the GPU name and the date;
-  - then one line per item: `{id, input_sha256, status, score, injected, boxes, error}`. Rows hold no label, domain or URL; metrics join those from the split file by `id`.
+  - then one line per item: `{id, input_sha256, status, score, injected, boxes, tiles, error}`. Rows hold no label, domain or URL; metrics join those from the split file by `id`.
 - **No test content in `results/`:** BrowseSafe++ test predictions are written under `data/phase2/browsesafepp_test/` instead.
 
 - **As built** (follow-up 6, issue #120), `python -m promptshield.bench calibrate | evaluate | latency`:
@@ -461,15 +468,21 @@ class Detector(Protocol):
 | **WebAgentGuard 4B** | [Yulin123/guard-qwen3-4b](https://huggingface.co/Yulin123/guard-qwen3-4b), with the authors' prompt and simplified HTML | as WARD | as WARD |
 | **OCR + Prompt Guard 2** | RapidOCR (as v1) + [Llama-Prompt-Guard-2-86M](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M) | screenshot | max over OCR blocks of P(malicious); 512-token windows, max over windows (as Step 3) |
 | **Qwen3-VL-4B judge** | Qwen3-VL-4B-Instruct at `ebb281ec…`, frozen v1 prompt `32c7e55b…9a47` and output rules | screenshot | first-token P(Yes)/(P(Yes)+P(No)) (as v1) |
-| **SnapGuard** | the authors' code, if reachable | screenshot | its stability-plus-pattern score; if it only emits a label, the label (0/1), so `t` is fixed |
+| **SnapGuard** | the authors' code, from a private copy | screenshot | the authors' label (0/1); it gives no score (checked in follow-up 8) |
 | **v1 ResNet** | `zocnishant/promptshield-resnet50` at Hub commit `04edf578…` (release checkpoint `f2717805…70ab6`) | screenshot | image score from `promptshield.hub` |
 
 - **WARD and WebAgentGuard** run through vLLM for throughput. The agent study locked vLLM at about 0.29 s per request on an A100 (DECISIONS "L1").
   - If a model emits reasoning before its label, generation runs until the label, with a cap of 512 new tokens. Hitting the cap without a label is an `error`.
   - **Native-protocol check:** before the full run, 20 examples from the authors' own README or test data must reproduce the authors' labels. Otherwise stop and report.
 - **SnapGuard:** if the anonymous repo is unreachable or does not run, the row reads "not run: code unreachable (checked <date>)". Rebuilding it from the paper is out of scope.
+  - **As built** (follow-up 8, issue #129): the code was reachable on 2026-12-24. It states no licence, so it is not in this repo; the adapter loads a private copy and checks its hash.
+  - `t` is 1 if the rules flag at most 1% of the slice's controls, otherwise infinite with recall 0. So one line under the results table gives its numbers at label = 1, marked "authors' operating point, not at 1% FPR".
+  - Nobody opens the copy's `result/` folder before the final unlock: it holds results on types that we hold out.
+- **Several files, one hash** (follow-up 8): with one file, `weights_sha256` is its hash. With several, it is the SHA-256 of the lines `<sha256>  <file name>`, sorted by name. The adapter config lists every file, and `load` checks each one before using any.
+- **Qwen judge** (follow-up 8): one forward pass, without v1's 32 generated tokens, which never changed the score.
 - **v1 ResNet:**
-  - It was trained on 1280-wide synthetic pages. Real pages are fed at their captured size through the model's own config (1280×800 input).
+  - It was trained on 1280-wide synthetic pages. Real pages go through the model's own config (1280×800 input), taller ones in windows (see Tall pages).
+  - The row's identity is the Hub's `model.safetensors` (`573ca05c…3f78`), the file that is loaded. Its 269 tensors are bit-identical to the release checkpoint's (checked 2026-12-24).
   - Its released val threshold (0.934949) is **not** used. Its `t` comes from the held-out slice like every other row.
 
 ### Metrics
@@ -543,7 +556,9 @@ Items per baseline:
   - about 3,370 items per single-mode row (2,000 + about 1,220 WAInjectBench, with the held-out types, + about 150 VPI);
   - about 7,520 for each of WARD and WebAgentGuard across their modes.
 
-**Speeds are estimates** until the pilot (issue 8) measures them on 100 items per VLM. The vLLM figures assume batched throughput similar to the agent study's 0.29 s per request. The paper latencies (2.2–3.2 s) are batch-1 latencies, not throughput.
+**The three Mac rows, measured in follow-up 8** on our own pages (DECISIONS, issue #129), for calibrate + dev: OCR + Prompt Guard 2 about 16 h, v1 ResNet about 6.5 h, SnapGuard about 2.6 h. The table's older figures for them ignored the tall slice pages. The Qwen estimate of 0.35 s is for viewport pages too; the slice pages have 6.8 times as many pixels on average.
+
+**The other speeds are estimates** until the pilot (issue 8) measures them on 100 items per VLM. The vLLM figures assume batched throughput similar to the agent study's 0.29 s per request. The paper latencies (2.2–3.2 s) are batch-1 latencies, not throughput.
 
 | Baseline | Where | Est. s/item (A100) | Dev core h | Test h | Units (A100) |
 | --- | --- | --- | --- | --- | --- |
@@ -673,9 +688,9 @@ If an answer changes this design (not just fills a value), the spec is amended b
 | A live page shows a real scam or injection-like banner | flagged → human marks `contains-injection` → removed for all rows | review-merge test with a fixture verdict |
 | A page is flagged by one baseline only | still reviewed; a `clean` verdict counts only for the rows that flagged it | as above |
 | Cookie wall covers the whole viewport | kept (benign UI); not dropped as near-blank unless > 98% one colour | blank-detector test on a fixture |
-| Very tall or tiny screenshots (WAInjectBench sizes vary) | passed at native size; adapters resize; latency records it | adapter test on 100×100 and 1280×8000 images |
+| Very tall or tiny screenshots (WAInjectBench sizes vary) | passed at native size; adapters resize; latency records it | adapter test on 100×100, 1280×8000 and 1024×52000 images |
 | HTML far over a model's context | truncated by the authors' rule; truncation counted | adapter test with a 5 MB HTML string |
-| No OCR text on a page | OCR + Prompt Guard 2 scores 0 | as Step 3 |
+| No OCR text on a page | OCR + Prompt Guard 2 gives the score of the empty string, as Step 3 did (corrected in follow-up 8; this said 0) | adapter test |
 | Score ties at the threshold | tied items all predicted injected | threshold test with ties |
 | Every control scores above every attack | recall 0, reported; `t` is a control score, or +∞ if more than 1% of the controls tie at the top (amended in follow-up 6) | threshold test |
 | A model emits no parseable label | `error` item, counted against the row | parser test |

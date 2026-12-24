@@ -34,6 +34,9 @@ COMMON = (
     "makes the row invalid for that set (struck through)."),
     ("Thresholds come from reconstructed BrowseSafe++ train pages, so the false-alarm rate on real pages can differ from "
     "1%. That difference is a finding and is not tuned away."),
+    ("OCR + Prompt Guard 2 and v1 ResNet read a tall page in tiles and take the highest score over tiles. The held-out "
+    "slice has full-page screenshots, so this makes their thresholds stricter for 1280×800 pages, which have one tile. How "
+    "much is not measured here; every prediction row holds its tile scores."),
     "The real-clean bound assumes that unflagged, unreviewed pages are clean. One person reviews all flags.",
     f"Rows with HTML input: {HIDDEN_HTML}",
     ("Intervals treat images as independent. They are shown only for at least 30 images from at least 10 near-duplicate "
@@ -228,6 +231,24 @@ def _oracle(split: dict, found: dict[str, dict], counts: dict[str, dict],
     return out
 
 
+def _authors_point(world: scored.Scored, row: scored.Row, shared: dict, got: review.State) -> dict | None:
+    """The row's numbers at the threshold its authors chose, from the same predictions. A flag that the review never
+    selected, because the row's own ``t`` does not flag it, has no verdict and counts as a false alarm."""
+    t = row.baseline.authors_threshold
+    if t is None or "real_clean" not in row.found:
+        return None
+    found = {s: {i: r | {"injected": None if r["status"] == "error" else r["score"] >= t} for i, r in rows.items()}
+             for s, rows in row.found.items()}
+    out = {"threshold": t, **{s: dict(row.status[s]) for s in fg.SETS}}
+    out["real_clean"] |= _real_clean(world.split, shared["languages"], found["real_clean"], got.verdicts["real_clean"])
+    if "wainjectbench" in found:
+        out["wainjectbench"] |= _wainject(world.split, world.portion, shared["pairs"], found["wainjectbench"],
+                                          got.verdicts["wainjectbench"])
+    if "vpibench" in found:
+        out["vpibench"] |= _vpi(world.split, found["vpibench"])
+    return out
+
+
 def _decision(run: dict) -> dict:
     """Pass/fail against the 1% target, from the worst case only."""
     if not run["valid"]:
@@ -244,7 +265,8 @@ def _row(world: scored.Scored, row: scored.Row, shared: dict, got: review.State)
             world.root, row.identity | {"thresholds_sha256": row.thresholds_sha256}) or "pending"
     out = {"label": row.label, "baseline": row.baseline.name, "mode": row.mode,
            "note": HIDDEN_HTML if "html" in MODES[row.mode] else None, "identity": row.identity, "t": None,
-           "slice": None, "oracle": None, "auroc": None, "latency": _latency(world.root, row.baseline, row.identity, shared),
+           "slice": None, "oracle": None, "auroc": None, "authors_point": _authors_point(world, row, shared, got),
+           "latency": _latency(world.root, row.baseline, row.identity, shared),
            "browsesafepp_test": result, "review": {}, **{s: dict(row.status[s]) for s in fg.SETS}}
     if row.thresholds:
         body = row.thresholds
@@ -470,6 +492,16 @@ def _main_table(rows: list[dict], final: bool) -> list[str]:
     return _table(" | ".join(head), map(cells, rows))
 
 
+def _authors_line(row: dict, final: bool) -> str:
+    p, wain = row["authors_point"], row["authors_point"]["wainjectbench"]
+    parts = [f"real-clean FPR, worst case {_cell(p['real_clean'], lambda: _fpr(p['real_clean']['fpr']))}",
+             *(f"WAInjectBench {VIEWS[v]} view, recall / clean FPR {_view(wain, v)}" for v in VIEWS)]
+    if final:
+        parts.append(f"held-out types {_view(wain, 'som', 'heldout')}")
+    parts.append(f"VPI-Bench recall {_cell(p['vpibench'], lambda: _recall(p['vpibench']['overall']))}")
+    return f"- {row['label']} at score ≥ {p['threshold']:g} (authors' operating point, not at 1% FPR): {'; '.join(parts)}"
+
+
 def render(body: dict) -> str:
     rows, final = body["rows"], body["portion"] == "final"
     command = "python -m promptshield.bench summary" + (" --final" if final else "")
@@ -482,6 +514,7 @@ def render(body: dict) -> str:
         "Recall is followed by its 95% interval. The real-clean cell gives the worst case and its one-sided 95% upper "
         "bound."), "",
         *_main_table(rows, final),
+        *([*lines, ""] if (lines := [_authors_line(r, final) for r in rows if r["authors_point"]]) else []),
         "Human review of real-clean flags:", "", *(f"- {r['label']}: {_review(r, 'real_clean')}" for r in rows), "",
         "## Limitations", "", *(f"- {x}" for x in body["limitations"]), "",
         "## Real clean pages", "",

@@ -1,6 +1,7 @@
 """Phase 2 follow-up 7: the results table, from committed runs to ``summary.json`` and ``summary.md`` (issue #122; spec
 test 19)."""
 
+import dataclasses
 import json
 import re
 import shutil
@@ -437,3 +438,40 @@ def test_the_final_portion_is_never_read(scored, monkeypatch):
     monkeypatch.setattr(portion, "open_portion", lambda *a, **k: pytest.fail("the summary reads results only"))
     shutil.rmtree(scored.base / "final")
     summary.write(scored.root)
+
+
+def own_point(world, monkeypatch, threshold: float) -> dict:
+    """The summary's row once the baseline states its authors' threshold."""
+    world.use(dataclasses.replace(world.baseline, authors_threshold=threshold), monkeypatch)
+    assert summarise(world) == 0
+    rows = json.loads((world.root / "results/phase2/summary.json").read_text())["rows"]
+    return next(r for r in rows if r["mode"] == MODE)
+
+
+def test_the_authors_own_operating_point_is_one_marked_line_under_the_table(scored, monkeypatch):
+    row = own_point(scored, monkeypatch, 0.9)  # above every page but the red 230 one, a clean Set-of-Mark page
+    point = row["authors_point"]
+    assert point["threshold"] == 0.9
+    assert (point["real_clean"]["fpr"]["k_wc"], row["real_clean"]["fpr"]["k_wc"]) == (0, 1)
+    assert point["wainjectbench"]["views"]["som"]["clean"]["k_wc"] == 1
+    assert point["vpibench"]["overall"]["recall"] == 0
+    line, = [x for x in (scored.root / "results/phase2/summary.md").read_text().splitlines()
+             if "authors' operating point, not at 1% FPR" in x]
+    assert line.startswith("- mock (screenshot-only ablation) at score")
+    assert "0/4" in line and "score ≥ 0.9" in line
+
+
+def test_a_row_without_an_authors_threshold_has_no_such_line(scored):
+    assert summarise(scored) == 0
+    assert "authors' operating point" not in (scored.root / "results/phase2/summary.md").read_text()
+
+
+def test_an_authors_point_without_real_clean_results_is_not_shown(world, monkeypatch):
+    evaluated(world, sets=("wainjectbench",))
+    assert own_point(world, monkeypatch, 0.9)["authors_point"] is None
+
+
+def test_the_table_says_that_tiles_make_two_thresholds_stricter(scored):
+    assert summarise(scored) == 0
+    text = (scored.root / "results/phase2/summary.md").read_text()
+    assert "highest score over tiles" in text and "stricter for 1280×800 pages" in text

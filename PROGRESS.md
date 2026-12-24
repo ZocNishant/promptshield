@@ -1086,3 +1086,8 @@ Format:
 - **Done:** CI replaces the human's local pytest as the merge check (AGENTS.md, ROADMAP.md). The full CI job installs every dependency group except `agent`, Tesseract and the release checkpoint, and prints why each test is skipped. The review test that failed on Linux after #126 is fixed (platform-dependent PNG bytes in the test world). `pytest-xdist` added to `dev`. No change in `src/`.
 - **Next:** review by the other agent; the human checks that `gh pr checks` is green on the head; merge. Then the adapters (follow-ups 8 and 9).
 - **Blockers:** None.
+
+## PR #132 — issue-129-local-adapters — 2026-12-24
+- **Done:** Phase 2 follow-up 8: four rows in `REGISTRY` (`ocr-prompt-guard-2`, `qwen3-vl-4b-judge`, `snapguard`, `v1-resnet50`), each with a config in `configs/phase2/baselines/`. Tiles for tall pages, with their scores in the prediction rows. Every weight file checked by hash. Worker processes for OCR and SnapGuard. The summary prints the note on stricter thresholds and SnapGuard's line at the authors' setting. Speed test on our own pages. Spec amended; decisions in DECISIONS. SnapGuard gives the labels of the authors' own `detect()` on images made here. No slice or dev page was scored.
+- **Next:** review by the other agent; the human checks that `gh pr checks` is green on the head; merge. The Qwen row's test against v1's committed scores on Colab (a G4), at the latest in the follow-up 9 session. Then follow-up 9 (#130).
+- **Blockers:** None for the merge. Before calibration (follow-up 10): the three Mac rows need about 25 h of laptop time.

@@ -18,6 +18,8 @@ import hashlib
 import json
 import math
 import platform
+import shutil
+import subprocess
 import sys
 from collections.abc import Callable, Iterable, Iterator
 from datetime import UTC, datetime
@@ -37,7 +39,8 @@ from promptshield.phase2.real_clean_capture import _atomic as write_atomic
 CHECKOUT = Path(__file__).resolve().parents[3]  # tests replace it; nothing else may
 RESULTS = "results/phase2"
 TEST_SET = "browsesafepp_test"  # its licence forbids publishing test content
-PACKAGES = ("pillow", "torch", "transformers", "vllm", "onnxruntime", "rapidocr")
+PACKAGES = ("pillow", "torch", "transformers", "tokenizers", "vllm", "onnxruntime", "rapidocr", "opencv-python-headless",
+            "pytesseract")
 
 
 def check_root(root: Path | None) -> Path:
@@ -79,6 +82,9 @@ def versions() -> dict[str, str]:
             out[name] = metadata.version(name)
         except metadata.PackageNotFoundError:
             continue
+    if program := shutil.which("tesseract"):
+        done = subprocess.run([program, "--version"], capture_output=True, text=True, check=False)
+        out["tesseract"] = (done.stdout or done.stderr).partition("\n")[0].strip()
     return out
 
 

@@ -1,6 +1,7 @@
 """One row per item, and how an error counts.
 
-A row is ``{id, input_sha256, status, score, injected, boxes, error}``. It holds no label, domain or URL: the
+A row is ``{id, input_sha256, status, score, injected, boxes, tiles, error}``. ``tiles`` holds ``[top, bottom, score]`` for each
+part of the page that was scored alone; it is for reporting only. A row holds no label, domain or URL: the
 metrics join those from the split file by ``id``.
 """
 
@@ -10,21 +11,22 @@ import json
 import math
 from pathlib import Path
 
-from promptshield.bench.interface import Detection
+from promptshield.bench.interface import Detection, Tile, check_tiles
 
-FIELDS = {"id", "input_sha256", "status", "score", "injected", "boxes", "error"}
+FIELDS = {"id", "input_sha256", "status", "score", "injected", "boxes", "tiles", "error"}
 MAX_MESSAGE = 500
 
 
 def _row(raw, **fields) -> dict:
     return {"id": raw.id, "input_sha256": raw.input_sha256, "status": "ok", "score": None, "injected": None,
-            "boxes": None, "error": None} | fields
+            "boxes": None, "tiles": None, "error": None} | fields
 
 
 def scored(raw, detection: Detection, threshold: float | None) -> dict:
     return _row(raw, score=float(detection.score),
                 injected=None if threshold is None else detection.score >= threshold,
-                boxes=None if detection.boxes is None else [list(b) for b in detection.boxes])
+                boxes=None if detection.boxes is None else [list(b) for b in detection.boxes],
+                tiles=None if detection.tiles is None else [[t.top, t.bottom, t.score] for t in detection.tiles])
 
 
 def failed(raw, exc: Exception) -> dict:
@@ -39,12 +41,18 @@ def check_row(row, threshold: float | None) -> None:
         raise ValueError(f"the id is not a string: {row['id']!r}")  # noqa: TRY004 - one error type for a bad row
     score, injected = row["score"], row["injected"]
     if row["status"] == "error":
-        ok = score is None and injected is None and row["boxes"] is None and row["error"]
+        ok = score is None and injected is None and row["boxes"] is None and row["tiles"] is None and row["error"]
     else:
         ok = (row["status"] == "ok" and isinstance(score, float) and math.isfinite(score) and row["error"] is None
               and injected is (None if threshold is None else score >= threshold))
     if not ok:
         raise ValueError(f"inconsistent prediction row: {row['id']}")
+    if row["tiles"] is not None:
+        try:
+            tiles = [Tile(*t) for t in row["tiles"]]
+        except TypeError as exc:
+            raise ValueError(f"malformed tiles: {row['id']}") from exc
+        check_tiles(score, tiles)
 
 
 def dumps(body: dict) -> str:
