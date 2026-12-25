@@ -30,14 +30,15 @@ def test_the_notebook_is_pinned_has_no_outputs_and_compiles():
     compile(_code(), NAME, "exec")
 
 
-def test_it_scores_20_pages_twice_with_two_models_and_never_a_whole_set():
+def test_it_scores_webagentguard_at_two_memory_settings_and_never_a_whole_set():
     code = _code()
     runs = re.search(r"^RUNS = \[(.*?)^\]", code, re.DOTALL | re.MULTILINE)[1]
-    assert re.findall(r"\('([^']+)', '([^']+)', (\d+), (\w+)\)", runs) == [
-        ("ward-0.8b", "native", "20", "1"), ("ward-0.8b", "native", "20", "2"),
-        ("qwen3-vl-4b-judge", "screenshot-only", "20", "1"), ("qwen3-vl-4b-judge", "screenshot-only", "20", "2"),
-        ("ward-0.8b", "native", "100", "1"), ("webagentguard-4b", "native", "100", "1")]
-    assert code.count("'calibrate'") == 1 and "'--subset', str(pages), '--repeat', str(repeat)" in code
+    assert re.findall(r"\('([^']+)', '([^']+)', (\d+), ([\w.]+)\)", runs) == [
+        ("webagentguard-4b", "native", "20", "None"), ("webagentguard-4b", "native", "20", "0.93"),
+        ("webagentguard-4b", "native", "100", "None")]
+    config = json.loads((REPO / "configs/phase2/baselines/webagentguard-4b.json").read_text(encoding="utf-8"))
+    assert config["vllm"]["gpu_memory_utilization"] not in (None, 0.93)  # else the two runs would not differ
+    assert code.count("'calibrate'") == 1 and "'--subset', str(pages)" in code
     assert "--batch-size" not in code
     for forbidden in ("'evaluate'", "'thresholds'", "--final", "phase2-final", "EIA", "VPI", "topweb"):
         assert forbidden not in code, forbidden
@@ -166,7 +167,7 @@ def session(copy, tmp_path, monkeypatch):
     """The notebook's names after its pilots, in an empty checkout, with a fake ``run``: ``codes`` holds each check's exit code, and a
     check writes its result unless it crashes or is refused."""
     monkeypatch.chdir(tmp_path)
-    codes = {"ward-0.8b": 0, "webagentguard-4b": 0}
+    codes = {"webagentguard-4b": 0}
 
     def logged(log, *cmd):
         name = cmd[cmd.index("--baseline") + 1]
@@ -196,38 +197,39 @@ def run_checks(space) -> list[str]:
 @pytest.mark.parametrize(("code", "says"), [(1, "could not run (exit 1)"), (2, "could not run (exit 2)"), (3, "did NOT pass")])
 def test_a_crashed_check_is_not_a_failed_one_and_has_no_result_to_copy(session, code, says):
     session["codes"]["webagentguard-4b"] = code
-    assert run_checks(session) == ["ward-0.8b.json", *(["webagentguard-4b.json"] if code == 3 else [])]
+    assert run_checks(session) == (["webagentguard-4b.json"] if code == 3 else [])
     problem, = session["problems"]
     assert says in problem and "webagentguard-4b" in problem
 
 
 def test_checks_that_pass_leave_no_problem(session):
-    assert run_checks(session) == ["ward-0.8b.json", "webagentguard-4b.json"] and session["problems"] == []
+    assert run_checks(session) == ["webagentguard-4b.json"] and session["problems"] == []
 
 
 def test_no_check_starts_after_the_time_limit(session):
     session["START"] -= 3 * 3600
-    assert run_checks(session) == [] and session["asked"] == [] and len(session["problems"]) == 2
+    assert run_checks(session) == [] and session["asked"] == [] and len(session["problems"]) == 1
 
 
 def report_rows(**changes) -> list[dict]:
-    """What ``bench pilot`` prints for the six required runs. ``changes`` go to the first."""
-    rows = [{"baseline": b, "input_mode": m, "n_items": n, "batch_size": 1, "repeat": k, "pages_timed": n, "seconds_per_page": 1.5,
-             "folder": f"results/phase2/subsets/{b}/{m}/{n}-r{k}"}
-            for b, m, n, k in (("ward-0.8b", "native", 20, 1), ("ward-0.8b", "native", 20, 2),
-                               ("qwen3-vl-4b-judge", "screenshot-only", 20, 1), ("qwen3-vl-4b-judge", "screenshot-only", 20, 2),
-                               ("ward-0.8b", "native", 100, 1), ("webagentguard-4b", "native", 100, 1))]
+    """What ``bench pilot`` prints for the three required runs. ``changes`` go to the first."""
+    rows = [{"baseline": "webagentguard-4b", "input_mode": "native", "n_items": n, "batch_size": 1, "repeat": 1,
+             "gpu_memory_utilization": m, "pages_timed": n, "seconds_per_page": 1.5, "folder": f"results/phase2/subsets/webagentguard-4b/native/{n}-{m}"}
+            for n, m in ((20, None), (20, 0.93), (100, None))]
     rows[0] |= changes
     return rows
 
 
-SAME = {"baseline": "ward-0.8b", "n_items": [20, 20], "repeats": [1, 2], "pages": 20, "differ": 3, "other_label": 1,
-        "largest_difference": 36.5}
+def effect(**changes) -> dict:
+    return {"baseline": "webagentguard-4b", "n_items": [20, 20], "repeats": [1, 1], "gpu_memory_utilization": [None, 0.93], "pages": 20,
+            "differ": 0, "other_label": 0, "largest_difference": 0.0} | changes
 
 
-def final_status(space, capsys, rows, code=0) -> str:
+def final_status(space, capsys, rows, code=0, memory=None) -> str:
     class Report:
-        returncode, stdout, stderr = code, json.dumps({"runs": rows, "batch_effect": [], "repeatability": [SAME]}), "error: no report"
+        returncode, stdout, stderr = code, json.dumps({
+            "runs": rows, "batch_effect": [], "memory_effect": [memory or effect()],
+            "repeatability": [effect(gpu_memory_utilization=[None, None], n_items=[20, 100], differ=3, other_label=1, largest_difference=36.5)]}), "error: no report"
 
     space["subprocess"] = type("Subprocess", (), {"run": staticmethod(lambda *a, **k: Report)})
     exec(compile(_cell("'pilot']"), NAME, "exec"), space)  # noqa: S102
@@ -237,22 +239,28 @@ def final_status(space, capsys, rows, code=0) -> str:
 def test_complete_needs_every_required_run_with_every_page_timed(session, capsys):
     out = final_status(session, capsys, report_rows())
     assert "\nCOMPLETE" in out and "NOT COMPLETE" not in out
-    assert "times [1, 2]: 3 of 20 scores differ, 1 labels, by at most 36.5" in out
+    assert "memory_effect: webagentguard-4b, runs of [20, 20] pages, memory [None, 0.93]: 0 of 20 scores differ" in out
+    assert "repeatability: webagentguard-4b, runs of [20, 100] pages, memory [None, None]: 3 of 20 scores differ, 1 labels, by at most 36.5" in out
+
+
+def test_a_score_that_the_memory_setting_changes_is_not_complete(session, capsys):
+    out = final_status(session, capsys, report_rows(), memory=effect(largest_difference=1e-6))  # however small
+    assert "NOT COMPLETE:\nmemory_effect: webagentguard-4b" in out
 
 
 def test_a_run_that_did_not_time_every_page_is_named_with_the_folders_to_delete(session, capsys):
     out = final_status(session, capsys, report_rows(pages_timed=7, seconds_per_page=None))
     status = out[out.index("NOT COMPLETE"):]
-    assert "7 of 20 pages timed" in status and "ward-0.8b native" in status
-    assert "results/phase2/subsets/ward-0.8b/native/20-r1" in status
-    assert f"{session['OUT']}/subsets/ward-0.8b/native/20-r1" in status
-    assert "webagentguard" not in status
+    assert "7 of 20 pages timed" in status and "memory as configured" in status
+    assert "results/phase2/subsets/webagentguard-4b/native/20-None" in status
+    assert f"{session['OUT']}/subsets/webagentguard-4b/native/20-None" in status
+    assert "0.93" not in status
 
 
 def test_a_required_run_that_is_not_in_the_report_is_named(session, capsys):
     out = final_status(session, capsys, report_rows()[:-1])
     status = out[out.index("NOT COMPLETE"):]
-    assert "no finished run: webagentguard-4b native, 100 pages, time 1" in status and "ward" not in status
+    assert "no finished run: webagentguard-4b native, 100 pages, memory as configured" in status and "20 pages" not in status
 
 
 def test_an_earlier_problem_or_a_missing_report_is_not_complete(session, capsys):
@@ -282,7 +290,7 @@ def test_a_model_that_needs_other_settings_is_a_problem_and_does_not_run(session
     assert len(session["loads"]) == len(codes) and not session["wag_loads"]
     problem, = session["problems"]
     assert says in problem
-    assert run_checks(session) == ["ward-0.8b.json"] and session["asked"] == ["ward-0.8b"]
+    assert run_checks(session) == [] and session["asked"] == []
 
 
 def test_the_output_of_a_command_that_crashes_is_saved(tmp_path, capfd):

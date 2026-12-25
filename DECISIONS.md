@@ -2724,3 +2724,23 @@ Format:
   - **Only the packages that compute the score are pinned,** not Python or Tesseract, which Colab can update between two sessions.
   - **Exact scores are not yet known to be good scores.** They come after the model has written its reasoning, and in the first session most were near ±18.5, in steps of about 0.06 to 0.125. The next session shows it.
   - **vLLM's batch-invariant mode is not used:** it is in beta, and its list of tested models does not have WARD's architecture (vLLM 0.35.0).
+- **Second L4 session (2026-12-25, commit `b30700c`): not complete, only WebAgentGuard is missing.** 2.50 units (129.44 to 126.94).
+
+| Run (batch 1) | Pages | s/page | Units/page |
+| --- | --- | --- | --- |
+| WARD native | 100 | 3.52 | 0.00267 |
+| Qwen judge, first and second time | 20 | 5.50, 5.39 | 0.00417, 0.00409 |
+
+  - **Repeatable:** 0 of 20 scores differ between two runs, for WARD and for the Qwen judge (largest difference 0.0). WARD's 100-page run gives the same 20 scores too. This is one GPU on one day; another machine of the same GPU type is not tested.
+  - **WARD's native check passed.** No page failed.
+  - **WebAgentGuard's cause: memory, by a few MB.** A full 65,536-token context needs 9.0 GiB of cache. At `gpu_memory_utilization` 0.92 the first start had 1,032 blocks and loaded; the next two had 1,024 and stopped ("8.99 GiB available"). So one passed load test does not show that a setting is enough.
+- **WebAgentGuard gets `gpu_memory_utilization` 0.95** (the human's decision, 2026-12-25), in its own adapter config; the context stays at 65,536 tokens. WARD stays at 0.92, so its results stay valid.
+  - By calculation this adds 0.66 GiB, about 75 blocks. It asks for 20.93 of the 21.59 GiB that were free at the start.
+  - In vLLM 0.35.0's source, the setting only decides the number of cache blocks and a check at the start. To measure that no score changes, the pilot scores 20 pages at 0.95 and at 0.93; any difference at all makes the session `NOT COMPLETE`.
+  - **Not taken:** `kv_cache_memory_bytes`. It would fix the cache's size, but it ignores the share, so nothing would check what is left for the rest.
+- **WARD's exact scores can set a 1% threshold, but hardly a useful one.** From the 100 slice pages of the second session (59 control, 41 attack), a look at the pilot, not a calibration:
+  - **The scores are two clusters:** −19.9 to −17.5 for "benign" and 18.6 to 23.9 for "malicious", with nothing between. The size of the score says almost nothing beyond the label.
+  - **At its own label,** WARD flags 13 of 59 control pages (22%, 95% interval 12% to 35%) and 31 of 41 attack pages (76%, 60% to 88%).
+  - **So a 1% threshold must lie inside the upper cluster, and there the order is no better than chance:** a flagged attack page scores higher than a flagged control page in 46% of pairs. Above every control page's score lie 2 of 41 attack pages (5%, 1% to 17%).
+  - **Expected from the full calibration (1,000 control pages):** a finite `t` near 23 to 24 and a recall of a few percent. 100 pages cannot give `t` itself.
+  - **Consequence:** the rule stays `phase2-threshold-v1`, and nothing is tuned to help WARD. The table shows its recall at 1% FPR, and the line at its own label shows how its authors use it. That it has no useful 1% operating point on these pages would be a finding.

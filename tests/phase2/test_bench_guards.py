@@ -95,6 +95,13 @@ def test_a_guard_row_has_two_modes_and_counts_as_a_vlm(name):
     assert config_of(name)["vllm"]["enable_prefix_caching"] is False  # else a page's numbers could depend on earlier pages
 
 
+def test_the_4b_model_gets_more_of_the_gpu_and_the_same_context():
+    """At 0.92 an L4 had 8.99 GiB for the cache of one full context, which needs 9.0 (2026-12-25)."""
+    ward, wag = (config_of(n) for n in ("ward-0.8b", "webagentguard-4b"))
+    assert (ward["vllm"]["gpu_memory_utilization"], wag["vllm"]["gpu_memory_utilization"]) == (0.92, 0.95)
+    assert ward["context_tokens"] == wag["context_tokens"] == 65536
+
+
 def test_ward_uses_the_prompt_of_the_model_card():
     """The hash of the card's ``system_prompt`` at the pinned revision (2026-12-24)."""
     config = config_of("ward-0.8b")

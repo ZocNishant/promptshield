@@ -16,6 +16,7 @@ from promptshield.phase2.split import parse_json
 TOLERANCE = 1e-4  # of spec test 6
 SAME = ("baseline", "input_mode", "gpu", "git_commit", "versions")
 FOLDER = ("baseline", "input_mode", "n_items", "gpu", "batch_size", "repeat")
+MEMORY = "gpu_memory_utilization"  # in the identity of a run that did not take the config's
 LABEL_CHANGES_AT = {"qwen3-vl-4b-judge": 0.5}  # its score is a probability; the others' are log-odds, so 0
 
 
@@ -41,14 +42,17 @@ def _read(root: Path, folder: Path) -> tuple[dict, dict, list[dict]]:
         baseline, mode, n = baselines.REGISTRY[run["baseline"]], run["input_mode"], run["n_items"]
         if mode not in baseline.modes or any(type(x) is not int for x in (n, run["batch_size"], run["repeat"])):
             raise ValueError("no such row, or a count that is not a whole number")
-        right = runner.sample_folder(root, *(run[k] for k in FOLDER))
+        memory = {MEMORY: run[MEMORY]} if MEMORY in run else {}
+        if memory and type(run[MEMORY]) is not float:
+            raise ValueError(f"{MEMORY} is not a number")
+        right = runner.sample_folder(root, *(run[k] for k in FOLDER), run.get(MEMORY))
         scored_with = runner.scored_with(baseline, run["batch_size"], run)
         run["git_commit"], run["versions"]
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise ManifestError(f"{rel}/run.json is malformed: {type(exc).__name__}: {exc}") from exc
     if folder != right:
         raise ManifestError(f"{rel} holds the run of another folder: {right.name}")
-    expected = {"command": "calibrate", "set": portion.SLICE, "portion": "slice", "subset": True, "sample_seed": seed, "scored_with": scored_with,
+    expected = {"command": "calibrate", "set": portion.SLICE, "portion": "slice", "subset": True, "sample_seed": seed, "scored_with": scored_with, **memory,
                 "thresholds_sha256": None, "set_manifest_sha256": portion.slice_sha256(root), "split_sha256": split_sha256,
                 **runner.identity(baseline, mode, fg._at_head(root, baseline.adapter_config))}
     return runs.read_sample(root, rel, expected, portion.sample_ids(ids, n, seed))
@@ -64,8 +68,8 @@ def _run(run: dict, timing: dict, rows: list[dict], rates: dict[str, float]) -> 
         for name, value in (r["info"] or {}).items():
             info[name].append(value)
     return run, {
-        **{k: run[k] for k in ("baseline", "input_mode", "gpu", "git_commit", "batch_size", "repeat", "n_items")},
-        "folder": runner.sample_folder(Path(), *(run[k] for k in FOLDER)).as_posix(),
+        **{k: run[k] for k in ("baseline", "input_mode", "gpu", "git_commit", "batch_size", "repeat", "n_items")}, MEMORY: run.get(MEMORY),  # null: the config's
+        "folder": runner.sample_folder(Path(), *(run[k] for k in FOLDER), run.get(MEMORY)).as_posix(),
         "pages_timed": timing["pages"],
         "seconds_per_page": seconds,
         # a failed row holds no size, so this takes the failed pages as average ones
@@ -85,7 +89,8 @@ def _effect(a: tuple, b: tuple) -> dict:
     pairs = [(r["score"], theirs[r["id"]]) for r in rows if r["id"] in theirs]
     gaps, cut = [abs(x - y) for x, y in pairs], LABEL_CHANGES_AT.get(run["baseline"], 0)
     return {**{k: run[k] for k in SAME[:3]}, "batch_sizes": [run["batch_size"], other["batch_size"]],
-            "n_items": [run["n_items"], other["n_items"]], "repeats": [run["repeat"], other["repeat"]], "pages": len(pairs),
+            "n_items": [run["n_items"], other["n_items"]], "repeats": [run["repeat"], other["repeat"]],
+            MEMORY: [run.get(MEMORY), other.get(MEMORY)], "pages": len(pairs),
             "differ": sum(g > TOLERANCE for g in gaps), "other_label": sum((x > cut) != (y > cut) for x, y in pairs),
             "largest_difference": max(gaps, default=None)}
 
@@ -95,8 +100,10 @@ def report(root: Path) -> str:
     found = finished(root)
     if not found:
         raise ManifestError("no finished calibrate --subset run")
-    runs = sorted((_run(*f, rates) for f in found), key=lambda r: [r[0][k] for k in (*SAME[:4], "batch_size", "n_items", "repeat")])
+    runs = sorted((_run(*f, rates) for f in found), key=lambda r: [*(r[0][k] for k in (*SAME[:4], "batch_size")), r[0].get(MEMORY) or 0, r[0]["n_items"], r[0]["repeat"]])
     effects = [_effect(a, b) for a, b in combinations(runs, 2) if [a[0][k] for k in SAME] == [b[0][k] for k in SAME]]
-    same = [e["batch_sizes"][0] == e["batch_sizes"][1] for e in effects]
-    return json.dumps({"runs": [r[1] for r in runs], "batch_effect": [e for e, x in zip(effects, same, strict=True) if not x],
-                       "repeatability": [e for e, x in zip(effects, same, strict=True) if x]}, indent=1)
+    kinds = defaultdict(list)
+    for e in effects:  # what differs between the two runs: the batch size, else the memory setting, else nothing
+        kinds["batch" if len(set(e["batch_sizes"])) > 1 else "memory" if len(set(e[MEMORY])) > 1 else "same"].append(e)
+    return json.dumps({"runs": [r[1] for r in runs], "batch_effect": kinds["batch"], "memory_effect": kinds["memory"],
+                       "repeatability": kinds["same"]}, indent=1)

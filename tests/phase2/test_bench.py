@@ -879,6 +879,45 @@ def test_load_check_refuses_settings_that_are_no_object_or_a_model_without_vllm(
     assert not world.loads
 
 
+# --- a pilot with another memory setting ---
+
+
+@pytest.fixture
+def in_vllm(world):
+    put(world.root / "configs/phase2/mock.json", {"prompt": "p", "vllm": {"seed": 0, "gpu_memory_utilization": 0.95}})
+    commit(world.root)
+    return world
+
+
+def test_a_pilot_with_another_memory_setting_is_its_own_run(in_vllm, capsys):
+    world = in_vllm
+    world.score("calibrate", sample=5)
+    data = ("--data", str(world.base / "browsesafepp_heldout"))
+    assert cli(world, "calibrate", "--mode", "screenshot-only", *data, "--subset", "5", "--gpu-memory", "0.93") == 0
+    assert [json.loads(x)["vllm"] for x in world.loads] == [
+        {"seed": 0, "gpu_memory_utilization": 0.95}, {"seed": 0, "gpu_memory_utilization": 0.93}]
+    runs = [json.loads((world.root / SUBSETS / f"browsesafepp_heldout-5-cpu-b1{x}/run.json").read_text()) for x in ("", "-m0.93")]
+    assert [r.get("gpu_memory_utilization") for r in runs] == [None, 0.93]
+    assert runs[0]["adapter_config_sha256"] == runs[1]["adapter_config_sha256"]  # the committed config's
+    world.score("calibrate", sample=5, gpu_memory=0.93)
+    assert len(world.detector.seen) == 10  # finished: checked and kept
+    capsys.readouterr()
+    assert main(["pilot", "--root", str(world.root)]) == 0
+    body = json.loads(capsys.readouterr().out)
+    effect, = body["memory_effect"]
+    assert effect["gpu_memory_utilization"] == [None, 0.93] and (effect["pages"], effect["differ"]) == (5, 0)
+    assert body["repeatability"] == body["batch_effect"] == []
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"sample": 5, "gpu_memory": 0.0}, {"sample": 5, "gpu_memory": 1.5}], ids=str)
+def test_only_a_pilot_takes_another_memory_setting_and_only_a_possible_one(in_vllm, kwargs):
+    in_vllm.refused("memory", lambda: in_vllm.score("calibrate", **{"gpu_memory": 0.93} | kwargs))
+
+
+def test_a_model_without_vllm_takes_no_memory_setting(world):
+    world.refused("vLLM", lambda: world.score("calibrate", sample=5, gpu_memory=0.93))
+
+
 # --- the pilot report ---
 
 
@@ -897,6 +936,7 @@ def test_the_pilot_report_gives_speed_errors_and_format_but_no_score(world, caps
     tokens = [n for n in range(6) if n != 1] + [200 + n for n in range(6)]
     assert run == {
         "baseline": "mock", "input_mode": "screenshot-only", "gpu": "cpu", "batch_size": 4, "repeat": 1, "n_items": 12, "pages_timed": 12,
+        "gpu_memory_utilization": None,
         "folder": f"{SUBSETS}/browsesafepp_heldout-12-cpu-b4", "git_commit": git(world.root, "rev-parse", "HEAD").strip(),
         "seconds_per_page": 2.0, "seconds_per_megapixel": pytest.approx(24 / 0.0024), "units_per_page": pytest.approx(0.001),
         "load_seconds": 9.0, "gpu_memory_used_after_scoring_bytes": 7, "errors": {"RuntimeError": 1},
@@ -936,7 +976,7 @@ def test_the_pilot_report_counts_the_pages_whose_score_depends_on_the_batch_size
     assert main(["pilot", "--root", str(world.root)]) == 0
     assert json.loads(capsys.readouterr().out)["batch_effect"] == [{
         "baseline": "mock", "input_mode": "screenshot-only", "gpu": "cpu", "batch_sizes": [1, 4], "n_items": [12, 12], "repeats": [1, 1],
-        "pages": 12, "differ": 2, "other_label": 1, "largest_difference": 150.0}]
+        "gpu_memory_utilization": [None, None], "pages": 12, "differ": 2, "other_label": 1, "largest_difference": 150.0}]
 
 
 def test_the_pilot_report_compares_two_runs_at_one_batch_size(world, capsys):
@@ -953,7 +993,7 @@ def test_the_pilot_report_compares_two_runs_at_one_batch_size(world, capsys):
     assert body["batch_effect"] == [] and [r["folder"][-3:] for r in body["runs"]] == ["-b1", "-r2"]
     assert body["repeatability"] == [{
         "baseline": "mock", "input_mode": "screenshot-only", "gpu": "cpu", "batch_sizes": [1, 1], "n_items": [5, 5],
-        "repeats": [1, 2], "pages": 5, "differ": 1, "other_label": 0, "largest_difference": pytest.approx(0.25)}]
+        "repeats": [1, 2], "gpu_memory_utilization": [None, None], "pages": 5, "differ": 1, "other_label": 0, "largest_difference": pytest.approx(0.25)}]
 
 
 def test_the_judges_label_changes_at_one_half():

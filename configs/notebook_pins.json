@@ -2,5 +2,5 @@
  "_note": "SHA-256 of each pinned notebook's bytes. tests/test_notebook_pins.py fails if a notebook differs, so a change must update its pin in the same PR (an accidental Colab save then fails CI). DECISIONS 2026-12-18.",
  "notebooks/v2_distill_student_colab.ipynb": "435babb73b07ea41bb04757c383b94ec93e539f2f1cbe4af872732765fb36234",
  "notebooks/v2_agent_engine_colab.ipynb": "e1737cdf8f255d561781decac2e3df160ce41cdb1857e7398d4dce25c84944ac",
- "notebooks/phase2_pilot_colab.ipynb": "6878792d3b9bab7c1578deac3f103b19a67faa1dc00f4c6e671eeed04799eb30"
+ "notebooks/phase2_pilot_colab.ipynb": "e4bcc3ff9125289b33f54aab0b2c642be9abe68b4b273e08d001a6cb2fba6a05"
 }
