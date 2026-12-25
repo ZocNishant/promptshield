@@ -102,7 +102,8 @@ def build(base: Path) -> None:
     git(root, "init", "-q", "-b", "main")
     put(root / ".gitignore", "data/\nresults/phase2/**/items/\n")
     put(root / "configs/phase2/bench.json", {"generic_task": TASK, "latency": {
-        "seed": 1, "items": 4, "warmup": 2, "cpu_max_call_s": 60, "cpu_vlm_items": 2}})
+        "seed": 1, "items": 4, "warmup": 2, "cpu_max_call_s": 60, "cpu_vlm_items": 2},
+        "sample_seed": 3, "units_per_hour": {"cpu": 1.8}})
     put(root / "configs/phase2/review.json", {"seed": 1, "full_review_percent": 3, "sample": 60, "extra_percent": 20,
                                               "minimum_extra": {"dev": 1, "final": 1}})
     put(root / "configs/phase2/mock.json", {"prompt": "p"})

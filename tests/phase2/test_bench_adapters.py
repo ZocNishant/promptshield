@@ -250,7 +250,8 @@ def test_a_committed_run_with_good_tiles_gives_a_threshold(tiled):
 
 def test_the_rows_with_worker_processes_are_scored_in_batches_by_default():
     assert {n: b.batch_size for n, b in REGISTRY.items()} == {
-        "ocr-prompt-guard-2": 8, "qwen3-vl-4b-judge": 1, "snapguard": 8, "v1-resnet50": 1}
+        "ward-0.8b": 16, "webagentguard-4b": 16, "ocr-prompt-guard-2": 8, "qwen3-vl-4b-judge": 1, "snapguard": 8,
+        "v1-resnet50": 1}
 
 
 @pytest.mark.parametrize(("args", "expected"), [((), 5), (("--batch-size", "3"), 3)], ids=["default", "given"])
@@ -265,10 +266,10 @@ def test_a_run_uses_and_records_its_rows_batch_size(world, monkeypatch, args, ex
 # --- the registry and the files behind a row -----------------------------------------------------------------
 
 
-def test_the_registry_holds_the_four_local_rows_in_the_order_of_the_spec():
-    assert list(REGISTRY) == ["ocr-prompt-guard-2", "qwen3-vl-4b-judge", "snapguard", "v1-resnet50"]
-    assert {b.modes for b in REGISTRY.values()} == {frozenset({"screenshot-only"})}
-    assert [n for n, b in REGISTRY.items() if b.vlm] == ["qwen3-vl-4b-judge"]
+def test_the_registry_holds_the_six_baselines_in_the_order_of_the_spec():
+    assert list(REGISTRY) == ["ward-0.8b", "webagentguard-4b", "ocr-prompt-guard-2", "qwen3-vl-4b-judge", "snapguard", "v1-resnet50"]
+    assert sum(len(b.modes) for b in REGISTRY.values()) == 8  # rows
+    assert [n for n, b in REGISTRY.items() if b.vlm] == ["ward-0.8b", "webagentguard-4b", "qwen3-vl-4b-judge"]
     assert [n for n, b in REGISTRY.items() if b.authors_threshold is not None] == ["snapguard"]
     assert all(name == b.name for name, b in REGISTRY.items())
 

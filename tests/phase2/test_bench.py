@@ -219,6 +219,60 @@ def test_batches_give_the_same_rows_as_single_calls(world):
     assert world.detector.batches == [5, 5, 2]
 
 
+# --- what a detector reports about a page (issue #130) ---
+
+
+class Reports(BatchDetector):
+    """Each page's red value is its token count; a page whose blue value is ``FAIL`` fails inside the batch."""
+
+    def _one(self, item):
+        try:
+            found = self.detect(item)
+        except RuntimeError as exc:
+            return exc
+        return Detection(found.score, found.boxes, info={"output_tokens": item.screenshot.getpixel((0, 0))[0], "html_cut": 0})
+
+    def detect_batch(self, items):
+        self.batches.append(len(items))
+        return [self._one(i) for i in items]
+
+
+def test_what_a_detector_reports_is_in_the_row(world):
+    world.detector = Reports()
+    rows = rows_of(world.score("calibrate", batch_size=4))
+    assert rows["00003_malicious"]["info"] == {"output_tokens": 203, "html_cut": 0}
+    shutil.rmtree(world.root / "results")
+    world.detector = MockDetector()
+    assert {r["info"] for r in rows_of(world.score("calibrate")).values()} == {None}
+
+
+@pytest.mark.parametrize("info", [{"a": -1}, {"a": math.nan}, {"a": "text of the page"}, {"a": True}, {1: 1}, [1]], ids=str)
+def test_a_report_that_is_not_named_counts_is_refused(info):
+    with pytest.raises(ValueError, match="info"):
+        check_detection(Detection(0.5, info=info), (20, 10), None)
+    row = predictions.scored(RAW, Detection(0.5), (20, 10), None)
+    with pytest.raises(ValueError, match="info"):
+        predictions.check_row(row | {"info": info}, None, None)
+
+
+RAW = portion.Raw("x", b"", None, None, {})
+
+
+def test_a_failed_row_with_a_report_is_refused():
+    with pytest.raises(ValueError, match="inconsistent"):
+        predictions.check_row(predictions.failed(RAW, ValueError("x")) | {"info": {"a": 1}}, None, None)
+
+
+def test_a_page_that_a_batch_reports_as_failed_is_not_scored_again(world):
+    fail_slice_page(world, "00001_benign")
+    world.detector = Reports()
+    out = world.score("calibrate", batch_size=4)
+    rows = rows_of(out)
+    assert rows["00001_benign"]["error"]["type"] == "RuntimeError"
+    assert [i for i, r in rows.items() if r["status"] == "error"] == ["00001_benign"]
+    assert len(world.detector.seen) == 12 and world.detector.batches == [4, 4, 4]
+
+
 # --- errors (test 7) ---
 
 
@@ -563,6 +617,131 @@ def test_a_subset_must_be_declared_and_has_its_own_folder(world):
     out = world.score("evaluate", subset=True)
     assert out.relative_to(world.root).parts[:3] == ("results", "phase2", "subsets")
     assert json.loads((out / "run.json").read_text())["subset"] is True and len(rows_of(out)) == 2
+
+
+SUBSETS = "results/phase2/subsets/mock/screenshot-only"
+
+
+def test_calibrate_on_a_subset_scores_a_seeded_sample_in_its_own_folder(world):
+    out = world.score("calibrate", sample=5)
+    assert out == world.root / SUBSETS / "browsesafepp_heldout-5-cpu-b1"
+    run = json.loads((out / "run.json").read_text())
+    assert (run["command"], run["subset"], run["n_items"], run["sample_seed"]) == ("calibrate", True, 5, 3)
+    ids = set(rows_of(out))
+    assert len(ids) == 5 and len(world.detector.seen) == 5
+    assert set(rows_of(world.score("calibrate", sample=3))) < ids  # a smaller sample is part of a larger one
+    assert set(rows_of(world.score("calibrate", sample=5, batch_size=2))) == ids
+    world.score("calibrate")  # the whole slice is not in the way
+
+
+def test_calibrate_on_a_subset_from_the_command_line(world):
+    data = str(world.base / "browsesafepp_heldout")
+    assert cli(world, "calibrate", "--mode", "screenshot-only", "--data", data, "--subset", "4", "--batch-size", "3") == 0
+    assert len(rows_of(world.root / SUBSETS / "browsesafepp_heldout-4-cpu-b3")) == 4
+
+
+@pytest.mark.parametrize("sample", [0, -1, 13])
+def test_a_sample_that_cannot_be_drawn_is_refused(world, sample):
+    world.refused("pages", lambda: world.score("calibrate", sample=sample))
+
+
+def test_only_calibrate_takes_a_sample(world):
+    world.calibrated()
+    world.refused("calibrate", lambda: world.score("evaluate", sample=2))
+
+
+@pytest.mark.parametrize("n", [5, 12])
+def test_a_subset_never_gives_a_threshold(world, capsys, n):
+    out = world.score("calibrate", sample=n)
+    commit(world.root)
+    before = world.files()
+    assert publish(world) == 2
+    assert world.files() == before
+    shutil.move(out, world.root / SLICE_RUN)  # not even from the calibration's folder, and not if it holds every page
+    commit(world.root)
+    before = world.files()
+    capsys.readouterr()
+    assert publish(world) == 2 and "['subset'" in capsys.readouterr().err
+    assert world.files() == before
+
+
+def test_a_run_records_the_time_of_the_pages_that_it_scored(world, monkeypatch):
+    clock = Clock()
+
+    class Slow(MockDetector):
+        def detect(self, item):
+            clock.now += 2
+            return super().detect(item)
+
+    def load(device, config):
+        clock.now += 50
+        return Slow()
+
+    monkeypatch.setattr(runner, "clock", clock)
+    monkeypatch.setattr(world, "_load", load)
+    world.use(baselines.Baseline("mock", MockDetector.modes, "rev1", sha("weights"), "configs/phase2/mock.json", load),
+              monkeypatch)
+    out = world.score("calibrate", sample=5)
+    timing = {"load_seconds": 50, "pages": 5, "seconds": 10, "gpu_memory_bytes": None}
+    assert json.loads((out / "manifest.json").read_text())["timing"] == timing
+    (out / "manifest.json").unlink()  # resumed: nothing left to score
+    world.score("calibrate", sample=5)
+    timing = {"load_seconds": 0, "pages": 0, "seconds": 0, "gpu_memory_bytes": None}
+    assert json.loads((out / "manifest.json").read_text())["timing"] == timing
+
+
+# --- the pilot report ---
+
+
+def test_the_pilot_report_gives_speed_errors_and_format_but_no_score(world, capsys, monkeypatch):
+    config = world.root / "configs/phase2/bench.json"
+    assert json.loads(config.read_text())["units_per_hour"] == {"cpu": 1.8}
+    fail_slice_page(world, "00001_benign")
+    world.detector = Reports()
+    world.score("calibrate", sample=12, batch_size=4)
+    manifest = world.root / SUBSETS / "browsesafepp_heldout-12-cpu-b4/manifest.json"
+    body = json.loads(manifest.read_text())
+    put(manifest, body | {"timing": {"load_seconds": 9.0, "pages": 12, "seconds": 24.0, "gpu_memory_bytes": 7}})
+    assert main(["pilot", "--root", str(world.root)]) == 0
+    text = capsys.readouterr().out
+    run, = json.loads(text)["runs"]
+    tokens = [n for n in range(6) if n != 1] + [200 + n for n in range(6)]
+    assert run == {
+        "baseline": "mock", "input_mode": "screenshot-only", "gpu": "cpu", "batch_size": 4, "n_items": 12,
+        "seconds_per_page": 2.0, "seconds_per_megapixel": pytest.approx(24 / 0.0024), "units_per_page": pytest.approx(0.001),
+        "load_seconds": 9.0, "gpu_memory_bytes": 7, "errors": {"RuntimeError": 1},
+        "info": {"html_cut": {"pages": 0, "mean": 0, "max": 0, "sum": 0},
+                 "output_tokens": {"pages": 10, "mean": sum(tokens) / 11, "max": 205, "sum": sum(tokens)}}}
+    assert "score" not in text
+
+
+def test_the_pilot_report_counts_the_pages_whose_score_depends_on_the_batch_size(world, capsys):
+    class Shifts(BatchDetector):
+        def detect_batch(self, items):
+            return [Detection(self.value(i, len(items))) for i in items]
+
+        def detect(self, item):
+            return Detection(self.value(item, 1))
+
+        @staticmethod
+        def value(item, n):
+            red = item.screenshot.getpixel((0, 0))[0]
+            return red - 100.0 - (0 if n == 1 or red not in (2, 203, 204) else {2: 1e-5, 203: 0.5, 204: 150}[red])
+
+    world.detector = Shifts()
+    world.score("calibrate", sample=12, batch_size=4)
+    world.score("calibrate", sample=12, batch_size=1)
+    assert main(["pilot", "--root", str(world.root)]) == 0
+    assert json.loads(capsys.readouterr().out)["batch_effect"] == [{
+        "baseline": "mock", "input_mode": "screenshot-only", "gpu": "cpu", "batch_sizes": [1, 4], "pages": 12,
+        "differ": 2, "other_label": 1, "largest_difference": 150.0}]
+
+
+def test_the_pilot_report_without_a_finished_run_is_exit_2(world, capsys):
+    out = world.score("calibrate", sample=3)
+    (out / "manifest.json").unlink()
+    assert main(["pilot", "--root", str(world.root)]) == 2
+    assert "no finished" in capsys.readouterr().err
 
 
 # --- thresholds ---
@@ -994,6 +1173,44 @@ def test_a_cpu_call_over_the_limit_stops_the_session_early(world):
     out = time_it(world, clock=clock)
     assert len((out / "latency.jsonl").read_text().splitlines()) == 2
     assert json.loads((out / "manifest.json").read_text())["stopped_early"] is True
+
+
+def slow_warm_up(world, seconds: float, fails: bool = False) -> tuple[Path, list[dict], dict]:
+    clock = Clock()
+
+    class Crawls(MockDetector):
+        def detect(self, item):
+            clock.now += seconds
+            found = super().detect(item)
+            if fails:
+                raise RuntimeError("x")
+            return found
+
+    world.detector = Crawls()
+    out = time_it(world, clock=clock)
+    return out, [json.loads(x) for x in (out / "latency.jsonl").read_text().splitlines()], json.loads(
+        (out / "manifest.json").read_text())
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_slow_warm_up_call_stops_a_cpu_session(world, fails):
+    _, rows, manifest = slow_warm_up(world, 61, fails)
+    assert len(world.detector.seen) == len(rows) == 1  # the slow call itself, so that the file shows why it stopped
+    assert rows[0]["ms"] == (None if fails else 61000) and rows[0]["status"] == ("error" if fails else "ok")
+    assert manifest["stopped_early"] is manifest["stopped_in_warmup"] is True
+
+
+def test_a_warm_up_call_within_the_limit_does_not_stop_the_session_and_is_not_counted(world):
+    _, rows, manifest = slow_warm_up(world, 59)
+    assert len(world.detector.seen) == 6 and len(rows) == 4
+    assert manifest["stopped_early"] is manifest["stopped_in_warmup"] is False
+
+
+def test_a_slow_warm_up_call_on_a_gpu_does_not_stop_the_session(world, monkeypatch):
+    environment = runner.environment
+    monkeypatch.setattr(runner, "environment", lambda *a: environment(*a) | {"gpu": "NVIDIA L4"})
+    _, rows, manifest = slow_warm_up(world, 61)
+    assert len(rows) == 4 and manifest["stopped_early"] is False
 
 
 def test_a_failed_latency_call_has_no_time(world):

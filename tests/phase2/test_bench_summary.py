@@ -309,6 +309,45 @@ def test_an_early_stop_is_accepted_as_a_prefix_of_the_sample(scored):
     assert line(written(scored)[1], "mock (screenshot-only")[7] == "a call took > 60 s, stopped after 2 calls"
 
 
+def warm_up_stop(run, manifest, calls, ms=61000):
+    calls[:] = [{"id": i, "set": s, "status": "ok", "ms": ms, "error": None} for s, i in WARM_UP[0][:1]]
+    manifest |= {"stopped_early": True, "stopped_in_warmup": True}
+
+
+WARM_UP: list = []
+
+
+@pytest.fixture
+def warm_up(monkeypatch):
+    """Keeps the warm-up pages that the session drew."""
+    draw = latency.draw
+
+    def keep(*args):
+        out = draw(*args)
+        WARM_UP[:] = [[(s, e if isinstance(e, str) else e.id) for s, e in out[0]]]
+        return out
+
+    monkeypatch.setattr(latency, "draw", keep)
+
+
+def test_a_stop_in_the_warm_up_is_accepted_and_shown(scored, warm_up):
+    timed(scored)
+    edit_latency(scored, warm_up_stop)
+    summary.write(scored.root)
+    assert line(written(scored)[1], "mock (screenshot-only")[7] == "a warm-up call took > 60 s"
+
+
+@pytest.mark.parametrize("change", [
+    lambda r, m, c: warm_up_stop(r, m, c, ms=5), lambda r, m, c: (warm_up_stop(r, m, c), m.update(stopped_early=False)),
+    lambda r, m, c: (warm_up_stop(r, m, c), m.update(stopped_in_warmup=False)),
+    lambda r, m, c: (warm_up_stop(r, m, c), c[0].update(id="other")), lambda r, m, c: m.update(stopped_in_warmup=True)],
+    ids=["no slow call", "no early stop", "a warm-up page as a timed call", "other page", "not in the warm-up"])
+def test_a_stop_in_the_warm_up_that_measure_cannot_have_written_is_refused(scored, warm_up, change):
+    timed(scored)
+    edit_latency(scored, change)
+    refused(scored, "latency-cpu")
+
+
 def test_only_a_vlm_on_the_cpu_may_have_the_short_sample(scored, monkeypatch):
     timed(scored)
     edit_latency(scored, pilot)
@@ -321,6 +360,13 @@ def test_only_a_vlm_on_the_cpu_may_have_the_short_sample(scored, monkeypatch):
     timed(scored)
     summary.write(scored.root)
     assert only_row(written(scored)[0])["latency"][0]["n"] == 2
+
+
+def test_the_table_says_what_is_not_the_authors_setup_for_the_two_guards(scored):
+    summary.write(scored.root)
+    text = written(scored)[1]
+    assert "HTML simplified by us; the authors' code is not published" in text
+    assert "WARD: not checked against the authors' examples" in text
 
 
 def test_a_pilot_does_not_reach_the_table(scored):
@@ -363,7 +409,7 @@ def test_a_session_that_stopped_early_shows_no_median(scored, monkeypatch):
     commit(scored.root)
     timed(scored)
     summary.write(scored.root)
-    assert line(written(scored)[1], "mock (screenshot-only")[7] == "a call took > 0 s, stopped after 1 call"
+    assert line(written(scored)[1], "mock (screenshot-only")[7] == "a warm-up call took > 0 s"
 
 
 # --- refusals ---
