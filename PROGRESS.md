@@ -1092,3 +1092,9 @@ Format:
 - **Review (Codex on `14af925`): no P1, two P2, one P3, all fixed.** v1 windows keep 100 px of overlap at any page width. Every result is checked against its baseline's tile policy: live, on resume and read back from git; rows now hold the page size. The speed test was repeated through the runner at each baseline's default batch size (8 for OCR and SnapGuard), with its method in DECISIONS.
 - **Next:** the human or the advisor reads the diff from `14af925` to the head and notes it in a PR comment; `gh pr checks` green on the head; merge. The Qwen row's test against v1's committed scores on Colab (a G4), at the latest in the follow-up 9 session. Then follow-up 9 (#130).
 - **Blockers:** None for the merge. Before calibration (follow-up 10): the three Mac rows need about 25 h of laptop time (projected).
+
+## PR #135 — issue-134-agent-procedures — 2026-12-24
+- **Done:** Docs only. AGENTS.md has the Code Review Rules (what P1, P2 and P3 mean, final-data and blinding checks, claim only what was measured), a Reviewer procedure that needs only a PR number, and a Builder procedure. Decision in DECISIONS. Issue #133 opened for the intermittent review-sheet test (cause unknown).
+- **Review (Codex on `bd1159f`): no P1, four P2, one P3, all fixed.** Details in DECISIONS. Also added: reviews from the Codex GitHub app count (exact bot login).
+- **Next:** the human or the advisor reads the diff from `bd1159f` to the head and notes it in a PR comment; `gh pr checks` green on the head; merge. Then follow-up 9 (#130).
+- **Blockers:** None.
