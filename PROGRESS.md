@@ -1095,5 +1095,6 @@ Format:
 
 ## PR #135 — issue-134-agent-procedures — 2026-12-24
 - **Done:** Docs only. AGENTS.md has the Code Review Rules (what P1, P2 and P3 mean, final-data and blinding checks, claim only what was measured), a Reviewer procedure that needs only a PR number, and a Builder procedure. Decision in DECISIONS. Issue #133 opened for the intermittent review-sheet test (cause unknown).
-- **Next:** review by the other agent, with the new Reviewer procedure; `gh pr checks` green on the head; merge. Then follow-up 9 (#130).
+- **Review (Codex on `bd1159f`): no P1, four P2, one P3, all fixed.** Details in DECISIONS. Also added: reviews from the Codex GitHub app count (exact bot login).
+- **Next:** the human or the advisor reads the diff from `bd1159f` to the head and notes it in a PR comment; `gh pr checks` green on the head; merge. Then follow-up 9 (#130).
 - **Blockers:** None.

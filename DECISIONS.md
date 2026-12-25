@@ -2655,5 +2655,7 @@ Format:
 - **Chosen by the agent:**
   - **What P1, P2 and P3 mean** was not written down before. The definitions follow the reviews of #121 to #132: the P1 was a way around the final unlock; a blinding leak and missing evidence were P2.
   - **"One comment" is a GitHub review** (`gh pr review --comment`), as before, because GitHub then records the commit it was made on. `gh pr view N --comments` shows it.
-  - **The builder acts only on the owner's comments.** The repo is public, so anyone can comment on a PR.
+  - **Only designated reviews count,** for both roles, because the repo is public and anyone can comment on a PR. From the owner's account: a review whose first line names the commit it was made on.
+- **The Codex GitHub app's reviews count too (the human's decision):** exact login `chatgpt-codex-connector[bot]`, matched in the REST API. `gh pr view --json` can print an app's login without `[bot]`, so it is not used for the match. **Not tested on a real review:** the app has not reviewed a PR here yet.
+- **Codex on #135 (bd1159f, no P1, four P2, one P3), all fixed:** designated reviews instead of every owner comment; the trees are compared after a rebase or force-push; the final-data check follows the spec's exceptions; Codex as builder waits for the human's push; the re-check rule is only in the Definition of done.
 - **Unchanged:** who reviews and merges, and when a re-check is required (#115).
