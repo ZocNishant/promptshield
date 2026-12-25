@@ -18,9 +18,11 @@ import hashlib
 import json
 import math
 import platform
+import re
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterable, Iterator
 from datetime import UTC, datetime
 from importlib import metadata
@@ -46,6 +48,9 @@ PACKAGES = ("pillow", "torch", "transformers", "tokenizers", "vllm", "onnxruntim
             "pytesseract")
 
 
+clock = time.perf_counter  # tests replace it
+
+
 def check_root(root: Path | None) -> Path:
     """``CHECKOUT``. Any other ``root`` is refused: its clean tree and unlock would vouch for code that is not running."""
     checkout = CHECKOUT.resolve()
@@ -63,6 +68,20 @@ def check_flags(root: Path) -> None:
         raise ManifestError(f"assume-unchanged or skip-worktree is set, so git hides changes to: {hidden[:5]} "
                             f"({len(hidden)} in all); clear it with git update-index --no-assume-unchanged "
                             "--no-skip-worktree")
+
+
+def slug(gpu: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", gpu.lower()).strip("-")
+
+
+def gpu_memory(device: str) -> int | None:
+    """Bytes in use on the GPU by every process: vLLM runs the model in one of its own."""
+    if not device.startswith("cuda"):
+        return None
+    import torch
+
+    free, total = torch.cuda.mem_get_info(device)
+    return total - free
 
 
 def output_folder(root: Path, baseline: str, mode: str, set_name: str, subset_sha256: str | None = None) -> Path:
@@ -142,8 +161,10 @@ def detect_many(detector, raws: list[pt.Raw], mode: str, threshold: float | None
             items = [pt.to_item(raw, pt.texts(raw, mode)) for raw in raws]
             found = detector.detect_batch(items)
             for item, detection in zip(items, found, strict=True):
-                check_detection(detection, item.screenshot.size, policy)
-            return [predictions.scored(raw, d, item.screenshot.size, threshold)
+                if not isinstance(detection, Exception):
+                    check_detection(detection, item.screenshot.size, policy)
+            return [predictions.failed(raw, d) if isinstance(d, Exception)
+                    else predictions.scored(raw, d, item.screenshot.size, threshold)
                     for raw, item, d in zip(raws, items, found, strict=True)]
         except Exception as exc:  # noqa: BLE001 - one bad item fails the whole batch; only that item is an error
             print(f"batch of {len(raws)} failed ({type(exc).__name__}): scoring it one by one", file=sys.stderr)
@@ -194,13 +215,17 @@ def finish(out: Path, name: str, rows: list[dict], summary: dict) -> None:
 
 
 def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path, *, root: Path | None = None,
-          device: str = "cpu", batch_size: int | None = None, subset: bool = False) -> Path:
+          device: str = "cpu", batch_size: int | None = None, subset: bool = False,
+          sample: int | None = None) -> Path:
     """Score every item and return the output folder. ``command``: ``calibrate``, ``evaluate`` or ``final``.
-    ``batch_size``: the baseline's own if not given."""
+    ``batch_size``: the baseline's own if not given. ``sample``: ``calibrate`` scores only that many pages of the slice, in a
+    folder of its own: a pilot, which never gives a threshold."""
     root = check_root(root)
     batch_size = baseline.batch_size if batch_size is None else batch_size
     if batch_size < 1:
         raise ManifestError("the batch size must be at least 1")
+    if sample is not None and command != "calibrate":
+        raise ManifestError("only calibrate takes a sample of its pages")
     row, config = row_identity(baseline, mode, root)
     if set_name == "wainjectbench" and MODES[mode]:
         raise ManifestError(f"wainjectbench has no HTML or task, so it cannot be scored in mode {mode}")
@@ -209,11 +234,17 @@ def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path
     # not fg.make_row: it hashes the checkout's files, and the run uses the committed ones
     guard_row = row | {"thresholds_sha256": threshold_sha}
     items = pt.open_portion(command, set_name, data, root, subset=subset, row=guard_row)
-    run = {"command": command, **row, "set": set_name, "portion": items.name, "subset": subset,
+    drawn = {}
+    if sample is not None:
+        drawn = {"sample_seed": pt.bench_config(root)[0]["sample_seed"]}
+        items = items.sample(sample, drawn["sample_seed"])
+    run = {"command": command, **row, "set": set_name, "portion": items.name, "subset": subset or bool(drawn), **drawn,
            "set_manifest_sha256": items.manifest_sha256, "split_sha256": items.split_sha256,
            "thresholds_sha256": threshold_sha, "n_items": len(items.entries), "batch_size": batch_size, **env}
     out = items.final_folder or output_folder(root, baseline.name, mode, set_name,
                                               items.manifest_sha256 if subset else None)
+    if drawn:
+        out = root / RESULTS / "subsets" / baseline.name / mode / f"{set_name}-{sample}-{slug(env['gpu'])}-b{batch_size}"
     check_output(root, set_name, out)
     check_folder(out, run)
     items.preflight()
@@ -221,18 +252,24 @@ def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path
         check_folder(out, run)  # again: another run may have used the folder before we got the lock
         if not (out / "run.json").exists():
             write_atomic(out / "run.json", json_bytes(run))
-        rows = _score_items(items, out, lambda: baseline.load(device, config), mode, threshold, batch_size, baseline.tiles)
+        rows, timing = _score_items(items, out, lambda: baseline.load(device, config), mode, threshold, batch_size,
+                                    baseline.tiles)
+        timing["gpu_memory_bytes"] = gpu_memory(device)
         errors = sum(r["status"] == "error" for r in rows)
         header = {"kind": "header", "run": run, "threshold": "inf" if threshold == math.inf else threshold,
                   "n_items": len(rows), "created_at": datetime.now(UTC).isoformat()}
         finish(out, "predictions.jsonl", [header, *rows],
-               {"n_items": len(rows), "n_errors": errors, "valid": predictions.is_valid(errors, len(rows))})
+               {"n_items": len(rows), "n_errors": errors, "valid": predictions.is_valid(errors, len(rows)),
+                "timing": timing})
     return out
 
 
 def _score_items(items: pt.Portion, out: Path, load: Callable[[], object], mode: str, threshold: float | None,
-                 batch_size: int, policy: Policy | None) -> list[dict]:
+                 batch_size: int, policy: Policy | None) -> tuple[list[dict], dict]:
+    """The rows, and how long this process took to load the detector and to score the pages that no earlier one had
+    scored. Reading and writing files is not in it."""
     rows: dict[str, dict] = {}
+    timing = {"load_seconds": 0, "pages": 0, "seconds": 0}
 
     def pending() -> Iterator[pt.Raw]:
         for entry in items.entries:
@@ -246,8 +283,14 @@ def _score_items(items: pt.Portion, out: Path, load: Callable[[], object], mode:
     detector = None
     for batch in batches(pending(), batch_size):
         if detector is None:
+            start = clock()
             detector = load()
-        for row in detect_many(detector, batch, mode, threshold, policy):
+            timing["load_seconds"] = clock() - start
+        start = clock()
+        found = detect_many(detector, batch, mode, threshold, policy)
+        timing["seconds"] += clock() - start
+        timing["pages"] += len(batch)
+        for row in found:
             write_atomic(item_path(out, row["id"]), (predictions.dumps(row) + "\n").encode())
             rows[row["id"]] = row
-    return [rows[e.id] for e in items.entries]
+    return [rows[e.id] for e in items.entries], timing

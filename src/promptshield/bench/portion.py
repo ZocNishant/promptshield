@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import random
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -55,6 +56,15 @@ class Portion:
         self.set_name, self.name, self.data, self.files = set_name, name, data, files
         self.entries = sorted(entries or [], key=lambda e: e.id)
         self.manifest_sha256, self.split_sha256, self.final_folder = manifest_sha256, split_sha256, final_folder
+
+    def sample(self, n: int, seed: int) -> Portion:
+        """``n`` of the pages. With one seed, a smaller sample is part of a larger one."""
+        if not 1 <= n <= len(self.entries):
+            raise ManifestError(f"cannot take {n} of {len(self.entries)} pages")
+        order = list(self.entries)
+        random.Random(seed).shuffle(order)
+        return Portion(self.set_name, self.name, self.data, self.files, guarded=_GUARDED, entries=order[:n],
+                       manifest_sha256=self.manifest_sha256, split_sha256=self.split_sha256, final_folder=self.final_folder)
 
     def read(self, entry: Entry) -> Raw:
         screenshot = read_checked(self.data, entry.screenshot, self.files)

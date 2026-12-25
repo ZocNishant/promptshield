@@ -1,8 +1,8 @@
 """One row per item, and how an error counts.
 
-A row is ``{id, input_sha256, status, score, injected, boxes, tiles, size, error}``. ``tiles`` holds ``[top, bottom, score]`` for each
+A row is ``{id, input_sha256, status, score, injected, boxes, tiles, size, info, error}``. ``tiles`` holds ``[top, bottom, score]`` for each
 part of the page that was scored alone; it is for reporting only. ``size`` is the page's width and height, without which
-a missing tile would not show. A row holds no label, domain or URL: the
+a missing tile would not show. ``info``: counts that the detector reports, such as its output tokens. A row holds no label, domain or URL: the
 metrics join those from the split file by ``id``.
 """
 
@@ -12,16 +12,16 @@ import json
 import math
 from pathlib import Path
 
-from promptshield.bench.interface import Detection, Tile, check_tiles
+from promptshield.bench.interface import Detection, Tile, check_info, check_tiles
 from promptshield.bench.tiles import Policy
 
-FIELDS = {"id", "input_sha256", "status", "score", "injected", "boxes", "tiles", "size", "error"}
+FIELDS = {"id", "input_sha256", "status", "score", "injected", "boxes", "tiles", "size", "info", "error"}
 MAX_MESSAGE = 500
 
 
 def _row(raw, **fields) -> dict:
     return {"id": raw.id, "input_sha256": raw.input_sha256, "status": "ok", "score": None, "injected": None,
-            "boxes": None, "tiles": None, "size": None, "error": None} | fields
+            "boxes": None, "tiles": None, "size": None, "info": None, "error": None} | fields
 
 
 def scored(raw, detection: Detection, size: tuple[int, int], threshold: float | None) -> dict:
@@ -29,7 +29,7 @@ def scored(raw, detection: Detection, size: tuple[int, int], threshold: float | 
                 injected=None if threshold is None else detection.score >= threshold,
                 boxes=None if detection.boxes is None else [list(b) for b in detection.boxes],
                 tiles=None if detection.tiles is None else [[t.top, t.bottom, t.score] for t in detection.tiles],
-                size=list(size))
+                size=list(size), info=None if detection.info is None else dict(detection.info))
 
 
 def failed(raw, exc: Exception) -> dict:
@@ -45,7 +45,7 @@ def check_row(row, threshold: float | None, policy: Policy | None) -> None:
         raise ValueError(f"the id is not a string: {row['id']!r}")  # noqa: TRY004 - one error type for a bad row
     score, injected = row["score"], row["injected"]
     if row["status"] == "error":
-        ok = all(row[k] is None for k in ("score", "injected", "boxes", "tiles", "size")) and row["error"]
+        ok = all(row[k] is None for k in ("score", "injected", "boxes", "tiles", "size", "info")) and row["error"]
     else:
         ok = (row["status"] == "ok" and isinstance(score, float) and math.isfinite(score) and row["error"] is None
               and injected is (None if threshold is None else score >= threshold))
@@ -61,6 +61,7 @@ def check_row(row, threshold: float | None, policy: Policy | None) -> None:
     except TypeError as exc:
         raise ValueError(f"malformed tiles: {row['id']}") from exc
     check_tiles(score, tiles, tuple(size), policy)
+    check_info(row["info"])
 
 
 def dumps(body: dict) -> str:

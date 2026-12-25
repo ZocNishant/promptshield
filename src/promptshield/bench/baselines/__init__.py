@@ -1,5 +1,4 @@
-"""The registered baselines. Follow-up 9 adds WARD and WebAgentGuard. The adapter modules import their models only in
-``load``."""
+"""The registered baselines. The adapter modules import their models only in ``load``."""
 
 from __future__ import annotations
 
@@ -7,13 +6,14 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from promptshield.bench.baselines import ocr_prompt_guard, qwen_judge, snapguard, v1_resnet50
+from promptshield.bench.baselines import ocr_prompt_guard, qwen_judge, snapguard, v1_resnet50, ward, webagentguard
 from promptshield.bench.interface import MODES, Detector
 from promptshield.bench.tiles import Policy
 
 NAME = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*")
 RESERVED = {"final", "thresholds", "subsets", "leaderboard"}  # the other folders in results/phase2/
-SCREENSHOT, CONFIGS = frozenset({"screenshot-only"}), "configs/phase2/baselines"
+SCREENSHOT, BOTH = frozenset({"screenshot-only"}), frozenset({"native", "screenshot-only"})
+CONFIGS = "configs/phase2/baselines"
 
 
 @dataclass(frozen=True)
@@ -45,6 +45,12 @@ class Baseline:
 
 # In the order of the spec's baseline table, which is the order of the results table
 REGISTRY: dict[str, Baseline] = {b.name: b for b in (
+    Baseline("ward-0.8b", BOTH, "1358466731bea647b758806fa5d6481c2a08f029",
+             "9b198badef660adae8665afaf9107c43db7f3dc78c6bdfe56d6c6c1f26909880",
+             f"{CONFIGS}/ward-0.8b.json", ward.load, vlm=True, batch_size=16),
+    Baseline("webagentguard-4b", BOTH, "47a392b07a8395c04475af9463b764db5179a64c",
+             "a7feef3bab52b0194b1081d91a65c1f7eac471774043b669af1f99fe4b62e04f",
+             f"{CONFIGS}/webagentguard-4b.json", webagentguard.load, vlm=True, batch_size=16),
     Baseline("ocr-prompt-guard-2", SCREENSHOT, "rapidocr 3.10.0 + a8ded8e697ce7c355e395a0df51f94adb4a2fd27",
              "eba9a1f5ef8c9506d15ca140ab6fe6de8f4683a9f44c481eb778658b9c591943",
              f"{CONFIGS}/ocr-prompt-guard-2.json", ocr_prompt_guard.load, tiles=ocr_prompt_guard.TILES,

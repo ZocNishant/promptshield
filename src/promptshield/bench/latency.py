@@ -1,7 +1,8 @@
 """Latency of one row: batch size 1, half real-clean dev pages and half held-out slice pages.
 
 One timing boundary for every detector. The files are read, and the HTML decoded, before the timer starts; image decoding, preprocessing, the model
-and output parsing are inside it (``runner.detect_one``). Warm-up calls use pages that are not in the sample. A session
+and output parsing are inside it (``runner.detect_one``). Warm-up calls use pages that are not in the sample. On a CPU, one
+call over the limit stops the session, also in the warm-up. A session
 cannot be resumed: nothing is written until every call is done.
 """
 
@@ -31,7 +32,7 @@ def configured_items(config: dict, baseline: Baseline, gpu: str) -> int:
 
 
 def folder_name(gpu: str) -> str:
-    return f"latency-{re.sub(r'[^a-z0-9]+', '-', gpu.lower()).strip('-')}"
+    return f"latency-{runner.slug(gpu)}"
 
 
 def draw(pages: Mapping[str, Sequence], items: int, warmup: int, seed: int) -> tuple[list, list]:
@@ -90,29 +91,35 @@ def measure(baseline: Baseline, mode: str, slice_data: Path, real_clean: Path, *
 
     detector = baseline.load(device, adapter)
     limit = config["cpu_max_call_s"] if env["gpu"] == "cpu" else None
-    for portion, entry in warmup:
-        _time(detector, portion.read(entry), mode, clock, baseline.tiles)
-    rows, stopped = [], False
-    for portion, entry in sample:
-        seconds, error = _time(detector, portion.read(entry), mode, clock, baseline.tiles)
-        rows.append({"id": entry.id, "set": portion.set_name, "status": "error" if error else "ok",
-                     "ms": None if error else seconds * 1000, "error": error})
-        if limit is not None and seconds > limit:
-            stopped = True
-            break
+
+    def calls(pages: list) -> tuple[list[dict], bool]:
+        rows = []
+        for portion, entry in pages:
+            seconds, error = _time(detector, portion.read(entry), mode, clock, baseline.tiles)
+            rows.append({"id": entry.id, "set": portion.set_name, "status": "error" if error else "ok",
+                         "ms": None if error else seconds * 1000, "error": error})
+            if limit is not None and seconds > limit:
+                return rows, True
+        return rows, False
+
+    rows, in_warmup = calls(warmup)
+    stopped = in_warmup
+    if not in_warmup:
+        rows, stopped = calls(sample)  # the warm-up calls are not counted
     errors = sum(r["status"] == "error" for r in rows)
     with exclusive_lock(out):
         runner.check_folder(out, run)
         runner.write_atomic(out / "run.json", runner.json_bytes(run))
         runner.finish(out, "latency.jsonl", rows,
-                      {"n_items": len(rows), "n_errors": errors, "stopped_early": stopped,
+                      {"n_items": len(rows), "n_errors": errors, "stopped_early": stopped, "stopped_in_warmup": in_warmup,
                        "valid": predictions.is_valid(errors, len(rows))})
     return out
 
 
 def check_calls(calls: Sequence[dict], sample: Sequence[tuple[str, str]], stopped: bool, limit: float | None) -> None:
     """``ValueError`` unless ``measure`` could have written these calls for this sample of (set name, id): all of them
-    in order, or, after a call over ``limit`` seconds, the part up to that call. ``limit``: ``None`` on a GPU."""
+    in order, or, after a call over ``limit`` seconds, the part up to that call. ``limit``: ``None`` on a GPU. For a session
+    that stopped in its warm-up, ``sample`` is the warm-up pages."""
     if not isinstance(stopped, bool) or (stopped and limit is None):
         raise ValueError(f"stopped_early is {stopped!r}")
     if not calls or [(c["set"], c["id"]) for c in calls] != list(sample[:len(calls)]):

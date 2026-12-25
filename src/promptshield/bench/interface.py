@@ -7,7 +7,7 @@ name the label). The runner blanks the HTML and the task that the input mode lea
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -42,12 +42,14 @@ class Detection:
     score: float  # finite; higher = more likely injected
     boxes: tuple[Box, ...] | None = None  # x0, y0, x1, y1 in screenshot pixels. None: gives no boxes; (): found none
     tiles: tuple[Tile, ...] | None = None  # None: the page is scored as a whole
+    info: Mapping[str, float] | None = None  # named counts about this page, for reporting only
 
 
 class Detector(Protocol):
     """``detect`` raises on failure; its message must not quote the page, because it goes into the results. It
     synchronises CUDA before it returns. A detector may also have ``detect_batch(items)``, which must give the scores
-    that ``detect`` gives (``batch_mismatches``)."""
+    that ``detect`` gives (``batch_mismatches``). In its list, a page that failed may be its exception: the runner records
+    it as that page's error. If the whole call raises, the runner scores the batch one by one."""
 
     def detect(self, item: Item) -> Detection: ...
 
@@ -75,6 +77,13 @@ def check_tiles(score: float, tiles: Sequence[Tile] | None, size: tuple[int, int
         raise ValueError(f"the score {score!r} is not the highest tile score, {max(scores)!r}")
 
 
+def check_info(info) -> None:
+    """``ValueError`` unless it is ``None`` or named numbers of 0 or more: never text from a page."""
+    if info is not None and not (isinstance(info, Mapping) and all(
+            isinstance(k, str) and _number(v) and v >= 0 for k, v in info.items())):
+        raise ValueError("info is not a set of named counts")
+
+
 def check_detection(detection: Detection, size: tuple[int, int], policy: Policy | None) -> None:
     """``ValueError`` unless the score is finite, every box lies inside a screenshot of ``size``, and the
     tiles follow ``policy``."""
@@ -90,6 +99,7 @@ def check_detection(detection: Detection, size: tuple[int, int], policy: Policy 
         if not (0 <= x0 <= x1 <= width and 0 <= y0 <= y1 <= height):
             raise ValueError(f"a box is not inside the {width}x{height} screenshot: {box!r}")
     check_tiles(detection.score, detection.tiles, size, policy)
+    check_info(detection.info)
 
 
 def batch_mismatches(detector, items: Sequence[Item], tolerance: float = 1e-4) -> list[str]:
