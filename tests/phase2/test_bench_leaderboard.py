@@ -22,7 +22,7 @@ def finished_run(world, n: int = 5, failed: int = 1, **run) -> object:
     out = runner.output_folder(world.root, "mock", MODE, runner.TEST_SET)
     lines = [{"kind": "header", "run": body, "threshold": t, "n_items": n}]
     for i in range(n):
-        base = {"id": f"{i:05x}", "input_sha256": {}, "boxes": None, "tiles": None, "size": None if i < failed else [20, 10]}
+        base = {"id": f"{i:05x}", "input_sha256": {}, "boxes": None, "tiles": None, "info": None, "size": None if i < failed else [20, 10]}
         lines.append(base | ({"status": "error", "score": None, "injected": None, "error": {"type": "E", "message": ""}}
                              if i < failed else
                              {"status": "ok", "score": float(i % 2), "injected": bool(i % 2), "error": None}))

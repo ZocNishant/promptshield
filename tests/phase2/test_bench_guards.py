@@ -299,22 +299,48 @@ def test_the_number_of_image_tokens_is_that_of_the_models_own_resize(size):
     assert guard.image_tokens(width, height, config) == h * w // 1024
 
 
-# --- the real WARD weights ------------------------------------------------------------------------------------
+# --- the real tokenizers and weights, where they are on this machine -------------------------------------------
+
+
+def cached(config: dict, names: list[str]) -> Path:
+    hub = pytest.importorskip("huggingface_hub")
+    found = [hub.try_to_load_from_cache(config["repo"], n, revision=config["revision"]) for n in names]
+    if not all(isinstance(x, str) for x in found):
+        pytest.skip(f"not on this machine: {config['repo']}")
+    return Path(found[0]).parent
 
 
 @pytest.mark.slow
 @pytest.mark.ml
-def test_the_real_ward_weights_give_a_label_and_a_finite_score():
-    config = config_of("ward-0.8b")
-    hub = pytest.importorskip("huggingface_hub")
-    if not isinstance(hub.try_to_load_from_cache(config["repo"], "model.safetensors", revision=config["revision"]), str):
-        pytest.skip("the WARD weights are not on this machine")
-    found = REGISTRY["ward-0.8b"].load("cpu", (REPO / REGISTRY["ward-0.8b"].adapter_config).read_bytes())
-    clean = Item("x", page(255, (320, 200)), "<p>Weather today: sunny.</p>", "Read the weather.")
-    detection = found.detect(clean)
-    check_detection(detection, (320, 200), None)
-    assert detection.info["prompt_tokens"] == found.engine.count(found.prompt("Read the weather.", "<p> Weather today: sunny. </p>")
-                                                                 ) - 1 + guard.image_tokens(320, 200, config)
+@pytest.mark.parametrize("name", NAMES)
+def test_the_prompt_and_the_token_count_are_those_of_the_models_own_processor(name):
+    config = config_of(name)
+    folder = cached(config, config["other_files"])
+    from transformers import AutoProcessor
+
+    processor = AutoProcessor.from_pretrained(folder)
+    tokens = guard._Tokenizer(processor.tokenizer)
+    guard.check_template(config, tokens)
+    with pytest.raises(ManifestError, match="chat template"):
+        guard.check_template(config | {"answer_start": "x"}, tokens)
+    assert len({tokens.first_token(space + label) for space in ("", " ") for label in LABELS[name]}) == 4
+    prompt = guard.Guard(tokens, config, None).prompt("a task", "<p> x </p>")
+    for size in ((320, 200), (1280, 800), (1024, 5280)):
+        inputs = processor(text=[prompt], images=[page(0, size)], return_tensors="pt")
+        assert inputs["input_ids"].shape[1] == tokens.count(prompt) - 1 + guard.image_tokens(*size, config)
+
+
+@pytest.mark.slow
+@pytest.mark.ml
+def test_the_real_ward_weights_run_on_the_cpu_and_stop_at_the_cap():
+    """Two tokens only: a whole answer takes minutes on a laptop's CPU."""
+    config = config_of("ward-0.8b") | {"max_new_tokens": 2}
+    cached(config, [*config["other_files"], *config["files"]])
+    found = REGISTRY["ward-0.8b"].load("cpu", json.dumps(config).encode())
+    (output,) = found.engine.generate([(found.prompt("", ""), page(255, (64, 40)))])
+    assert len(output.token_ids) == len(output.top) == 2 and not output.finished
+    assert all(len(top) == 20 and max(top, key=top.get) == t for t, top in zip(output.token_ids, output.top, strict=True))
+    assert found.engine.decode(output.token_ids).startswith("{")
 
 
 def test_the_hashes_are_the_ones_the_registry_names():

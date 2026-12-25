@@ -91,7 +91,7 @@ def test_a_run_writes_its_identity_its_rows_and_a_manifest(world):
     row = rows[1]
     assert row == {"id": "malicious/popup/1.png", "input_sha256": {"screenshot": sha(png(200))}, "status": "ok",
                    "score": 200 / 255, "injected": True, "boxes": [[0, 0, 4, 5.5]], "tiles": None, "size": [20, 10],
-                   "error": None}
+                   "info": None, "error": None}
     done = json.loads((out / "manifest.json").read_text())
     assert (done["n_items"], done["n_errors"], done["valid"]) == (3, 0, True)
     assert {f["path"]: f["sha256"] for f in done["files"]} == {

@@ -2659,3 +2659,34 @@ Format:
 - **The Codex GitHub app's reviews count too (the human's decision):** exact login `chatgpt-codex-connector[bot]`, matched in the REST API. `gh pr view --json` can print an app's login without `[bot]`, so it is not used for the match. **Not tested on a real review:** the app has not reviewed a PR here yet.
 - **Codex on #135 (bd1159f, no P1, four P2, one P3), all fixed:** designated reviews instead of every owner comment; the trees are compared after a rebase or force-push; the final-data check follows the spec's exceptions; Codex as builder waits for the human's push; the re-check rule is only in the Definition of done.
 - **Unchanged:** who reviews and merges, and when a re-check is required (#115).
+
+## 2026-12-24 — Phase 2 WARD and WebAgentGuard adapters, and the timing pilot (issue #130, follow-up 9)
+
+- **Decided by the human (all eight points of #130, section 7):**
+  1. **Token caps of 1,024 (WARD) and 4,096 (WebAgentGuard)** instead of 512, as the authors use.
+  2. **Log-odds instead of the probability.** A label missing from the top 20 tokens gets the lowest value returned, and the page is counted, because its score is a bound.
+  3. **Native-protocol check:** 18 of 20 for WebAgentGuard. For WARD, the model card's prompt and 99 of 100 valid pilot answers, because its authors have published no labelled example.
+  4. **The pilot runs on slice pages** through `calibrate --subset`, and the 60 s stop of a CPU latency session also covers the warm-up.
+  5. **Our own HTML simplifier,** which keeps the text of `alt`, `aria-label`, `title` and `placeholder` and counts them.
+  6. **The budget:** the BrowseSafe++ test runs probably do not fit. The pilot's projection decides, and is added here before the first full run.
+  7. **Greedy decoding for WebAgentGuard.** Its authors sample.
+  8. **WebAgentGuard's prompt is committed** with its source named, although its repo states no licence. The human asks the authors to confirm.
+- **Two modes, not three:** VPI-Bench renders natively, so `screenshot+task` is not registered.
+- **HTML text lengths with the final simplifier** (2026-12-24; characters; 2,000 slice pages and all 1,000 real clean dev pages; no page was scored):
+
+| | Median | 90th percentile | Maximum | Lines from `alt` / `aria-label` / `title` / `placeholder` |
+| --- | --- | --- | --- | --- |
+| Slice | 12,858 | 39,162 | 113,024 | 54 / 47,314 / 27,818 / 592 |
+| Real clean dev | 13,616 | 41,687 | 309,136 | 36,202 / 35,310 / 36,889 / 1,692 |
+
+  - **A difference between the sets:** 8 of 2,000 slice pages give any `alt` text, against 900 of 1,000 real clean pages. Thresholds come from the slice, so they are set on pages almost without it. What this does to the scores is not measured.
+  - **Pages whose HTML is cut,** counted with the models' own tokenizers: WARD 0 slice and 2 real clean pages, WebAgentGuard 4 and 3.
+- **Chosen by the agent:**
+  - **Special tokens in a page's text or in the task are broken up** (`<|im_end|>` becomes `< |im_end|>`) and counted. Otherwise a page could end the user message or add a second image marker. One slice page has such a token, and no real clean dev page does.
+  - **Text that a page hides is kept,** and so is `<title>`: only comments, scripts and styles are dropped, as approved.
+  - **Prediction rows hold `info`,** named counts per page (output tokens, prompt tokens, cut, missing label, attributes). Numbers only, so no page text can get into the results.
+  - **A bad answer inside a batch is that page's error.** Before, the runner scored the whole batch again one by one, which would cost GPU time and could give the other pages another score.
+  - **Batch size 16,** as in the agent study, and `gpu_memory_utilization` 0.92. By calculation, the 4B model needs about 9 GB for its weights and 9 GB for the cache of one full context, so an L4 may be too small. The pilot shows it.
+  - **The pilot also scores 20 of its pages at batch size 1,** to report how often the batch size changes a score. The 100 pages contain these 20.
+- **Checked on the Mac:** the real WARD weights load with `transformers`, and for both models, the prompt built here equals the one from the model's own chat template, and the prompt's token count equals the processor's at three page sizes.
+- **Not checked yet:** neither model has run in vLLM. WebAgentGuard's weights have not been loaded at all. WARD has not finished a whole answer: on the Mac's CPU, one page had no answer after more than 5 minutes (other tests ran beside it, so this is not a timing), so its CPU latency session will probably stop at 60 s.

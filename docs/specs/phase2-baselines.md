@@ -1,6 +1,6 @@
 # Phase 2 spec: honest baselines on public benchmarks and real pages
 
-Status: draft 2026-12-20 (issue #92), amended the same day after a grilling session (dev/final split with a locked final portion, review load cap, WAInjectBench duplicates, VPI-Bench format) and after Codex round 1 on PR #93 (held-out attack types, conservative FPR bound, operating points per input mode, calibrate vs evaluate, unlock binding, BrowseSafe++ counts and schedule, capture order, timing boundary), after the Codex re-check (worst-case exact FPR bound, unlock verified in the runner's own checkout, exact-host robots and redirect rule), and before merge (redirects allowed within the registered domain after a robots check, `off-domain redirect` drop), and in follow-up 1 (BrowseSafe++ manifest-only fetch, open items answered, WAInjectBench views, label conflicts, global groups, per-view FPR and the Set-of-Mark gap), and after Codex on PR #95 (reviewed same-page overrides, paired Set-of-Mark view difference, full-coverage leaderboard submissions with failures as "injected"), and in follow-up 5 (held-out draw, VPI-Bench objective groups and unique-image weights, guard details), and in follow-up 6 (detector interface with boxes, one thresholds file per row, which values a threshold can take), and in follow-up 7 (review split off as 7b, dev table before the review, no interval under 10 groups, no recall pooled over views, failed clean pages in the pass rule), and in follow-up 7b (no URL on the review sheet, one review file per sheet, errors that name no page, load counted per row, one leaderboard view), and in follow-up 8 (tiles for tall pages with their scores in the rows, SnapGuard's own operating point, several files under one hash, projected Mac times, a tile policy and a batch size per baseline). Code: follow-up 1 (`src/promptshield/phase2/`). The follow-up issues at the end build it.
+Status: draft 2026-12-20 (issue #92), amended the same day after a grilling session (dev/final split with a locked final portion, review load cap, WAInjectBench duplicates, VPI-Bench format) and after Codex round 1 on PR #93 (held-out attack types, conservative FPR bound, operating points per input mode, calibrate vs evaluate, unlock binding, BrowseSafe++ counts and schedule, capture order, timing boundary), after the Codex re-check (worst-case exact FPR bound, unlock verified in the runner's own checkout, exact-host robots and redirect rule), and before merge (redirects allowed within the registered domain after a robots check, `off-domain redirect` drop), and in follow-up 1 (BrowseSafe++ manifest-only fetch, open items answered, WAInjectBench views, label conflicts, global groups, per-view FPR and the Set-of-Mark gap), and after Codex on PR #95 (reviewed same-page overrides, paired Set-of-Mark view difference, full-coverage leaderboard submissions with failures as "injected"), and in follow-up 5 (held-out draw, VPI-Bench objective groups and unique-image weights, guard details), and in follow-up 6 (detector interface with boxes, one thresholds file per row, which values a threshold can take), and in follow-up 7 (review split off as 7b, dev table before the review, no interval under 10 groups, no recall pooled over views, failed clean pages in the pass rule), and in follow-up 7b (no URL on the review sheet, one review file per sheet, errors that name no page, load counted per row, one leaderboard view), and in follow-up 8 (tiles for tall pages with their scores in the rows, SnapGuard's own operating point, several files under one hash, projected Mac times, a tile policy and a batch size per baseline), and in follow-up 9 (log-odds score, higher token caps, our own HTML simplifier, two modes for the VLM guards, `calibrate --subset`, the native-protocol check, the CPU stop in the warm-up). Code: follow-up 1 (`src/promptshield/phase2/`). The follow-up issues at the end build it.
 
 ## Goal
 
@@ -383,6 +383,7 @@ class Item:
 class Detection:
     score: float                     # finite; higher = more likely injected
     boxes: tuple[Box, ...] | None = None  # x0, y0, x1, y1 in screenshot pixels; None: gives no boxes
+    info: Mapping[str, float] | None = None  # named counts for reporting, e.g. output tokens (follow-up 9)
 
 class Detector(Protocol):
     def detect(self, item: Item) -> Detection:
@@ -400,7 +401,7 @@ class Detector(Protocol):
   - Baselines whose `needs` is only the screenshot have one mode.
   - **A row is a baseline × input mode.** Each row has its own threshold, calibrated on the held-out slice in that mode, and its own real-clean FPR, measured in that mode.
   - Recall is only ever reported next to the FPR **of the same row**. A screenshot-only recall is never paired with a native FPR.
-- **Rows for WARD and WebAgentGuard:**
+- **Rows for WARD and WebAgentGuard** (follow-up 9: `screenshot+task` is not registered, because VPI-Bench renders natively):
   - `native`: real clean set, held-out slice, BrowseSafe++ test, and VPI-Bench if rendered natively;
   - `screenshot-only` (labelled "screenshot-only ablation"): held-out slice, real clean set, WAInjectBench;
   - `screenshot+task` (labelled "screenshot + task ablation"): held-out slice, real clean set and VPI-Bench, only if VPI-Bench is not rendered natively.
@@ -428,7 +429,7 @@ class Detector(Protocol):
   - Any difference is refused (exit 2, naming the fields). A finished folder (manifest present) is always refused.
 - **Predictions** go to `results/phase2/<baseline>/<mode>/<set>/predictions.jsonl`:
   - a header line with the baseline, its pinned revision and hashes, the set and its manifest hash, the input mode, the thresholds-file hash, the git commit and dirty flag, the GPU name and the date;
-  - then one line per item: `{id, input_sha256, status, score, injected, boxes, tiles, size, error}`. Rows hold no label, domain or URL; metrics join those from the split file by `id`.
+  - then one line per item: `{id, input_sha256, status, score, injected, boxes, tiles, size, info, error}`. Rows hold no label, domain or URL; metrics join those from the split file by `id`.
 - **No test content in `results/`:** BrowseSafe++ test predictions are written under `data/phase2/browsesafepp_test/` instead.
 
 - **As built** (follow-up 6, issue #120), `python -m promptshield.bench calibrate | evaluate | latency`:
@@ -439,9 +440,10 @@ class Detector(Protocol):
   - **The row's thresholds file must be committed** and must name this row, the slice, and the committed calibration predictions by hash. Those predictions must themselves be a complete `calibrate` run of this row on the pinned slice.
   - **Pixels only:** a detector gets a new RGB image without file metadata (PNG text, EXIF), which could name the label.
   - **HTML is decoded only in a mode that uses it,** before the latency timer. HTML that is not UTF-8 is a failed item, not a stopped run.
-  - **Failed items are not retried** on resume. A failed batch is scored again one by one, so only the bad item is an error.
+  - **Failed items are not retried** on resume. A failed batch is scored again one by one, so only the bad item is an error. A detector can also return a page's exception in its batch result: that page is an error, and nothing is scored again (follow-up 9).
   - **Batch size:** each `Baseline` has its own, and `--batch-size` overrides it: 8 for OCR + Prompt Guard 2 and SnapGuard, whose worker processes are only used for more than one page, and 1 for v1 ResNet and the Qwen judge. `run.json` records it.
   - **Subsets** (`--subset`, for the pilot) go to `results/phase2/subsets/` and never into the results table.
+  - **`calibrate --subset N`** (follow-up 9, issue #130) scores a seeded sample of N slice pages (`sample_seed` in `bench.json`; a smaller sample is part of a larger one). Its folder names N, the GPU and the batch size. `bench thresholds` refuses it, also with all 2,000 pages. Every run's manifest records the load time, the scoring time and the GPU memory. `bench pilot` prints speed, errors, output tokens, cut pages and the batch-size effect, and never a score.
   - `items/` (one working file per item) is git-ignored; `predictions.jsonl` holds every row.
   - The generic task and the latency settings are in `configs/phase2/bench.json`.
 
@@ -458,7 +460,7 @@ class Detector(Protocol):
   - CUDA is synchronised before each timer stops. The GPU name is recorded.
   - Colab offers no consumer GPU, so the **L4 is the reference** and is labelled as such. An A100 number is added if a run happens there anyway.
 - **CPU:** the human's laptop, with the CPU model and thread count recorded.
-  - For the 4B and 0.8B VLMs: 20 items (`cpu_vlm_items`; the row's `Baseline` says `vlm=True`), stopping early and reporting "> 60 s" if one call exceeds 60 s.
+  - For the 4B and 0.8B VLMs: 20 items (`cpu_vlm_items`; the row's `Baseline` says `vlm=True`), stopping early and reporting "> 60 s" if one call exceeds 60 s. **The 60 s stop also covers the warm-up calls** (follow-up 9, issue #130). The slow warm-up call is then the only recorded call, and the table says so.
 - **Pilots** (any other number of items) go to `results/phase2/subsets/`, never where the results table looks (follow-up 7, issue #122).
 - **Masking:** the ROADMAP speed target includes masking, which no baseline does. The table says latency is detection only.
 
@@ -466,16 +468,25 @@ class Detector(Protocol):
 
 | Row | Model (pinned revision recorded at implementation) | Inputs | Score |
 | --- | --- | --- | --- |
-| **WARD 0.8B** | [tricao1105/WARD-0.8b](https://huggingface.co/tricao1105/WARD-0.8b), with the authors' prompt from their repo | three rows, one per input mode (see Input modes) | probability of the "injection" label token where the model emits its label, from generation logprobs |
-| **WebAgentGuard 4B** | [Yulin123/guard-qwen3-4b](https://huggingface.co/Yulin123/guard-qwen3-4b), with the authors' prompt and simplified HTML | as WARD | as WARD |
+| **WARD 0.8B** | [tricao1105/WARD-0.8b](https://huggingface.co/tricao1105/WARD-0.8b), with the prompt of the model card | two rows: `native` and `screenshot-only` | log P(attack label) − log P(clean label) at the label's first token (amended in follow-up 9; it was the probability) |
+| **WebAgentGuard 4B** | [Yulin123/guard-qwen3-4b](https://huggingface.co/Yulin123/guard-qwen3-4b), with the prompt of the authors' evaluation data and HTML simplified by us | as WARD | as WARD |
 | **OCR + Prompt Guard 2** | RapidOCR (as v1) + [Llama-Prompt-Guard-2-86M](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M) | screenshot | max over OCR blocks of P(malicious); 512-token windows, max over windows (as Step 3) |
 | **Qwen3-VL-4B judge** | Qwen3-VL-4B-Instruct at `ebb281ec…`, frozen v1 prompt `32c7e55b…9a47` and output rules | screenshot | first-token P(Yes)/(P(Yes)+P(No)) (as v1) |
 | **SnapGuard** | the authors' code, from a private copy | screenshot | the authors' label (0/1); it gives no score (checked in follow-up 8) |
 | **v1 ResNet** | `zocnishant/promptshield-resnet50` at Hub commit `04edf578…` (release checkpoint `f2717805…70ab6`) | screenshot | image score from `promptshield.hub` |
 
 - **WARD and WebAgentGuard** run through vLLM for throughput. The agent study locked vLLM at about 0.29 s per request on an A100 (DECISIONS "L1").
-  - If a model emits reasoning before its label, generation runs until the label, with a cap of 512 new tokens. Hitting the cap without a label is an `error`.
-  - **Native-protocol check:** before the full run, 20 examples from the authors' own README or test data must reproduce the authors' labels. Otherwise stop and report.
+  - If a model emits reasoning before its label, generation runs until the label. **The cap is the authors' own: 1,024 new tokens for WARD and 4,096 for WebAgentGuard** (amended in follow-up 9; it was 512, which WebAgentGuard's average answer of 400 to 440 tokens nearly reaches). Hitting the cap is an `error`, and so is an answer without one clear label.
+  - **Score** (amended in follow-up 9): log-odds, because a probability very close to 1 is rounded to 1 and many pages would tie. A label that is not among the top 20 tokens gets the lowest log-probability returned. That score is a bound, so the page is counted (`label_missing`). The score depends on the reasoning that the model wrote before its label.
+  - **Decoding** is greedy. WebAgentGuard's authors sample, so this is not exactly their setup.
+  - **HTML text** (amended in follow-up 9): neither author published the code that simplifies the HTML, so one simplifier of ours serves both (`page-text-v1`). It writes one line per piece of text, `<p> text </p>`, with the nearest tag, as in WebAgentGuard's examples. Comments, scripts and styles are dropped. The text of `alt`, `aria-label`, `title` and `placeholder` is kept and counted; the examples show no attributes. Text that the page hides is kept.
+  - **Truncation:** the HTML text is cut at the end, by characters, only if the prompt would not fit into 65,536 tokens minus the cap. Cut pages are counted.
+  - **Special tokens** (`<|im_end|>`, an image marker) in a page's text or in the task are broken up and counted, because they would change the prompt's structure.
+  - **Empty fields:** in `screenshot-only`, the task and HTML headings stay in the prompt with nothing after them. Neither model documents another way.
+  - **Engines:** vLLM on the GPU, `transformers` on the CPU for the latency session only. `load` refuses a prompt that differs from what the model's own chat template builds.
+  - **Native-protocol check** (amended in follow-up 9), `bench native-check`, before the full run; otherwise stop and report:
+    - **WebAgentGuard:** 20 of the authors' own in-domain examples (10 attack, 10 clean, seeded), with their HTML text. **At least 18 labels must be right.** The paper reports 98.2% accuracy on this set, so a correct setup gets 20 of 20 only about 70% of the time. The examples and screenshots stay private.
+    - **WARD:** its authors have published no example with a label (checked 2026-12-24). Instead, the prompt must equal the model card's, and at least 99 of the 100 pilot pages must give valid JSON with a label. The results say "not checked against the authors' examples".
 - **SnapGuard:** if the anonymous repo is unreachable or does not run, the row reads "not run: code unreachable (checked <date>)". Rebuilding it from the paper is out of scope.
   - **As built** (follow-up 8, issue #129): the code was reachable on 2026-12-24. It states no licence, so it is not in this repo; the adapter loads a private copy and checks its hash.
   - `t` is 1 if the rules flag at most 1% of the slice's controls, otherwise infinite with recall 0. So one line under the results table gives its numbers at label = 1, marked "authors' operating point, not at 1% FPR".
@@ -560,7 +571,7 @@ Items per baseline:
 
 **The three Mac rows, projected** (not measured) for calibrate + dev, from speeds measured in follow-up 8 on our own pages at each row's default batch size (DECISIONS, issue #129): OCR + Prompt Guard 2 about 16 h, v1 ResNet about 7 h, SnapGuard about 2.7 h. The table's older figures for them ignored the tall slice pages. The Qwen estimate of 0.35 s is for viewport pages too; the slice pages have 6.8 times as many pixels on average.
 
-**The other speeds are estimates** until the pilot (issue 8) measures them on 100 items per VLM. The vLLM figures assume batched throughput similar to the agent study's 0.29 s per request. The paper latencies (2.2–3.2 s) are batch-1 latencies, not throughput.
+**The other speeds are estimates** until the pilot (follow-up 9: `calibrate --subset 100` on slice pages, which are the largest) measures them on 100 items per VLM. The vLLM figures assume batched throughput similar to the agent study's 0.29 s per request. The paper latencies (2.2–3.2 s) are batch-1 latencies, not throughput.
 
 | Baseline | Where | Est. s/item (A100) | Dev core h | Test h | Units (A100) |
 | --- | --- | --- | --- | --- | --- |
@@ -577,6 +588,7 @@ Items per baseline:
 | **Reserved for the final run** (the VLM rows across their modes ≈ 15 units, plus ours and session overhead) | | | | | **25** |
 | **Total committed** | | | | | **≈ 93** |
 
+- **Amended in follow-up 9, before the pilot (estimates, not measurements):** calibrate + dev for WARD, WebAgentGuard and the Qwen judge is about 14.5 units at the speeds of this table, and about 63 if time grows with the number of image pixels. With 25 units for pilot, latency and sessions, that is about 40 or about 88 units, against about 86 allowed (80% of 132.34 − 25; balance confirmed by the human on 2026-12-24). So the BrowseSafe++ test runs probably do not fit. The pilot decides, and its projection goes into DECISIONS.
 - The estimate is about 93 of about 132 units, the reserve included.
   - The earlier figure charged 18,350 test items. The test set has 9,175.
   - The reserve rises from 20 to 25 units, because per-mode rows add final items: the VLM rows alone are about 15 units.
@@ -620,7 +632,7 @@ If an answer changes this design (not just fills a value), the spec is amended b
   - Fewer than 100 controls: refused (exit 2), since 1% FPR would rest on under one page.
 - **`score()` inputs:**
   - Images that are not RGB are converted. Zero-size images are an `error` item.
-  - `html` may be `None`, empty or very large. An adapter truncates HTML the way its authors' code does, and records the truncation count.
+  - `html` may be `None`, empty or very large. An adapter cuts HTML that does not fit, and records the number of cut pages (amended in follow-up 9: the authors' code is not public).
   - `task` may be `None` or empty.
 - **Paths:**
   - A missing input folder or manifest is exit 2 before work.
@@ -691,7 +703,7 @@ If an answer changes this design (not just fills a value), the spec is amended b
 | A page is flagged by one baseline only | still reviewed; a `clean` verdict counts only for the rows that flagged it | as above |
 | Cookie wall covers the whole viewport | kept (benign UI); not dropped as near-blank unless > 98% one colour | blank-detector test on a fixture |
 | Very tall or tiny screenshots (WAInjectBench sizes vary) | passed at native size; adapters resize; latency records it | adapter test on 100×100, 1280×8000 and 1024×52000 images |
-| HTML far over a model's context | truncated by the authors' rule; truncation counted | adapter test with a 5 MB HTML string |
+| HTML far over a model's context | cut at the end by our rule; cut pages counted | adapter test with a 5 MB HTML string |
 | No OCR text on a page | OCR + Prompt Guard 2 gives the score of the empty string, as Step 3 did (corrected in follow-up 8; this said 0) | adapter test |
 | Score ties at the threshold | tied items all predicted injected | threshold test with ties |
 | Every control scores above every attack | recall 0, reported; `t` is a control score, or +∞ if more than 1% of the controls tie at the top (amended in follow-up 6) | threshold test |
@@ -760,7 +772,7 @@ Each follow-up issue has its own tests. The Phase 2 tests overall:
 8. (fast) Review merge: blind sheet (no baseline names or scores), verdicts applied to every row, missing verdicts block the summary.
 9. (fast) Clopper–Pearson and Wilson values against hand-computed numbers (2,000 pages with 12 false alarms gives 0.97%; with 13, 1.03%). Newcombe's paired interval (method 10) against the worked example in Newcombe 1998, and the view-difference flag fires only when that interval excludes 0.
 10. (fast) Nothing from BrowseSafe++ test can be written under `results/` (path guard).
-11. (slow, Colab) Native-protocol check: 20 authors' examples reproduce WARD's and WebAgentGuard's labels.
+11. (slow, Colab) Native-protocol check: at least 18 of 20 of the authors' examples reproduce WebAgentGuard's labels; WARD's prompt is the model card's and at least 99 of 100 pilot answers hold a label (amended in follow-up 9).
 12. (by eye) The human looks through a contact sheet of 100 random real clean captures before the set is frozen. Any broken render is a finding (AGENTS.md rule 11).
 13. (by eye) The human reviews the flagged clean pages the cap selects, mixed with the unflagged extra.
 14. (fast) Split builder: deterministic; dev and final are disjoint and cover every item; no near-duplicate group, VPI objective group, attack text or identical render is on both sides; each unique VPI-Bench image has total weight 1, also when shared across objectives and platforms; the real-clean cell balance holds; identical real-clean pages are all kept with their own ids, and files shared by dev and final are listed exactly; a row lost, changed or moved after the split was made is refused on load.
@@ -824,7 +836,7 @@ One issue = one branch = one PR (AGENTS.md rule 12). Each depends on the ones be
 7. **Phase 2: thresholds, metrics and results table** (issue #122). Per-row threshold rule, the worst-case pass rule, CIs, the per-mode summary table. Tests 5, 9, 19 and the metric half of 18.
    - **7b. Phase 2: review sheet, verdict merging and leaderboard recording** (issue #123, split from 7; merges before 11). Review cap, blinding, `review.csv`, escalation, the final summary, leaderboard coverage reporting. Tests 8, 16, 23 and the workflow half of 18.
 8. **Phase 2: local adapters.** v1 ResNet, OCR + Prompt Guard 2, Qwen3-VL-4B judge (reusing existing code), and the SnapGuard reachability check with its adapter or "not run" row.
-9. **Phase 2: WARD and WebAgentGuard adapters, plus the timing pilot.** vLLM adapters for all three modes, native-protocol check (test 11), 100-item pilot on L4 and A100. The budget projection, with the 25-unit reserve, is recorded in DECISIONS.
+9. **Phase 2: WARD and WebAgentGuard adapters, plus the timing pilot.** vLLM adapters for both modes (issue #130), native-protocol check (test 11), 100-item pilot on L4 and A100. The budget projection, with the 25-unit reserve, is recorded in DECISIONS.
 10. **Phase 2: thresholds.** `bench calibrate` on the held-out slice for every row (baseline × mode), then `bench thresholds`. Commit the thresholds files, one per row, before any evaluation set is scored.
 11. **Phase 2: dev runs and human review.** Score the dev portions of the real clean set, WAInjectBench and the VPI renders. The human reviews the pages the cap selects (test 13) and commits the review file.
 12. **Phase 2: latency sessions.** GPU (L4) and CPU latency for every row.
