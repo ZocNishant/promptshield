@@ -124,6 +124,7 @@ def _read_row(world: Scored, baseline: baselines.Baseline, mode: str) -> Row:
         else:
             expected = row.identity | {"command": "final" if world.unlock else "evaluate", "portion": world.portion,
                                        "subset": False, "thresholds_sha256": row.thresholds_sha256,
+                                       "scored_with": row.thresholds["scored_with"],
                                        "split_sha256": world.split_sha256}
             if pinned := _manifest_sha256(world, name):
                 expected["set_manifest_sha256"] = pinned

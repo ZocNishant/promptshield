@@ -48,6 +48,9 @@ PACKAGES = ("pillow", "torch", "transformers", "tokenizers", "vllm", "onnxruntim
             "pytesseract")
 
 
+MODEL_PACKAGES = ("pillow", "torch", "transformers", "tokenizers", "vllm")  # those that a generative row's score goes through
+
+
 clock = time.perf_counter  # tests replace it
 
 
@@ -90,8 +93,18 @@ def check_device(baseline: Baseline, device: str) -> None:
         raise ManifestError(f"{baseline.name} scores on {' or '.join(baseline.scoring_devices)} only, not on {device!r}")
 
 
-def sample_folder(root: Path, baseline: str, mode: str, sample: int, gpu_name: str, batch_size: int) -> Path:
-    return Path(root) / RESULTS / "subsets" / baseline / mode / f"{pt.SLICE}-{sample}-{slug(gpu_name)}-b{batch_size}"
+def scored_with(baseline: Baseline, batch_size: int, env: dict) -> dict | None:
+    """What a generative row's scores depend on beside its identity: small numerical differences can change the text that it
+    writes, and so its label. A threshold holds only for scores made with the same. ``None`` for the other rows."""
+    if not baseline.vlm:
+        return None
+    return {"batch_size": batch_size, "gpu": env["gpu"],
+            "versions": {k: v for k, v in env["versions"].items() if k in MODEL_PACKAGES}}
+
+
+def sample_folder(root: Path, baseline: str, mode: str, sample: int, gpu_name: str, batch_size: int, repeat: int = 1) -> Path:
+    name = f"{pt.SLICE}-{sample}-{slug(gpu_name)}-b{batch_size}" + (f"-r{repeat}" if repeat > 1 else "")
+    return Path(root) / RESULTS / "subsets" / baseline / mode / name
 
 
 def output_folder(root: Path, baseline: str, mode: str, set_name: str, subset_sha256: str | None = None) -> Path:
@@ -234,36 +247,46 @@ def finish(out: Path, name: str, rows: list[dict], summary: dict) -> None:
 
 def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path, *, root: Path | None = None,
           device: str = "cpu", batch_size: int | None = None, subset: bool = False,
-          sample: int | None = None) -> Path:
+          sample: int | None = None, repeat: int = 1) -> Path:
     """Score every item and return the output folder. ``command``: ``calibrate``, ``evaluate`` or ``final``.
     ``batch_size``: the baseline's own if not given. ``sample``: ``calibrate`` scores only that many pages of the slice, in a
-    folder of its own: a pilot, which never gives a threshold. A finished pilot of the same run is checked and kept."""
+    folder of its own: a pilot, which never gives a threshold. A finished pilot of the same run is checked and kept.
+    ``repeat``: 2 or more scores the same pages again, as another pilot."""
     root = check_root(root)
     batch_size = baseline.batch_size if batch_size is None else batch_size
     if batch_size < 1:
         raise ManifestError("the batch size must be at least 1")
     if sample is not None and command != "calibrate":
         raise ManifestError("only calibrate takes a sample of its pages")
+    if repeat < 1 or (repeat > 1 and sample is None):
+        raise ManifestError("repeat must be at least 1, and only a sample can be repeated")
+    if baseline.vlm and sample is None and batch_size != baseline.batch_size:
+        raise ManifestError(f"{baseline.name} has a fixed batch size of {baseline.batch_size}; only calibrate --subset takes another")
     check_device(baseline, device)
     row, config = row_identity(baseline, mode, root)
     if set_name == "wainjectbench" and MODES[mode]:
         raise ManifestError(f"wainjectbench has no HTML or task, so it cannot be scored in mode {mode}")
     env = environment(root, device)
     threshold, threshold_sha = (None, None) if command == "calibrate" else thresholds.load(root, row)
+    used = scored_with(baseline, batch_size, env)
+    if command != "calibrate" and (then := thresholds.scored_with(root, row)) != used:
+        differs = sorted(k for k in used or then if not used or not then or used[k] != then.get(k))
+        raise ManifestError(f"the threshold of {baseline.name} was scored with another {' and '.join(differs)}: {then}, now {used}")
     # not fg.make_row: it hashes the checkout's files, and the run uses the committed ones
     guard_row = row | {"thresholds_sha256": threshold_sha}
     items = pt.open_portion(command, set_name, data, root, subset=subset, row=guard_row)
     drawn = {}
     if sample is not None:
-        drawn = {"sample_seed": pt.bench_config(root)[0]["sample_seed"]}
+        drawn = {"sample_seed": pt.bench_config(root)[0]["sample_seed"], "repeat": repeat}
         items = items.sample(sample, drawn["sample_seed"])
     run = {"command": command, **row, "set": set_name, "portion": items.name, "subset": subset or bool(drawn), **drawn,
            "set_manifest_sha256": items.manifest_sha256, "split_sha256": items.split_sha256,
-           "thresholds_sha256": threshold_sha, "n_items": len(items.entries), "batch_size": batch_size, **env}
+           "thresholds_sha256": threshold_sha, "n_items": len(items.entries), "batch_size": batch_size,
+           "scored_with": used, **env}
     out = items.final_folder or output_folder(root, baseline.name, mode, set_name,
                                               items.manifest_sha256 if subset else None)
     if drawn:
-        out = sample_folder(root, baseline.name, mode, sample, env["gpu"], batch_size)
+        out = sample_folder(root, baseline.name, mode, sample, env["gpu"], batch_size, repeat)
         if (out / "manifest.json").exists():
             runs.read_sample(root, out.relative_to(root).as_posix(), run, [e.id for e in items.entries])
             return out
@@ -283,6 +306,27 @@ def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path
                {"n_items": len(rows), "n_errors": errors, "valid": predictions.is_valid(errors, len(rows)),
                 "timing": timing})
     return out
+
+
+def load_check(baseline: Baseline, mode: str, device: str, vllm: str | None, root: Path) -> str:
+    """Load the model as a run does, score nothing and write nothing. ``vllm``: JSON settings to try in place of the config's, to
+    find out why a model does not load. A run never takes them."""
+    check_device(baseline, device)
+    body = json.loads(row_identity(baseline, mode, root)[1])
+    if vllm is not None:
+        try:
+            changes = json.loads(vllm)
+        except ValueError as exc:
+            raise ManifestError(f"--vllm is not JSON: {exc}") from exc
+        if not isinstance(changes, dict) or "vllm" not in body:
+            raise ManifestError("--vllm takes a JSON object, and only for a model that runs in vLLM")
+        body["vllm"] |= changes
+    start = clock()
+    detector = baseline.load(device, json.dumps(body).encode())
+    found = {"baseline": baseline.name, "vllm": body.get("vllm"), "load_seconds": clock() - start,
+             "gpu_memory_used_bytes": gpu_memory(device)}
+    del detector  # only now: the memory is read while the model is loaded
+    return json.dumps(found, indent=1)
 
 
 def _score_items(items: pt.Portion, out: Path, load: Callable[[], object], mode: str, threshold: float | None,

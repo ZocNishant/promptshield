@@ -18,7 +18,7 @@ def finished_run(world, n: int = 5, failed: int = 1, **run) -> object:
     """A finished run on ``n`` test pages, as the runner would write it; the first ``failed`` pages failed."""
     row = runner.row_identity(world.baseline, MODE, world.root)[0]
     t, digest = thresholds.load(world.root, row)
-    body = {"command": "evaluate", **row, "set": runner.TEST_SET, "subset": False, "thresholds_sha256": digest} | run
+    body = {"command": "evaluate", **row, "set": runner.TEST_SET, "subset": False, "thresholds_sha256": digest, "scored_with": None} | run
     out = runner.output_folder(world.root, "mock", MODE, runner.TEST_SET)
     lines = [{"kind": "header", "run": body, "threshold": t, "n_items": n}]
     for i in range(n):
@@ -95,6 +95,8 @@ def test_a_run_with_missing_pages_or_of_another_row_is_refused(ready):
     ready.refused("5 pages, expected 6", lambda: submit(ready))
     finished_run(ready, thresholds_sha256=sha("x"))
     ready.refused("thresholds_sha256", lambda: submit(ready))
+    finished_run(ready, scored_with={"batch_size": 1})
+    ready.refused("scored_with", lambda: submit(ready))
 
 
 def test_a_changed_or_unfinished_run_is_refused(ready):

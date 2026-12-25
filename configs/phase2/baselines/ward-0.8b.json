@@ -25,12 +25,12 @@
  "html_text": "page-text-v1",
  "context_tokens": 65536,
  "temperature": 0.0,
- "top_logprobs": 20,
  "min_pixels": 65536,
  "max_pixels": 16777216,
  "dtype": "bfloat16",
  "vllm": {
   "seed": 0,
+  "enable_prefix_caching": false,
   "gpu_memory_utilization": 0.92
  },
  "transformers": {

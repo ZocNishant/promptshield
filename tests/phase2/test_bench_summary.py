@@ -357,11 +357,11 @@ def test_only_a_vlm_on_the_cpu_may_have_the_short_sample(scored, monkeypatch):
     timed(scored)
     edit_latency(scored, pilot)
     refused(scored, "latency-cpu")
-    folder = scored.root / RUNS / MODE / "latency-cpu"
-    shutil.rmtree(folder)
+    shutil.rmtree(scored.root / "results/phase2")
     commit(scored.root)
     scored.use(baselines.Baseline("mock", frozenset({"native", MODE}), "rev1", sha("weights"),
                                   "configs/phase2/mock.json", scored._load, vlm=True), monkeypatch)
+    evaluated(scored)  # again: a generative row's threshold names what it was scored with
     timed(scored)
     summary.write(scored.root)
     assert only_row(written(scored)[0])["latency"][0]["n"] == 2
@@ -440,7 +440,7 @@ def edit(world, set_name: str, change) -> None:
 
 
 @pytest.mark.parametrize("field", ["model_revision", "weights_sha256", "input_mode", "adapter_config_sha256", "subset",
-                                   "thresholds_sha256", "split_sha256", "command", "portion", "set"])
+                                   "thresholds_sha256", "split_sha256", "command", "portion", "set", "scored_with"])
 def test_a_run_of_another_identity_is_refused(scored, field):
     edit(scored, "vpibench", lambda x: x[0]["run"].update({field: "other"}))
     refused(scored, f"vpibench.*{field}")

@@ -2703,3 +2703,24 @@ Format:
   - **A native check that finished and did not pass exits 3** (it was 1). Python also exits 1 on a crash, so the notebook took a crash for a result and stopped while copying a file that was not there. It now copies a result only after exit 0 or 3.
   - **`COMPLETE` needs all five runs with every page timed.** `bench pilot` gives `pages_timed` and `folder` for each run. A run that was resumed is still valid for its errors and format, so it is kept and reported, but it has no speed. The notebook names the folders to delete by hand; it deletes nothing itself.
   - **The spec names the two commands that accept their own finished result** (`calibrate --subset` and `native-check`), and what is still refused.
+- **First L4 session (2026-12-25, commit `2671ce8`): not complete.** 2.88 units (132.32 to 129.44). Measured on seeded slice pages:
+
+| Run | Pages | s/page | Units/page |
+| --- | --- | --- | --- |
+| WARD native, batch 16 | 100 | 2.17 | 0.00164 |
+| WARD native, batch 1 | 20 | 3.36 | 0.00255 |
+| Qwen judge, batch 1 | 100 | 5.51 | 0.00418 |
+
+  - **WebAgentGuard stopped with exit 1 on both runs.** The error text was not saved. A crash while scoring is recorded per page, so it was most likely in loading. The cause is unknown; too little memory on the L4 is a hypothesis.
+  - **WARD's scores of that run cannot give a threshold.** The label's position was right (its first token is `mal` or `ben`), but the other label was outside the top 20 tokens on 67 of 100 pages, on all 44 pages that it called malicious. Their scores held the 20th token's value instead. 12 of the 59 control pages were among them, so a 1% threshold would have followed that value.
+  - **Batch sizes 1 and 16 gave another WARD score on 11 of 20 pages and another label on 2.**
+- **Decided by the human after that session (2026-12-25):**
+  1. **Exact values for both labels** (`logprob_token_ids`) instead of the top-20 bound of decision 2, and a line with WARD's numbers at its own label.
+  2. **Batch size 1 for every generative row** (WARD, WebAgentGuard, the Qwen judge), with batch size, GPU and package versions in the thresholds file.
+  3. **Every command's output is saved** on Drive, and WebAgentGuard gets a load-only test.
+  4. **A repeatability test:** the same 20 pages twice at batch size 1, for WARD and the Qwen judge.
+- **Chosen by the agent for it:**
+  - **vLLM's prefix cache is off.** It is on by default and shares the start of the prompt between pages, so at batch size 1 a score could still depend on earlier pages.
+  - **Only the packages that compute the score are pinned,** not Python or Tesseract, which Colab can update between two sessions.
+  - **Exact scores are not yet known to be good scores.** They come after the model has written its reasoning, and in the first session most were near ±18.5, in steps of about 0.06 to 0.125. The next session shows it.
+  - **vLLM's batch-invariant mode is not used:** it is in beta, and its list of tested models does not have WARD's architecture (vLLM 0.35.0).

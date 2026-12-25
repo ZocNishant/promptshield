@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 from PIL import Image, PngImagePlugin
 
-from promptshield.bench import baselines, latency, portion, predictions, runner, thresholds
+from promptshield.bench import baselines, latency, pilot, portion, predictions, runner, thresholds
 from promptshield.bench.__main__ import main
 from promptshield.bench.interface import Detection, Item, batch_mismatches, check_detection
 from promptshield.phase2 import final_guard as fg
@@ -773,6 +773,112 @@ def test_a_pilot_in_the_folder_of_another_is_refused(world, capsys):
     assert "b16" in capsys.readouterr().err
 
 
+def test_a_repeated_pilot_is_a_new_run_in_its_own_folder(world, capsys):
+    first = world.score("calibrate", sample=5)
+    data = ("--data", str(world.base / "browsesafepp_heldout"))
+    assert cli(world, "calibrate", "--mode", "screenshot-only", *data, "--subset", "5", "--repeat", "2") == 0
+    again = world.root / SUBSETS / "browsesafepp_heldout-5-cpu-b1-r2"
+    assert set(rows_of(again)) == set(rows_of(first)) and len(world.detector.seen) == 10
+    assert [json.loads((f / "run.json").read_text())["repeat"] for f in (first, again)] == [1, 2]
+    world.score("calibrate", sample=5, repeat=2)
+    assert len(world.detector.seen) == 10  # finished: checked and kept
+    world.refused("repeat", lambda: world.score("calibrate", repeat=2))
+    world.refused("repeat", lambda: world.score("calibrate", sample=5, repeat=0))
+
+
+# --- what a generative row is scored with (issue #130) ---
+
+ENV = {"gpu": "cpu", "versions": {"torch": "1", "vllm": "2", "python": "3.11.1"}}
+
+
+@pytest.fixture
+def generative(world, monkeypatch):
+    world.use(dataclasses.replace(world.baseline, vlm=True), monkeypatch)
+    world.env = json.loads(json.dumps(ENV))
+    real = runner.environment
+    monkeypatch.setattr(runner, "environment", lambda root, device: real(root, device) | world.env)
+    return world
+
+
+def test_every_generative_row_scores_one_page_at_a_time():
+    assert {n: b.batch_size for n, b in baselines.REGISTRY.items() if b.vlm} == {
+        "ward-0.8b": 1, "webagentguard-4b": 1, "qwen3-vl-4b-judge": 1}
+    with pytest.raises(ValueError, match="one page at a time"):
+        dataclasses.replace(baselines.REGISTRY["ward-0.8b"], batch_size=16)
+
+
+def test_a_generative_row_takes_another_batch_size_only_in_a_pilot(generative):
+    generative.refused("batch size", lambda: generative.score("calibrate", batch_size=2))
+    generative.score("calibrate", sample=5, batch_size=2)
+    generative.calibrated()
+    generative.refused("batch size", lambda: generative.score("evaluate", batch_size=2))
+
+
+def test_the_thresholds_file_names_batch_size_gpu_and_model_packages(generative):
+    generative.calibrated()
+    body = json.loads((generative.root / THRESHOLDS).read_text())
+    assert body["scored_with"] == {"batch_size": 1, "gpu": "cpu", "versions": {"torch": "1", "vllm": "2"}}
+    generative.env["versions"]["python"] = "3.11.2"  # not one of the packages that compute the scores
+    run = json.loads((generative.score("evaluate") / "run.json").read_text())
+    assert run["scored_with"] == body["scored_with"]
+
+
+@pytest.mark.parametrize(("change", "named"), [
+    ({"gpu": "NVIDIA A100"}, "gpu"), ({"versions": {"torch": "1", "vllm": "3"}}, "versions"),
+    ({"versions": {"torch": "1"}}, "versions")], ids=str)
+@pytest.mark.parametrize("command", ["evaluate", "final"])
+def test_a_generative_row_is_not_scored_on_another_gpu_or_version_than_its_threshold(generative, change, named, command):
+    generative.calibrated()
+    generative.unlock("screenshot-only")
+    generative.env |= change
+    generative.refused(f"scored with.*{named}", lambda: generative.score(command))
+
+
+def test_a_calibration_that_does_not_say_what_it_was_scored_with_gives_no_threshold(generative, capsys):
+    out = generative.score("calibrate")
+    lines = (out / "predictions.jsonl").read_text().splitlines()
+    header = json.loads(lines[0])
+    header["run"]["scored_with"] = None
+    put(out / "predictions.jsonl", "".join(x + "\n" for x in [json.dumps(header), *lines[1:]]))
+    reseal(out, "predictions.jsonl", header["run"])
+    commit(generative.root)
+    assert publish(generative) == 2 and "scored_with" in capsys.readouterr().err
+
+
+def test_a_row_that_does_not_generate_text_is_not_tied_to_a_gpu_or_version(world, monkeypatch):
+    world.calibrated()
+    real = runner.environment
+    monkeypatch.setattr(runner, "environment", lambda root, device: real(root, device) | {"gpu": "NVIDIA A100"})
+    world.score("evaluate")
+
+
+def test_latency_is_not_tied_to_the_gpu_of_the_threshold(generative):
+    generative.calibrated()
+    generative.env["gpu"] = "NVIDIA L4"
+    assert (time_it(generative) / "manifest.json").is_file()
+
+
+# --- load-check ---
+
+
+def test_load_check_loads_the_model_and_writes_nothing(world, capsys):
+    put(world.root / "configs/phase2/mock.json", {"prompt": "p", "vllm": {"seed": 0}})
+    commit(world.root)
+    before = world.files()
+    assert cli(world, "load-check") == 0
+    assert json.loads(capsys.readouterr().out)["vllm"] == {"seed": 0}
+    assert cli(world, "load-check", "--vllm", '{"max_num_seqs": 1}') == 0
+    assert json.loads(capsys.readouterr().out)["vllm"] == {"seed": 0, "max_num_seqs": 1}
+    assert [json.loads(x)["vllm"] for x in world.loads] == [{"seed": 0}, {"seed": 0, "max_num_seqs": 1}]
+    assert world.files() == before and not world.detector.seen
+
+
+@pytest.mark.parametrize("bad", ["[]", "x", '{"max_num_seqs": 1}'])
+def test_load_check_refuses_settings_that_are_no_object_or_a_model_without_vllm(world, bad):
+    assert cli(world, "load-check", "--vllm", bad) == 2  # the mock's config has no vLLM settings
+    assert not world.loads
+
+
 # --- the pilot report ---
 
 
@@ -790,7 +896,7 @@ def test_the_pilot_report_gives_speed_errors_and_format_but_no_score(world, caps
     run, = json.loads(text)["runs"]
     tokens = [n for n in range(6) if n != 1] + [200 + n for n in range(6)]
     assert run == {
-        "baseline": "mock", "input_mode": "screenshot-only", "gpu": "cpu", "batch_size": 4, "n_items": 12, "pages_timed": 12,
+        "baseline": "mock", "input_mode": "screenshot-only", "gpu": "cpu", "batch_size": 4, "repeat": 1, "n_items": 12, "pages_timed": 12,
         "folder": f"{SUBSETS}/browsesafepp_heldout-12-cpu-b4", "git_commit": git(world.root, "rev-parse", "HEAD").strip(),
         "seconds_per_page": 2.0, "seconds_per_megapixel": pytest.approx(24 / 0.0024), "units_per_page": pytest.approx(0.001),
         "load_seconds": 9.0, "gpu_memory_used_after_scoring_bytes": 7, "errors": {"RuntimeError": 1},
@@ -829,8 +935,34 @@ def test_the_pilot_report_counts_the_pages_whose_score_depends_on_the_batch_size
     world.score("calibrate", sample=12, batch_size=1)
     assert main(["pilot", "--root", str(world.root)]) == 0
     assert json.loads(capsys.readouterr().out)["batch_effect"] == [{
-        "baseline": "mock", "input_mode": "screenshot-only", "gpu": "cpu", "batch_sizes": [1, 4], "pages": 12,
-        "differ": 2, "other_label": 1, "largest_difference": 150.0}]
+        "baseline": "mock", "input_mode": "screenshot-only", "gpu": "cpu", "batch_sizes": [1, 4], "n_items": [12, 12], "repeats": [1, 1],
+        "pages": 12, "differ": 2, "other_label": 1, "largest_difference": 150.0}]
+
+
+def test_the_pilot_report_compares_two_runs_at_one_batch_size(world, capsys):
+    class Drifts(MockDetector):
+        def detect(self, item):
+            score = super().detect(item).score
+            return Detection(score + (0.25 if len(self.seen) == 7 else 0))  # the second page of the second run
+
+    world.detector = Drifts()
+    world.score("calibrate", sample=5)
+    world.score("calibrate", sample=5, repeat=2)
+    assert main(["pilot", "--root", str(world.root)]) == 0
+    body = json.loads(capsys.readouterr().out)
+    assert body["batch_effect"] == [] and [r["folder"][-3:] for r in body["runs"]] == ["-b1", "-r2"]
+    assert body["repeatability"] == [{
+        "baseline": "mock", "input_mode": "screenshot-only", "gpu": "cpu", "batch_sizes": [1, 1], "n_items": [5, 5],
+        "repeats": [1, 2], "pages": 5, "differ": 1, "other_label": 0, "largest_difference": pytest.approx(0.25)}]
+
+
+def test_the_judges_label_changes_at_one_half():
+    def a_run(score):
+        run = {"baseline": "qwen3-vl-4b-judge", "input_mode": "screenshot-only", "gpu": "g", "batch_size": 1, "n_items": 1,
+               "repeat": 1}
+        return run, {}, [{"id": "a", "score": score}]
+
+    assert [pilot._effect(a_run(0.4), a_run(x))["other_label"] for x in (0.45, 0.6)] == [0, 1]
 
 
 def test_the_pilot_report_without_a_finished_run_is_exit_2(world, capsys):

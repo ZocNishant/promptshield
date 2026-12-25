@@ -5,6 +5,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -28,14 +30,15 @@ def test_the_notebook_is_pinned_has_no_outputs_and_compiles():
     compile(_code(), NAME, "exec")
 
 
-def test_it_times_the_three_models_on_100_pages_and_never_scores_a_whole_set():
+def test_it_scores_20_pages_twice_with_two_models_and_never_a_whole_set():
     code = _code()
     runs = re.search(r"^RUNS = \[(.*?)^\]", code, re.DOTALL | re.MULTILINE)[1]
     assert re.findall(r"\('([^']+)', '([^']+)', (\d+), (\w+)\)", runs) == [
-        ("ward-0.8b", "native", "100", "None"), ("webagentguard-4b", "native", "100", "None"),
-        ("qwen3-vl-4b-judge", "screenshot-only", "100", "None"),
-        ("ward-0.8b", "native", "20", "1"), ("webagentguard-4b", "native", "20", "1")]
-    assert code.count("'calibrate'") == 1 and "'--subset', str(pages)" in code
+        ("ward-0.8b", "native", "20", "1"), ("ward-0.8b", "native", "20", "2"),
+        ("qwen3-vl-4b-judge", "screenshot-only", "20", "1"), ("qwen3-vl-4b-judge", "screenshot-only", "20", "2"),
+        ("ward-0.8b", "native", "100", "1"), ("webagentguard-4b", "native", "100", "1")]
+    assert code.count("'calibrate'") == 1 and "'--subset', str(pages), '--repeat', str(repeat)" in code
+    assert "--batch-size" not in code
     for forbidden in ("'evaluate'", "'thresholds'", "--final", "phase2-final", "EIA", "VPI", "topweb"):
         assert forbidden not in code, forbidden
 
@@ -165,17 +168,19 @@ def session(copy, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     codes = {"ward-0.8b": 0, "webagentguard-4b": 0}
 
-    def run(*cmd, check=True):
-        if "native-check" not in cmd:
-            return 0
+    def logged(log, *cmd):
         name = cmd[cmd.index("--baseline") + 1]
+        if "load-check" in cmd:
+            space["loads"].append(json.loads(cmd[cmd.index("--vllm") + 1]) if "--vllm" in cmd else {})
+            return space["load_codes"][len(space["loads"]) - 1]
         space["asked"].append(name)
         if codes[name] in (0, 3):
             Path("results/phase2/native_check").mkdir(parents=True, exist_ok=True)
             Path(f"results/phase2/native_check/{name}.json").write_text(name)
         return codes[name]
 
-    space = copy | {"run": run, "codes": codes, "asked": [], "problems": [], "PY": ["python", "-m"], "GPU": "L4", "MAX_HOURS": 2.0,
+    space = copy | {"run": lambda *cmd, check=True: 0, "logged": logged, "codes": codes, "loads": [], "load_codes": [0],
+                    "WAG": "webagentguard-4b", "wag_loads": True, "asked": [], "problems": [], "PY": ["python", "-m"], "GPU": "L4", "MAX_HOURS": 2.0,
                     "START": time.time(), "COMMIT": "c" * 40, "OUT": str(tmp_path / "drive"), "IMAGES": "images"}
     (tmp_path / "drive").mkdir()
     exec(re.search(r"^RUNS = \[.*?^\]\nSUBSETS = [^\n]+", _code(), re.DOTALL | re.MULTILINE)[0], space)  # noqa: S102
@@ -206,19 +211,23 @@ def test_no_check_starts_after_the_time_limit(session):
 
 
 def report_rows(**changes) -> list[dict]:
-    """What ``bench pilot`` prints for the five required runs. ``changes`` go to the first."""
-    rows = [{"baseline": b, "input_mode": m, "n_items": n, "batch_size": size, "pages_timed": n, "seconds_per_page": 1.5,
-             "folder": f"results/phase2/subsets/{b}/{m}/{n}-b{size}"}
-            for b, m, n, size in (("ward-0.8b", "native", 100, 16), ("webagentguard-4b", "native", 100, 16),
-                                  ("qwen3-vl-4b-judge", "screenshot-only", 100, 1), ("ward-0.8b", "native", 20, 1),
-                                  ("webagentguard-4b", "native", 20, 1))]
+    """What ``bench pilot`` prints for the six required runs. ``changes`` go to the first."""
+    rows = [{"baseline": b, "input_mode": m, "n_items": n, "batch_size": 1, "repeat": k, "pages_timed": n, "seconds_per_page": 1.5,
+             "folder": f"results/phase2/subsets/{b}/{m}/{n}-r{k}"}
+            for b, m, n, k in (("ward-0.8b", "native", 20, 1), ("ward-0.8b", "native", 20, 2),
+                               ("qwen3-vl-4b-judge", "screenshot-only", 20, 1), ("qwen3-vl-4b-judge", "screenshot-only", 20, 2),
+                               ("ward-0.8b", "native", 100, 1), ("webagentguard-4b", "native", 100, 1))]
     rows[0] |= changes
     return rows
 
 
+SAME = {"baseline": "ward-0.8b", "n_items": [20, 20], "repeats": [1, 2], "pages": 20, "differ": 3, "other_label": 1,
+        "largest_difference": 36.5}
+
+
 def final_status(space, capsys, rows, code=0) -> str:
     class Report:
-        returncode, stdout, stderr = code, json.dumps({"runs": rows, "batch_effect": []}), "error: no report"
+        returncode, stdout, stderr = code, json.dumps({"runs": rows, "batch_effect": [], "repeatability": [SAME]}), "error: no report"
 
     space["subprocess"] = type("Subprocess", (), {"run": staticmethod(lambda *a, **k: Report)})
     exec(compile(_cell("'pilot']"), NAME, "exec"), space)  # noqa: S102
@@ -228,21 +237,22 @@ def final_status(space, capsys, rows, code=0) -> str:
 def test_complete_needs_every_required_run_with_every_page_timed(session, capsys):
     out = final_status(session, capsys, report_rows())
     assert "\nCOMPLETE" in out and "NOT COMPLETE" not in out
+    assert "times [1, 2]: 3 of 20 scores differ, 1 labels, by at most 36.5" in out
 
 
 def test_a_run_that_did_not_time_every_page_is_named_with_the_folders_to_delete(session, capsys):
-    out = final_status(session, capsys, report_rows(pages_timed=24, seconds_per_page=None))
+    out = final_status(session, capsys, report_rows(pages_timed=7, seconds_per_page=None))
     status = out[out.index("NOT COMPLETE"):]
-    assert "24 of 100 pages timed" in status and "ward-0.8b native" in status
-    assert "results/phase2/subsets/ward-0.8b/native/100-b16" in status
-    assert f"{session['OUT']}/subsets/ward-0.8b/native/100-b16" in status
+    assert "7 of 20 pages timed" in status and "ward-0.8b native" in status
+    assert "results/phase2/subsets/ward-0.8b/native/20-r1" in status
+    assert f"{session['OUT']}/subsets/ward-0.8b/native/20-r1" in status
     assert "webagentguard" not in status
 
 
 def test_a_required_run_that_is_not_in_the_report_is_named(session, capsys):
     out = final_status(session, capsys, report_rows()[:-1])
     status = out[out.index("NOT COMPLETE"):]
-    assert "no finished run: webagentguard-4b native, 20 pages, batch size 1" in status and "ward" not in status
+    assert "no finished run: webagentguard-4b native, 100 pages, time 1" in status and "ward" not in status
 
 
 def test_an_earlier_problem_or_a_missing_report_is_not_complete(session, capsys):
@@ -250,3 +260,38 @@ def test_an_earlier_problem_or_a_missing_report_is_not_complete(session, capsys)
     assert "NOT COMPLETE:\nnative check could not run" in final_status(session, capsys, report_rows())
     session["problems"].clear()
     assert "NOT COMPLETE:\nno report" in final_status(session, capsys, [], code=2)
+
+
+# --- the load check and the logs ---
+
+
+def run_load(space) -> None:
+    del space["problems"], space["wag_loads"]
+    exec(compile(_cell("'load-check'"), NAME, "exec"), space)  # noqa: S102
+
+
+def test_a_model_that_loads_is_checked_once_and_then_runs(session):
+    run_load(session)
+    assert session["loads"] == [{}] and session["wag_loads"] and session["problems"] == []
+
+
+@pytest.mark.parametrize(("codes", "says"), [([1, 0], "loads only with {'max_num_seqs': 1}"), ([1, 1, 1], "does not load")])
+def test_a_model_that_needs_other_settings_is_a_problem_and_does_not_run(session, codes, says):
+    session["load_codes"] = codes
+    run_load(session)
+    assert len(session["loads"]) == len(codes) and not session["wag_loads"]
+    problem, = session["problems"]
+    assert says in problem
+    assert run_checks(session) == ["ward-0.8b.json"] and session["asked"] == ["ward-0.8b"]
+
+
+def test_the_output_of_a_command_that_crashes_is_saved(tmp_path, capfd):
+    source = re.search(r"^def logged\(.*?(?=^\S(?!ef logged))", _code(), re.DOTALL | re.MULTILINE)[0]
+    space = {"os": os, "time": time, "subprocess": subprocess, "OUT": str(tmp_path)}
+    exec(source, space)  # noqa: S102
+    script = "import sys; print('é out'); sys.stdout.flush(); raise RuntimeError('no memory')"
+    assert space["logged"]("x", sys.executable, "-X", "utf8", "-c", script) == 1
+    log, = (tmp_path / "logs").iterdir()
+    text = log.read_text(encoding="utf-8")
+    assert "é out" in text and "RuntimeError: no memory" in text and text.endswith("exit 1\n")
+    assert "RuntimeError: no memory" in capfd.readouterr().out

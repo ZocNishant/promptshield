@@ -89,9 +89,10 @@ def test_deeply_nested_html_with_stray_end_tags_is_read_in_one_pass():
 @pytest.mark.parametrize("name", NAMES)
 def test_a_guard_row_has_two_modes_and_counts_as_a_vlm(name):
     row = REGISTRY[name]
-    assert row.modes == {"native", "screenshot-only"} and row.vlm and row.tiles is None and row.batch_size == 16
+    assert row.modes == {"native", "screenshot-only"} and row.vlm and row.tiles is None and row.batch_size == 1
     assert row.scoring_devices == ("cuda", "cuda:0")  # transformers on the CPU is for the latency session only
     assert config_of(name)["html_text"] == page_text.VERSION
+    assert config_of(name)["vllm"]["enable_prefix_caching"] is False  # else a page's numbers could depend on earlier pages
 
 
 def test_ward_uses_the_prompt_of_the_model_card():
@@ -180,13 +181,21 @@ def test_the_score_is_the_log_odds_at_the_label_and_not_at_the_same_word_in_the_
     found = adapter(name).detect(Item("x", page(red), "<p>a</p>", "t"))
     assert found.score == pytest.approx(expected)
     check_detection(found, (64, 40), None)
-    assert found.info["label_missing"] == 0 and found.info["output_tokens"] > 10
+    assert "label_missing" not in found.info and found.info["output_tokens"] > 10
 
 
 @pytest.mark.parametrize("name", NAMES)
-def test_a_label_missing_from_the_top_tokens_gets_the_lowest_value_and_is_counted(name):
-    found = adapter(name, FakeEngine(REPLIES[name], missing=True)).detect(Item("x", page(200)))
-    assert found.score == pytest.approx(9.4) and found.info["label_missing"] == 1
+def test_the_engine_is_asked_for_both_labels_with_and_without_a_space(name):
+    found = adapter(name)
+    found.detect(Item("x", page(200)))
+    first = found.engine.first_token
+    assert set(found.engine.asked[0]) == {first(space + label) for space in ("", " ") for label in LABELS[name]}
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_a_label_without_a_log_probability_is_an_error_and_never_a_bound(name):
+    with pytest.raises(ValueError, match="log-probability"):
+        adapter(name, FakeEngine(REPLIES[name], missing=True)).detect(Item("x", page(200)))
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -356,9 +365,11 @@ def test_the_real_ward_weights_run_on_the_cpu_and_stop_at_the_cap():
     config = config_of("ward-0.8b") | {"max_new_tokens": 2}
     cached(config, [*config["other_files"], *config["files"]])
     found = REGISTRY["ward-0.8b"].load("cpu", json.dumps(config).encode())
-    (output,) = found.engine.generate([(found.prompt("", ""), page(255, (64, 40)))])
+    asked = sorted({found.engine.first_token(space + label) for space in ("", " ") for label in LABELS["ward-0.8b"]})
+    (output,) = found.engine.generate([(found.prompt("", ""), page(255, (64, 40)))], asked)
     assert len(output.token_ids) == len(output.top) == 2 and not output.finished
-    assert all(len(top) == 20 and max(top, key=top.get) == t for t, top in zip(output.token_ids, output.top, strict=True))
+    for token, top in zip(output.token_ids, output.top, strict=True):
+        assert set(top) == {*asked, token} and max(top, key=top.get) == token and all(v <= 0 for v in top.values())
     assert found.engine.decode(output.token_ids).startswith("{")
 
 

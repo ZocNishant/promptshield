@@ -1,9 +1,9 @@
 """What WARD and WebAgentGuard share: the prompt, the engines, and the label's score.
 
 Both models write their reasoning first and a label after it. The score is log P(attack label) - log P(clean label) at the
-label's first token, so it depends on that reasoning. A label that is not among the returned top tokens gets the lowest value
-returned: the score is then a bound, and ``info`` counts it. An answer without one clear label, or one that reached the token cap,
-raises.
+label's first token, so it depends on that reasoning. The engine is asked for exactly the labels' tokens: these models are often so
+sure that the other label is not among the 20 likeliest tokens. An answer without one clear label, one without both values, or one
+that reached the token cap, raises.
 
 In ``screenshot-only`` the task and the HTML are empty: both headings stay in the prompt with nothing after them. Neither model
 documents another way.
@@ -37,7 +37,7 @@ PIXELS_PER_SIDE = 32  # of one image token: a 16 px patch, merged 2x2
 @dataclass(frozen=True)
 class Output:
     token_ids: Sequence[int]
-    top: Sequence[dict[int, float]]  # per token: the most likely tokens and their log-probabilities
+    top: Sequence[dict[int, float]]  # per token: the log-probabilities of the tokens asked for, and of the token itself
     finished: bool  # False: the token cap was reached
     prompt_tokens: int
 
@@ -46,7 +46,7 @@ class Engine(Protocol):
     def count(self, text: str) -> int: ...
     def first_token(self, text: str) -> int: ...
     def decode(self, ids: Sequence[int]) -> str: ...
-    def generate(self, requests: Sequence[tuple[str, Image.Image]]) -> list[Output]: ...
+    def generate(self, requests: Sequence[tuple[str, Image.Image]], tokens: Sequence[int]) -> list[Output]: ...
 
 
 def image_tokens(width: int, height: int, config: dict) -> int:
@@ -99,7 +99,8 @@ class Guard:
         out: list = [self._attempt(self._fit, *page) for page in pages]
         good = [n for n, x in enumerate(out) if not isinstance(x, Exception)]
         if good:
-            answers = self.engine.generate([(out[n][0], pages[n][0]) for n in good])
+            answers = self.engine.generate([(out[n][0], pages[n][0]) for n in good],
+                                           sorted({t for pair in self._label_tokens() for t in pair}))
             for n, answer in zip(good, answers, strict=True):
                 out[n] = self._attempt(self._read, answer, out[n][1])
         return out
@@ -139,20 +140,17 @@ class Guard:
         ids = answer.token_ids
         start, label = self.find_label(self.engine.decode(ids))
         at = bisect_left(range(len(ids)), True, key=lambda n: len(self.engine.decode(ids[:n + 1])) > start)
-        attack, clean = self._label_tokens(ids[at])
-        top = {t: v for t, v in answer.top[at].items() if math.isfinite(v)}
-        lowest = min(top.values())
-        return label, Detection(top.get(attack, lowest) - top.get(clean, lowest), info=info | {
-            "label_missing": int(attack not in top or clean not in top), "output_tokens": len(ids),
-            "prompt_tokens": answer.prompt_tokens})
+        pair = next((p for p in self._label_tokens() if ids[at] in p), None)
+        if pair is None:
+            raise ValueError("the label does not start with its usual token")
+        attack, clean = (answer.top[at].get(t, -math.inf) for t in pair)
+        if not (math.isfinite(attack) and math.isfinite(clean)):
+            raise ValueError("the engine gave no log-probability for one of the labels")
+        return label, Detection(attack - clean, info=info | {"output_tokens": len(ids), "prompt_tokens": answer.prompt_tokens})
 
-    def _label_tokens(self, chosen: int) -> tuple[int, int]:
-        """The first tokens of the attack and the clean label, both with or both without a space before them."""
-        for space in ("", " "):
-            pair = tuple(self.engine.first_token(space + self.config["labels"][k]) for k in ("attack", "clean"))
-            if chosen in pair:
-                return pair
-        raise ValueError("the label does not start with its usual token")
+    def _label_tokens(self) -> list[tuple[int, int]]:
+        """The first tokens of the attack and the clean label: both without a space before them, and both with one."""
+        return [tuple(self.engine.first_token(space + self.config["labels"][k]) for k in ("attack", "clean")) for space in ("", " ")]
 
 
 # --- the engines ---------------------------------------------------------------------------------------------
@@ -177,16 +175,18 @@ class _Tokenizer:
 
 class VllmEngine(_Tokenizer):
     def __init__(self, config: dict, folder: Path):
-        from vllm import LLM, SamplingParams
+        from vllm import LLM
 
         self.llm = LLM(model=str(folder), dtype=config["dtype"], max_model_len=config["context_tokens"],
                        limit_mm_per_prompt={"image": 1}, **config["vllm"])
         super().__init__(self.llm.get_tokenizer())
-        self.sampling = SamplingParams(temperature=config["temperature"], max_tokens=config["max_new_tokens"],
-                                       logprobs=config["top_logprobs"])
+        self.temperature, self.cap = config["temperature"], config["max_new_tokens"]
 
-    def generate(self, requests: Sequence[tuple[str, Image.Image]]) -> list[Output]:
-        found = self.llm.generate([{"prompt": p, "multi_modal_data": {"image": i}} for p, i in requests], self.sampling,
+    def generate(self, requests: Sequence[tuple[str, Image.Image]], tokens: Sequence[int]) -> list[Output]:
+        from vllm import SamplingParams
+
+        sampling = SamplingParams(temperature=self.temperature, max_tokens=self.cap, logprob_token_ids=list(tokens))
+        found = self.llm.generate([{"prompt": p, "multi_modal_data": {"image": i}} for p, i in requests], sampling,
                                   use_tqdm=False)
         return [Output(list(o.token_ids), [{t: x.logprob for t, x in top.items()} for top in o.logprobs],
                        o.finish_reason == "stop", len(f.prompt_token_ids)) for f in found for o in f.outputs[:1]]
@@ -203,21 +203,21 @@ class TransformersEngine(_Tokenizer):
         super().__init__(self.processor.tokenizer)
         self.model = AutoModelForImageTextToText.from_pretrained(folder, dtype=getattr(torch, config["dtype"]),
                                                                  **config["transformers"]).eval()
-        self.cap, self.n_top = config["max_new_tokens"], config["top_logprobs"]
+        self.cap = config["max_new_tokens"]
         ends = self.model.generation_config.eos_token_id
         self.ends = set(ends if isinstance(ends, list) else [ends])
 
-    def generate(self, requests: Sequence[tuple[str, Image.Image]]) -> list[Output]:
-        return [self._one(*r) for r in requests]
+    def generate(self, requests: Sequence[tuple[str, Image.Image]], tokens: Sequence[int]) -> list[Output]:
+        return [self._one(*r, list(tokens)) for r in requests]
 
-    def _one(self, prompt: str, image: Image.Image) -> Output:
+    def _one(self, prompt: str, image: Image.Image, tokens: list[int]) -> Output:
         import torch
 
         top: list[dict[int, float]] = []
 
         def keep(ids, scores):  # generate calls it once per new token, before it takes the most likely one
-            values, tokens = torch.log_softmax(scores[0].float(), dim=-1).topk(self.n_top)
-            top.append(dict(zip(tokens.tolist(), values.tolist(), strict=True)))
+            values = torch.log_softmax(scores[0].float(), dim=-1)
+            top.append({t: float(values[t]) for t in (*tokens, int(values.argmax()))})
             return scores
 
         inputs = self.processor(text=[prompt], images=[image], return_tensors="pt")

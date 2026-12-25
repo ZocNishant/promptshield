@@ -228,7 +228,7 @@ class World:
         return {"rule": "phase2-threshold-v1", "baseline": "mock", "model_revision": "rev1",
                 "weights_sha256": sha("weights"), "input_mode": mode,
                 "adapter_config_sha256": sha256_file(self.root / "configs/phase2/mock.json"), "t": t, "fpr": 0.0,
-                "recall": 1.0, "n_controls": 6, "n_attacks": 6, "n_failed": 0,
+                "recall": 1.0, "n_controls": 6, "n_attacks": 6, "n_failed": 0, "scored_with": None,
                 "predictions_sha256": sha256_file(folder / "predictions.jsonl"),
                 "slice_manifest_sha256": sha256_file(self.base / "browsesafepp_heldout/MANIFEST.json")}
 
