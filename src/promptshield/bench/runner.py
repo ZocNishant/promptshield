@@ -32,7 +32,7 @@ from PIL import UnidentifiedImageError
 
 from promptshield import gpu
 from promptshield.bench import portion as pt
-from promptshield.bench import predictions, thresholds
+from promptshield.bench import predictions, runs, thresholds
 from promptshield.bench.baselines import Baseline
 from promptshield.bench.interface import MODES, Detection, check_detection
 from promptshield.bench.tiles import Policy
@@ -75,13 +75,23 @@ def slug(gpu: str) -> str:
 
 
 def gpu_memory(device: str) -> int | None:
-    """Bytes in use on the GPU by every process: vLLM runs the model in one of its own."""
+    """Bytes in use on the GPU by every process: vLLM runs the model in one of its own. vLLM reserves memory for its cache up
+    front, so this is what the run holds, not the least that the model needs."""
     if not device.startswith("cuda"):
         return None
     import torch
 
     free, total = torch.cuda.mem_get_info(device)
     return total - free
+
+
+def check_device(baseline: Baseline, device: str) -> None:
+    if baseline.scoring_devices is not None and device not in baseline.scoring_devices:
+        raise ManifestError(f"{baseline.name} scores on {' or '.join(baseline.scoring_devices)} only, not on {device!r}")
+
+
+def sample_folder(root: Path, baseline: str, mode: str, sample: int, gpu_name: str, batch_size: int) -> Path:
+    return Path(root) / RESULTS / "subsets" / baseline / mode / f"{pt.SLICE}-{sample}-{slug(gpu_name)}-b{batch_size}"
 
 
 def output_folder(root: Path, baseline: str, mode: str, set_name: str, subset_sha256: str | None = None) -> Path:
@@ -118,13 +128,21 @@ def row_identity(baseline: Baseline, mode: str, root: Path) -> tuple[dict, bytes
     check_flags(root)
     fg.check_clean(root)
     config = fg._at_head(root, baseline.adapter_config)
+    return identity(baseline, mode, config), config
+
+
+def identity(baseline: Baseline, mode: str, config: bytes) -> dict:
     return {"baseline": baseline.name, "model_revision": baseline.model_revision,
             "weights_sha256": baseline.weights_sha256, "input_mode": mode,
-            "adapter_config_sha256": hashlib.sha256(config).hexdigest()}, config
+            "adapter_config_sha256": hashlib.sha256(config).hexdigest()}
+
+
+def head(root: Path) -> str:
+    return fg._git(root, "rev-parse", "HEAD").decode().strip()
 
 
 def environment(root: Path, device: str) -> dict:
-    return {"git_commit": fg._git(root, "rev-parse", "HEAD").decode().strip(), "gpu": gpu.describe(device)["gpu"],
+    return {"git_commit": head(root), "gpu": gpu.describe(device)["gpu"],
             "versions": versions(), "bench_config_sha256": pt.bench_config(root)[1]}
 
 
@@ -219,13 +237,14 @@ def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path
           sample: int | None = None) -> Path:
     """Score every item and return the output folder. ``command``: ``calibrate``, ``evaluate`` or ``final``.
     ``batch_size``: the baseline's own if not given. ``sample``: ``calibrate`` scores only that many pages of the slice, in a
-    folder of its own: a pilot, which never gives a threshold."""
+    folder of its own: a pilot, which never gives a threshold. A finished pilot of the same run is checked and kept."""
     root = check_root(root)
     batch_size = baseline.batch_size if batch_size is None else batch_size
     if batch_size < 1:
         raise ManifestError("the batch size must be at least 1")
     if sample is not None and command != "calibrate":
         raise ManifestError("only calibrate takes a sample of its pages")
+    check_device(baseline, device)
     row, config = row_identity(baseline, mode, root)
     if set_name == "wainjectbench" and MODES[mode]:
         raise ManifestError(f"wainjectbench has no HTML or task, so it cannot be scored in mode {mode}")
@@ -244,7 +263,10 @@ def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path
     out = items.final_folder or output_folder(root, baseline.name, mode, set_name,
                                               items.manifest_sha256 if subset else None)
     if drawn:
-        out = root / RESULTS / "subsets" / baseline.name / mode / f"{set_name}-{sample}-{slug(env['gpu'])}-b{batch_size}"
+        out = sample_folder(root, baseline.name, mode, sample, env["gpu"], batch_size)
+        if (out / "manifest.json").exists():
+            runs.read_sample(root, out.relative_to(root).as_posix(), run, [e.id for e in items.entries])
+            return out
     check_output(root, set_name, out)
     check_folder(out, run)
     items.preflight()
@@ -253,8 +275,7 @@ def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path
         if not (out / "run.json").exists():
             write_atomic(out / "run.json", json_bytes(run))
         rows, timing = _score_items(items, out, lambda: baseline.load(device, config), mode, threshold, batch_size,
-                                    baseline.tiles)
-        timing["gpu_memory_bytes"] = gpu_memory(device)
+                                    baseline.tiles, device)
         errors = sum(r["status"] == "error" for r in rows)
         header = {"kind": "header", "run": run, "threshold": "inf" if threshold == math.inf else threshold,
                   "n_items": len(rows), "created_at": datetime.now(UTC).isoformat()}
@@ -265,9 +286,10 @@ def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path
 
 
 def _score_items(items: pt.Portion, out: Path, load: Callable[[], object], mode: str, threshold: float | None,
-                 batch_size: int, policy: Policy | None) -> tuple[list[dict], dict]:
+                 batch_size: int, policy: Policy | None, device: str) -> tuple[list[dict], dict]:
     """The rows, and how long this process took to load the detector and to score the pages that no earlier one had
-    scored. Reading and writing files is not in it."""
+    scored. Reading and writing files is not in it. The GPU memory is read after the last batch, while the detector is still
+    loaded; ``None`` if this process scored nothing."""
     rows: dict[str, dict] = {}
     timing = {"load_seconds": 0, "pages": 0, "seconds": 0}
 
@@ -293,4 +315,5 @@ def _score_items(items: pt.Portion, out: Path, load: Callable[[], object], mode:
         for row in found:
             write_atomic(item_path(out, row["id"]), (predictions.dumps(row) + "\n").encode())
             rows[row["id"]] = row
+    timing["gpu_memory_used_after_scoring_bytes"] = None if detector is None else gpu_memory(device)
     return [rows[e.id] for e in items.entries], timing

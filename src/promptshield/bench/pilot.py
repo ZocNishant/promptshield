@@ -8,12 +8,13 @@ from collections import Counter, defaultdict
 from itertools import combinations
 from pathlib import Path
 
-from promptshield.bench import baselines, predictions, runner
-from promptshield.bench.portion import SLICE, bench_config
+from promptshield.bench import baselines, portion, runner, runs
+from promptshield.phase2 import final_guard as fg
 from promptshield.phase2.manifest import ManifestError
+from promptshield.phase2.split import parse_json
 
 TOLERANCE = 1e-4  # of spec test 6
-SAME = ("baseline", "input_mode", "gpu", "adapter_config_sha256", "model_revision")
+SAME = ("baseline", "input_mode", "gpu", "git_commit", "versions")
 
 
 def _rate(gpu: str, rates: dict[str, float]) -> float | None:
@@ -21,10 +22,37 @@ def _rate(gpu: str, rates: dict[str, float]) -> float | None:
     return next((r for name, r in rates.items() if re.search(rf"\b{re.escape(name)}\b", gpu)), None)
 
 
-def _run(folder: Path, rates: dict[str, float]) -> tuple[dict, dict, list[dict]]:
-    run, manifest = (json.loads((folder / n).read_text(encoding="utf-8")) for n in ("run.json", "manifest.json"))
-    rows = predictions.read(folder / "predictions.jsonl", baselines.REGISTRY[run["baseline"]].tiles)[1]
-    good, timing = [r for r in rows if r["status"] == "ok"], manifest["timing"]
+def finished(root: Path, pattern: str = "*/*") -> list[tuple[dict, dict, list[dict]]]:
+    """(run identity, timing, rows) of every finished pilot under ``<baseline>/<mode>``. One whose files do not belong
+    together, or to this checkout's baselines and slice, is refused."""
+    root = Path(root)
+    found = sorted((root / runner.RESULTS / "subsets").glob(f"{pattern}/{portion.SLICE}-*/manifest.json"))
+    return [_read(root, p.parent) for p in found]
+
+
+def _read(root: Path, folder: Path) -> tuple[dict, dict, list[dict]]:
+    rel = folder.relative_to(root).as_posix()
+    run = parse_json(runs.on_disk(root, f"{rel}/run.json"), f"{rel}/run.json")
+    ids, split_sha256 = portion.slice_ids(root)
+    seed = portion.bench_config(root)[0]["sample_seed"]
+    try:
+        baseline, mode, n = baselines.REGISTRY[run["baseline"]], run["input_mode"], run["n_items"]
+        if mode not in baseline.modes or type(n) is not int or type(run["batch_size"]) is not int:
+            raise ValueError("no such row, or a count that is not a whole number")
+        right = runner.sample_folder(root, baseline.name, mode, n, run["gpu"], run["batch_size"])
+        run["git_commit"], run["versions"]
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise ManifestError(f"{rel}/run.json is malformed: {type(exc).__name__}: {exc}") from exc
+    if folder != right:
+        raise ManifestError(f"{rel} holds the run of another folder: {right.name}")
+    expected = {"command": "calibrate", "set": portion.SLICE, "portion": "slice", "subset": True, "sample_seed": seed,
+                "thresholds_sha256": None, "set_manifest_sha256": portion.slice_sha256(root), "split_sha256": split_sha256,
+                **runner.identity(baseline, mode, fg._at_head(root, baseline.adapter_config))}
+    return runs.read_sample(root, rel, expected, portion.sample_ids(ids, n, seed))
+
+
+def _run(run: dict, timing: dict, rows: list[dict], rates: dict[str, float]) -> tuple[dict, dict, list[dict]]:
+    good = [r for r in rows if r["status"] == "ok"]
     whole = timing["pages"] == len(rows)  # a resumed run did not time all of its pages
     seconds = timing["seconds"] / len(rows) if whole else None
     pixels = sum(r["size"][0] * r["size"][1] for r in good)
@@ -33,11 +61,13 @@ def _run(folder: Path, rates: dict[str, float]) -> tuple[dict, dict, list[dict]]
         for name, value in (r["info"] or {}).items():
             info[name].append(value)
     return run, {
-        **{k: run[k] for k in ("baseline", "input_mode", "gpu", "batch_size", "n_items")}, "seconds_per_page": seconds,
+        **{k: run[k] for k in ("baseline", "input_mode", "gpu", "git_commit", "batch_size", "n_items")},
+        "seconds_per_page": seconds,
         # a failed row holds no size, so this takes the failed pages as average ones
         "seconds_per_megapixel": seconds * len(good) / pixels * 1e6 if whole and pixels else None,
         "units_per_page": None if seconds is None or rate is None else seconds / 3600 * rate,
-        "load_seconds": timing["load_seconds"], "gpu_memory_bytes": timing["gpu_memory_bytes"],
+        "load_seconds": timing["load_seconds"], 
+        "gpu_memory_used_after_scoring_bytes": timing["gpu_memory_used_after_scoring_bytes"],
         "errors": dict(Counter(r["error"]["type"] for r in rows if r["status"] == "error")),
         "info": {k: {"pages": sum(x > 0 for x in v), "mean": sum(v) / len(v), "max": max(v), "sum": sum(v)}
                  for k, v in sorted(info.items())}}, good
@@ -55,11 +85,11 @@ def _effect(a: tuple, b: tuple) -> dict:
 
 
 def report(root: Path) -> str:
-    rates = bench_config(root)[0]["units_per_hour"]
-    folders = sorted(p.parent for p in (root / runner.RESULTS / "subsets").glob(f"*/*/{SLICE}-*/manifest.json"))
-    if not folders:
+    rates = portion.bench_config(root)[0]["units_per_hour"]
+    found = finished(root)
+    if not found:
         raise ManifestError("no finished calibrate --subset run")
-    runs = sorted((_run(f, rates) for f in folders), key=lambda r: [r[0][k] for k in (*SAME[:3], "batch_size", "n_items")])
+    runs = sorted((_run(*f, rates) for f in found), key=lambda r: [r[0][k] for k in (*SAME[:4], "batch_size", "n_items")])
     effects = [_effect(a, b) for a, b in combinations(runs, 2)
                if [a[0][k] for k in SAME] == [b[0][k] for k in SAME] and a[0]["batch_size"] != b[0]["batch_size"]]
     return json.dumps({"runs": [r[1] for r in runs], "batch_effect": effects}, indent=1)

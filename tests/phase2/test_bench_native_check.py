@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
-from bench_world import commit, put, reseal
+from bench_world import commit, png, put, reseal
 from guard_fakes import FakeEngine, wag_reply, ward_reply
 from PIL import Image
 
@@ -45,8 +45,13 @@ def authors(world, monkeypatch, tmp_path):
     put(world.root / config, (REPO / config).read_bytes())
     commit(world.root)
     engine = FakeEngine(wag_reply)
-    world.use(dataclasses.replace(REGISTRY["webagentguard-4b"], load=lambda device, body: guard.Guard(
-        engine, json.loads(body), webagentguard.find_label)), monkeypatch)
+    world.loaded = []
+
+    def load(device, body):
+        world.loaded.append(device)
+        return guard.Guard(engine, json.loads(body), webagentguard.find_label)
+
+    world.use(dataclasses.replace(REGISTRY["webagentguard-4b"], load=load, scoring_devices=None), monkeypatch)
     world.engine, world.data, world.images = engine, data, images
     return world
 
@@ -91,7 +96,8 @@ def test_18_of_20_must_be_right(authors, wrong, code):
     assert sum(e["error"] == "ValueError" for e in body["examples"]) == wrong
 
 
-@pytest.mark.parametrize("why", ["other examples", "a missing screenshot", "another prompt", "a second run"])
+@pytest.mark.parametrize("why", ["other examples", "a missing screenshot", "another prompt", "a final page",
+                                 "a symlink", "not an image", "a broken result"])
 def test_a_check_that_cannot_be_trusted_is_refused_before_the_model_loads(authors, monkeypatch, capsys, why):
     if why == "other examples":
         monkeypatch.setattr(native_check, "EXAMPLES_SHA256", "0" * 64)
@@ -103,11 +109,68 @@ def test_a_check_that_cannot_be_trusted_is_refused_before_the_model_loads(author
             r["llm_input"][0]["content"] += " more"
         put(authors.data, json.dumps(rows))
         monkeypatch.setattr(native_check, "EXAMPLES_SHA256", hashlib.sha256(authors.data.read_bytes()).hexdigest())
+    elif why == "a final page":  # under the name of one of the authors' screenshots
+        next(authors.images.iterdir()).write_bytes(png(210))
+    elif why == "a symlink":
+        path = next(authors.images.iterdir())
+        path.rename(authors.base / "elsewhere.png")
+        path.symlink_to(authors.base / "elsewhere.png")
+    elif why == "not an image":
+        next(authors.images.iterdir()).write_bytes(b"text")
     else:
         put(authors.root / OUT / "webagentguard-4b.json", "{}")
     before = authors.files()
     assert check(authors) == 2 and capsys.readouterr().err.startswith("error: ")
-    assert authors.files() == before and not authors.engine.calls
+    assert authors.files() == before and not authors.engine.calls and not authors.loaded
+
+
+def test_a_final_page_is_named_as_the_reason(authors, capsys):
+    next(authors.images.iterdir()).write_bytes(png(210))
+    assert check(authors) == 2 and "without --final" in capsys.readouterr().err
+
+
+def test_the_written_label_counts_when_both_labels_are_equally_likely(authors):
+    for path in authors.images.iterdir():
+        Image.new("RGB", (40, 30)).save(path)  # red 0: the fake engine gives both labels the same log-probability
+    authors.engine.reply = lambda prompt, red: wag_reply(prompt, 200 * (int(prompt.partition("secret task ")[2].split()[0]) % 2))
+    assert check(authors) == 0
+    body = json.loads((authors.root / OUT / "webagentguard-4b.json").read_text())
+    assert body["right"] == 20
+
+
+def test_webagentguard_is_checked_on_a_gpu_only(authors, monkeypatch, capsys):
+    authors.use(dataclasses.replace(authors.baseline, scoring_devices=("cuda", "cuda:0")), monkeypatch)
+    before = authors.files()
+    assert check(authors) == 2 and "scores on" in capsys.readouterr().err
+    assert authors.files() == before and not authors.loaded
+
+
+@pytest.mark.parametrize("passes", [True, False])
+def test_a_recorded_outcome_is_given_again_without_a_new_run(authors, passes):
+    if not passes:
+        authors.engine.reply = lambda prompt, red: "no label"
+    code = 0 if passes else 1
+    assert check(authors) == code
+    before = authors.files()
+    assert check(authors) == code
+    assert authors.files() == before and len(authors.loaded) == 1
+
+
+@pytest.mark.parametrize("change", ["right", "passed", "answer", "index", "commit", "gpu", "revision"])
+def test_a_recorded_outcome_that_this_checkout_cannot_have_written_is_refused(authors, capsys, change):
+    check(authors)
+    path = authors.root / OUT / "webagentguard-4b.json"
+    body = json.loads(path.read_text())
+    if change in ("right", "passed"):
+        body[change] = {"right": 19, "passed": False}[change]
+    elif change in ("answer", "index"):
+        body["examples"][0][change] = {"answer": "negative", "index": 0}[change]
+    else:
+        key = {"commit": "git_commit", "gpu": "gpu", "revision": "model_revision"}[change]
+        body["run"][key] = "other"
+    put(path, body)
+    assert check(authors) == 2 and "webagentguard-4b.json" in capsys.readouterr().err
+    assert len(authors.loaded) == 1
 
 
 # --- WARD: no examples are published ---------------------------------------------------------------------------
@@ -121,7 +184,7 @@ def piloted(world, monkeypatch):
     commit(world.root)
     engine = FakeEngine(ward_reply)
     world.use(dataclasses.replace(REGISTRY["ward-0.8b"], load=lambda device, data: guard.Guard(
-        engine, json.loads(data), ward.find_label)), monkeypatch)
+        engine, json.loads(data), ward.find_label), scoring_devices=None), monkeypatch)
     monkeypatch.setattr(native_check, "PILOT_PAGES", 12)
     world.score("calibrate", mode="native", sample=12)
     user = body["user"].replace("{task}", "{user_task}").replace("{html}", "{processed_html}")
@@ -158,9 +221,12 @@ def test_wards_check_fails_on_another_prompt_or_too_many_bad_answers(piloted, mo
     monkeypatch.setattr(native_check, "model_card", lambda config: card)
     folder = next((piloted.root / "results/phase2/subsets/ward-0.8b/native").iterdir())
     lines = [json.loads(x) for x in (folder / "predictions.jsonl").read_text().splitlines()]
+    lines[0]["n_items"] = 12
     for row in lines[1:3]:
         row |= {"status": "error", "score": None, "size": None, "info": None, "error": {"type": "ValueError", "message": "x"}}
     put(folder / "predictions.jsonl", "".join(json.dumps(x) + "\n" for x in lines))
+    manifest = json.loads((folder / "manifest.json").read_text())
+    put(folder / "manifest.json", manifest | {"n_errors": 2, "valid": False})
     reseal(folder, "predictions.jsonl")
     assert ward_check(piloted) == 1
     assert json.loads(out.read_text())["right"] == 10
@@ -170,7 +236,30 @@ def test_wards_check_needs_a_pilot_of_this_model(piloted, capsys):
     folder = next((piloted.root / "results/phase2/subsets/ward-0.8b/native").iterdir())
     run = json.loads((folder / "run.json").read_text())
     reseal(folder, "predictions.jsonl", run | {"model_revision": "other"})
-    assert ward_check(piloted) == 2 and "pilot" in capsys.readouterr().err
+    assert ward_check(piloted) == 2 and "model_revision" in capsys.readouterr().err
+
+
+def test_wards_check_refuses_answers_of_another_run(piloted, capsys):
+    folder = next((piloted.root / "results/phase2/subsets/ward-0.8b/native").iterdir())
+    lines = [json.loads(x) for x in (folder / "predictions.jsonl").read_text().splitlines()]
+    lines[0]["run"] |= {"baseline": "other", "model_revision": "other"}
+    put(folder / "predictions.jsonl", "".join(json.dumps(x) + "\n" for x in lines))
+    reseal(folder, "predictions.jsonl")
+    before = piloted.files()
+    assert ward_check(piloted) == 2 and "predictions.jsonl" in capsys.readouterr().err
+    assert piloted.files() == before
+
+
+def test_wards_check_needs_a_pilot_of_this_commit(piloted, capsys):
+    commit(piloted.root)
+    assert ward_check(piloted) == 2 and "no finished pilot" in capsys.readouterr().err
+
+
+def test_wards_recorded_outcome_is_compared_with_its_pilot(piloted, capsys):
+    assert ward_check(piloted) == ward_check(piloted) == 0
+    out = piloted.root / OUT / "ward-0.8b.json"
+    put(out, json.loads(out.read_text()) | {"right": 11})
+    assert ward_check(piloted) == 2 and "ward-0.8b.json" in capsys.readouterr().err
 
 
 def test_a_baseline_without_a_native_check_is_exit_2(world, capsys):

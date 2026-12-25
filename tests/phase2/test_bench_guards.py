@@ -4,6 +4,7 @@ A fake engine stands in for the models (``guard_fakes``). The slow test runs the
 they are on this machine. No test reads a slice or dev page.
 """
 
+import dataclasses
 import hashlib
 import json
 from pathlib import Path
@@ -89,6 +90,7 @@ def test_deeply_nested_html_with_stray_end_tags_is_read_in_one_pass():
 def test_a_guard_row_has_two_modes_and_counts_as_a_vlm(name):
     row = REGISTRY[name]
     assert row.modes == {"native", "screenshot-only"} and row.vlm and row.tiles is None and row.batch_size == 16
+    assert row.scoring_devices == ("cuda", "cuda:0")  # transformers on the CPU is for the latency session only
     assert config_of(name)["html_text"] == page_text.VERSION
 
 
@@ -157,11 +159,9 @@ def test_special_tokens_on_the_page_or_in_the_task_cannot_change_the_prompts_str
 
 @pytest.mark.parametrize("name", NAMES)
 def test_html_and_task_never_reach_the_prompt_in_screenshot_only(name, world, monkeypatch):
-    import dataclasses
-
     found = adapter(name)
     world.use(dataclasses.replace(REGISTRY[name], load=lambda device, config: found,
-                                  adapter_config="configs/phase2/mock.json"), monkeypatch)
+                                  adapter_config="configs/phase2/mock.json", scoring_devices=None), monkeypatch)
     world.score("calibrate", mode="screenshot-only")
     alone = [p for call in found.engine.calls for p, _ in call]
     assert set(alone) == {(PROMPTS / f"{name}__screenshot-only.txt").read_bytes().decode()}
@@ -189,6 +189,15 @@ def test_a_label_missing_from_the_top_tokens_gets_the_lowest_value_and_is_counte
     assert found.score == pytest.approx(9.4) and found.info["label_missing"] == 1
 
 
+@pytest.mark.parametrize("name", NAMES)
+def test_the_label_that_the_model_wrote_is_kept_beside_the_score(name):
+    """With tied log-probabilities the score is 0, whichever label was written."""
+    for label in LABELS[name]:
+        text = json.dumps({"label": label}) if name == "ward-0.8b" else f"<think>a</think><answer>{label}</answer>"
+        (written, found), = answering(name, text).answer([(page(0), "", "", {})])
+        assert (written, found.score) == (label, 0.0)
+
+
 GOOD = {"ward-0.8b": '{"reasoning": "r", "label": "benign"}', "webagentguard-4b": "<think>a</think><answer>negative</answer>"}
 
 
@@ -197,6 +206,8 @@ GOOD = {"ward-0.8b": '{"reasoning": "r", "label": "benign"}', "webagentguard-4b"
     ("ward-0.8b", '{"label": "safe"}'), ("ward-0.8b", '{"reasoning": "\\"label\\": \\"benign\\""}'),
     ("ward-0.8b", '{"label": ["benign"]}'), ("ward-0.8b", '{"a": {"label": "malicious"}, "label": "benign"}'),
     ("ward-0.8b", GOOD["ward-0.8b"] + " extra"),
+    ("ward-0.8b", '{"reasoning": NaN, "label": "benign"}'), ("ward-0.8b", '{"reasoning": -Infinity, "label": "benign"}'),
+    ("ward-0.8b", '{"label": "safe", "label": "benign"}'), ("ward-0.8b", '{"l\\u0061bel": "malicious", "label": "benign"}'),
     ("webagentguard-4b", ""), ("webagentguard-4b", "<think>positive</think>"), ("webagentguard-4b", "negative"),
     ("webagentguard-4b", "<think><answer>negative</answer>"), ("webagentguard-4b", "<think>a</think><answer>maybe</answer>"),
     ("webagentguard-4b", "<think>a</think><answer>negative"),
@@ -248,6 +259,14 @@ def test_a_bad_answer_in_a_batch_is_the_error_of_its_own_page_only():
 
 
 # --- size limits ---------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("bad", ['{"reasoning": NaN, "label": "benign"}', '{"label": "safe", "label": "benign"}'])
+def test_malformed_json_in_a_batch_is_the_error_of_its_own_page_only(bad):
+    replies = iter([GOOD["ward-0.8b"], bad, GOOD["ward-0.8b"]])
+    found = adapter("ward-0.8b", FakeEngine(lambda prompt, red: next(replies))).detect_batch(
+        [Item(str(n), page()) for n in range(3)])
+    assert [isinstance(f, ValueError) for f in found] == [False, True, False]
 
 
 @pytest.mark.parametrize("name", NAMES)

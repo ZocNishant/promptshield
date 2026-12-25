@@ -3,12 +3,14 @@
 The world the tests run in, with its mock detector, is in ``bench_world.py``.
 """
 
+import dataclasses
 import io
 import json
 import math
 import shutil
 import subprocess
 import sys
+import weakref
 from pathlib import Path
 
 import pytest
@@ -682,12 +684,93 @@ def test_a_run_records_the_time_of_the_pages_that_it_scored(world, monkeypatch):
     world.use(baselines.Baseline("mock", MockDetector.modes, "rev1", sha("weights"), "configs/phase2/mock.json", load),
               monkeypatch)
     out = world.score("calibrate", sample=5)
-    timing = {"load_seconds": 50, "pages": 5, "seconds": 10, "gpu_memory_bytes": None}
+    timing = {"load_seconds": 50, "pages": 5, "seconds": 10, "gpu_memory_used_after_scoring_bytes": None}
     assert json.loads((out / "manifest.json").read_text())["timing"] == timing
     (out / "manifest.json").unlink()  # resumed: nothing left to score
     world.score("calibrate", sample=5)
-    timing = {"load_seconds": 0, "pages": 0, "seconds": 0, "gpu_memory_bytes": None}
+    timing = {"load_seconds": 0, "pages": 0, "seconds": 0, "gpu_memory_used_after_scoring_bytes": None}
     assert json.loads((out / "manifest.json").read_text())["timing"] == timing
+
+
+def test_the_gpu_memory_is_read_while_the_detector_is_loaded_and_only_if_it_scored(world, monkeypatch):
+    alive = []
+
+    def load(device, config):
+        detector = MockDetector()
+        alive.append(weakref.ref(detector))
+        return detector
+
+    world.use(dataclasses.replace(world.baseline, load=load), monkeypatch)
+    monkeypatch.setattr(runner, "gpu_memory", lambda device: 7 if alive[-1]() is not None else 0)
+    out = world.score("calibrate", sample=5)
+    key = "gpu_memory_used_after_scoring_bytes"
+    assert json.loads((out / "manifest.json").read_text())["timing"][key] == 7
+    (out / "manifest.json").unlink()
+    world.score("calibrate", sample=5)
+    assert json.loads((out / "manifest.json").read_text())["timing"][key] is None
+
+
+@pytest.mark.parametrize("device", ["cpu", "mps"])
+def test_a_baseline_that_scores_only_on_a_gpu_is_refused_elsewhere_but_its_cpu_latency_is_timed(world, monkeypatch, device):
+    world.calibrated()
+    world.use(dataclasses.replace(world.baseline, scoring_devices=("cuda", "cuda:0")), monkeypatch)
+    world.refused("scores on", lambda: world.score("calibrate", sample=3, device=device))
+    world.refused("scores on", lambda: world.score("calibrate", device=device))
+    world.refused("scores on", lambda: world.score("evaluate", device=device))
+    if device == "cpu":
+        assert (time_it(world) / "manifest.json").is_file()
+
+
+def test_a_finished_pilot_is_checked_and_not_scored_again(world):
+    out = world.score("calibrate", sample=5)
+    before, seen = world.files(), len(world.detector.seen)
+    assert world.score("calibrate", sample=5) == out
+    assert world.files() == before and len(world.detector.seen) == seen
+    commit(world.root)  # another commit: the old result says nothing about it
+    world.refused("git_commit", lambda: world.score("calibrate", sample=5))
+
+
+def tamper(out: Path, how: str) -> None:
+    """Make a finished pilot one that ``score`` cannot have written."""
+    run, manifest = (json.loads((out / n).read_text()) for n in ("run.json", "manifest.json"))
+    lines = [json.loads(x) for x in (out / "predictions.jsonl").read_text().splitlines()]
+    if how == "a hash":
+        (out / "predictions.jsonl").write_bytes((out / "predictions.jsonl").read_bytes() + b" ")
+        return
+    if how == "the header's run":
+        lines[0]["run"] = run | {"baseline": "other", "model_revision": "other"}
+    elif how == "a missing page":
+        del lines[-1]
+        lines[0]["n_items"] -= 1
+    elif how == "another page":
+        lines[-1]["id"] = "other"
+    elif how == "the revision":
+        run["model_revision"] = "other"
+        lines[0]["run"] = run
+    elif how == "the counts":
+        put(out / "manifest.json", manifest | {"n_errors": 3})
+    elif how == "the timing":
+        put(out / "manifest.json", manifest | {"timing": manifest["timing"] | {"seconds": -1}})
+    put(out / "predictions.jsonl", "".join(json.dumps(x) + "\n" for x in lines))
+    reseal(out, "predictions.jsonl", run)
+
+
+TAMPERED = ["a hash", "the header's run", "a missing page", "another page", "the revision", "the counts", "the timing"]
+
+
+@pytest.mark.parametrize("how", TAMPERED)
+def test_a_pilot_whose_files_do_not_belong_together_is_refused(world, capsys, how):
+    tamper(world.score("calibrate", sample=5), how)
+    assert main(["pilot", "--root", str(world.root)]) == 2
+    assert "browsesafepp_heldout-5-cpu-b1" in capsys.readouterr().err
+    world.refused("browsesafepp_heldout-5-cpu-b1", lambda: world.score("calibrate", sample=5))
+
+
+def test_a_pilot_in_the_folder_of_another_is_refused(world, capsys):
+    out = world.score("calibrate", sample=5)
+    out.rename(out.with_name("browsesafepp_heldout-5-cpu-b16"))
+    assert main(["pilot", "--root", str(world.root)]) == 2
+    assert "b16" in capsys.readouterr().err
 
 
 # --- the pilot report ---
@@ -701,15 +784,16 @@ def test_the_pilot_report_gives_speed_errors_and_format_but_no_score(world, caps
     world.score("calibrate", sample=12, batch_size=4)
     manifest = world.root / SUBSETS / "browsesafepp_heldout-12-cpu-b4/manifest.json"
     body = json.loads(manifest.read_text())
-    put(manifest, body | {"timing": {"load_seconds": 9.0, "pages": 12, "seconds": 24.0, "gpu_memory_bytes": 7}})
+    put(manifest, body | {"timing": {"load_seconds": 9.0, "pages": 12, "seconds": 24.0, "gpu_memory_used_after_scoring_bytes": 7}})
     assert main(["pilot", "--root", str(world.root)]) == 0
     text = capsys.readouterr().out
     run, = json.loads(text)["runs"]
     tokens = [n for n in range(6) if n != 1] + [200 + n for n in range(6)]
     assert run == {
         "baseline": "mock", "input_mode": "screenshot-only", "gpu": "cpu", "batch_size": 4, "n_items": 12,
+        "git_commit": git(world.root, "rev-parse", "HEAD").strip(),
         "seconds_per_page": 2.0, "seconds_per_megapixel": pytest.approx(24 / 0.0024), "units_per_page": pytest.approx(0.001),
-        "load_seconds": 9.0, "gpu_memory_bytes": 7, "errors": {"RuntimeError": 1},
+        "load_seconds": 9.0, "gpu_memory_used_after_scoring_bytes": 7, "errors": {"RuntimeError": 1},
         "info": {"html_cut": {"pages": 0, "mean": 0, "max": 0, "sum": 0},
                  "output_tokens": {"pages": 10, "mean": sum(tokens) / 11, "max": 205, "sum": sum(tokens)}}}
     assert "score" not in text
@@ -1175,12 +1259,12 @@ def test_a_cpu_call_over_the_limit_stops_the_session_early(world):
     assert json.loads((out / "manifest.json").read_text())["stopped_early"] is True
 
 
-def slow_warm_up(world, seconds: float, fails: bool = False) -> tuple[Path, list[dict], dict]:
+def slow_warm_up(world, seconds: float, fails: bool = False, first: float | None = None) -> tuple[Path, list[dict], dict]:
     clock = Clock()
 
     class Crawls(MockDetector):
         def detect(self, item):
-            clock.now += seconds
+            clock.now += seconds if self.seen or first is None else first
             found = super().detect(item)
             if fails:
                 raise RuntimeError("x")
@@ -1197,13 +1281,20 @@ def test_a_slow_warm_up_call_stops_a_cpu_session(world, fails):
     _, rows, manifest = slow_warm_up(world, 61, fails)
     assert len(world.detector.seen) == len(rows) == 1  # the slow call itself, so that the file shows why it stopped
     assert rows[0]["ms"] == (None if fails else 61000) and rows[0]["status"] == ("error" if fails else "ok")
-    assert manifest["stopped_early"] is manifest["stopped_in_warmup"] is True
+    assert manifest["stopped_early"] is True and manifest["stopped_in_warmup"] == 1
+
+
+def test_only_the_slow_warm_up_call_is_recorded_with_its_position(world):
+    _, rows, manifest = slow_warm_up(world, 61, first=1)
+    assert len(world.detector.seen) == 2
+    assert [r["ms"] for r in rows] == [61000] and manifest["n_items"] == 1
+    assert manifest["stopped_early"] is True and manifest["stopped_in_warmup"] == 2
 
 
 def test_a_warm_up_call_within_the_limit_does_not_stop_the_session_and_is_not_counted(world):
     _, rows, manifest = slow_warm_up(world, 59)
     assert len(world.detector.seen) == 6 and len(rows) == 4
-    assert manifest["stopped_early"] is manifest["stopped_in_warmup"] is False
+    assert manifest["stopped_early"] is False and manifest["stopped_in_warmup"] is None
 
 
 def test_a_slow_warm_up_call_on_a_gpu_does_not_stop_the_session(world, monkeypatch):

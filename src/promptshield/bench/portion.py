@@ -59,11 +59,8 @@ class Portion:
 
     def sample(self, n: int, seed: int) -> Portion:
         """``n`` of the pages. With one seed, a smaller sample is part of a larger one."""
-        if not 1 <= n <= len(self.entries):
-            raise ManifestError(f"cannot take {n} of {len(self.entries)} pages")
-        order = list(self.entries)
-        random.Random(seed).shuffle(order)
-        return Portion(self.set_name, self.name, self.data, self.files, guarded=_GUARDED, entries=order[:n],
+        ids = set(sample_ids([e.id for e in self.entries], n, seed))
+        return Portion(self.set_name, self.name, self.data, self.files, guarded=_GUARDED, entries=[e for e in self.entries if e.id in ids],
                        manifest_sha256=self.manifest_sha256, split_sha256=self.split_sha256, final_folder=self.final_folder)
 
     def read(self, entry: Entry) -> Raw:
@@ -81,6 +78,15 @@ class Portion:
         """Refuse if any input of ``entries`` (default: all) is missing, a symlink or not what the manifest says."""
         for entry in self.entries if entries is None else entries:
             self.read(entry)
+
+
+def sample_ids(ids: list[str], n: int, seed: int) -> list[str]:
+    """``n`` of the sorted ``ids``, sorted."""
+    if not 1 <= n <= len(ids):
+        raise ManifestError(f"cannot take {n} of {len(ids)} pages")
+    order = list(ids)
+    random.Random(seed).shuffle(order)
+    return sorted(order[:n])
 
 
 def _sha(data: bytes) -> str:
@@ -179,6 +185,13 @@ def check_guard_files(root: Path) -> None:
         pinned(root, rel)
 
 
+def refuse_final(root: Path, inputs: list[tuple[str, str]]) -> None:
+    """For files outside every set: refuse a (name, SHA-256) that is a final item, under any name."""
+    check_guard_files(root)
+    dev, final = load_splits(root / "configs/splits")
+    fg.refuse_final(inputs, dev, final, fg.read_capture(root / "configs/phase2/real_clean", final))
+
+
 def bench_config(root: Path) -> tuple[dict, str]:
     """``bench.json`` and its SHA-256."""
     data = pinned(root, CONFIG)
@@ -221,13 +234,11 @@ def slice_ids(root: Path) -> tuple[list[str], str]:
 
 
 def _open_slice(data: Path, root: Path) -> Portion:
-    check_guard_files(root)
     expected = slice_sha256(root)
     heldout.verify_dest(data, None, expected)
     manifest = read_manifest(data / heldout.OWN_MANIFEST)
     files = _files(manifest)
-    dev, final = load_splits(root / "configs/splits")
-    fg.refuse_final(files.items(), dev, final, fg.read_capture(root / "configs/phase2/real_clean", final))
+    refuse_final(root, list(files.items()))
     ids, split_sha256 = slice_ids(root)
     lines = read_checked(data, heldout.ROWS, files).split(b"\n")  # not splitlines: the text may hold U+2028
     rows = [parse_json(line, heldout.ROWS) for line in lines if line]

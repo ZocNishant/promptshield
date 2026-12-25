@@ -1101,6 +1101,7 @@ Format:
 
 ## PR #136 — issue-130-vlm-guards — 2026-12-24
 - **Done:** Phase 2 follow-up 9, the part that needs no GPU: `ward-0.8b` and `webagentguard-4b` in `REGISTRY`, two modes each, with committed configs and prompts; our own HTML simplifier; log-odds scores; `calibrate --subset N`; `bench pilot`; `bench native-check`; the 60 s CPU stop also in the warm-up; the Colab notebook `notebooks/phase2_pilot_colab.ipynb`. Spec amended; the eight decisions of #130 and the agent's own choices are in DECISIONS. Text lengths were measured on the slice and the real clean dev pages; no page was scored.
+- **Review (on `56d5332`): five P1, four P2.** The eight code findings are fixed; details in DECISIONS; Lesson 12 added. The ninth, the missing Colab evidence, stays open below.
 - **Not tested:** neither model has run in vLLM or on a GPU. WebAgentGuard's weights were never loaded. No complete WARD answer was generated: on the Mac's CPU it did not finish within minutes.
-- **Next:** review by the other agent. The human puts the 20 screenshots on Drive and runs the notebook on an L4 and an A100. Then the results are committed, and the projection with any dropped runs goes into DECISIONS.
-- **Blockers:** #130 is not done until the Colab results are in.
+- **Next:** re-check by the other agent. The human puts the 20 screenshots on Drive and runs the notebook on an L4 and an A100. Then the results are committed, and the projection with any dropped runs goes into DECISIONS.
+- **Blockers:** do not merge before the native checks, the L4 and A100 pilots and the projection with the 25-unit reserve are committed.

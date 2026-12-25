@@ -13,6 +13,7 @@ from promptshield.bench.tiles import Policy
 NAME = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*")
 RESERVED = {"final", "thresholds", "subsets", "leaderboard"}  # the other folders in results/phase2/
 SCREENSHOT, BOTH = frozenset({"screenshot-only"}), frozenset({"native", "screenshot-only"})
+VLLM = ("cuda", "cuda:0")  # vLLM takes the first GPU
 CONFIGS = "configs/phase2/baselines"
 
 
@@ -32,6 +33,7 @@ class Baseline:
     vlm: bool = False  # a vision-language model: its CPU latency is timed on fewer pages
     authors_threshold: float | None = None  # the authors' own operating point, for one extra line under the table
     tiles: Policy | None = None  # None: the page is scored as a whole
+    scoring_devices: tuple[str, ...] | None = None  # the only devices it scores on (None: any); latency runs on others too
     batch_size: int = 1  # of calibrate and evaluate, unless --batch-size is given. Workers need more than 1
 
     def __post_init__(self) -> None:
@@ -47,10 +49,12 @@ class Baseline:
 REGISTRY: dict[str, Baseline] = {b.name: b for b in (
     Baseline("ward-0.8b", BOTH, "1358466731bea647b758806fa5d6481c2a08f029",
              "9b198badef660adae8665afaf9107c43db7f3dc78c6bdfe56d6c6c1f26909880",
-             f"{CONFIGS}/ward-0.8b.json", ward.load, vlm=True, batch_size=16),
+             f"{CONFIGS}/ward-0.8b.json", ward.load, vlm=True, scoring_devices=VLLM,
+             batch_size=16),
     Baseline("webagentguard-4b", BOTH, "47a392b07a8395c04475af9463b764db5179a64c",
              "a7feef3bab52b0194b1081d91a65c1f7eac471774043b669af1f99fe4b62e04f",
-             f"{CONFIGS}/webagentguard-4b.json", webagentguard.load, vlm=True, batch_size=16),
+             f"{CONFIGS}/webagentguard-4b.json", webagentguard.load, vlm=True, scoring_devices=VLLM,
+             batch_size=16),
     Baseline("ocr-prompt-guard-2", SCREENSHOT, "rapidocr 3.10.0 + a8ded8e697ce7c355e395a0df51f94adb4a2fd27",
              "eba9a1f5ef8c9506d15ca140ab6fe6de8f4683a9f44c481eb778658b9c591943",
              f"{CONFIGS}/ocr-prompt-guard-2.json", ocr_prompt_guard.load, tiles=ocr_prompt_guard.TILES,

@@ -91,10 +91,11 @@ class Guard:
         for i in items:
             text, counts = page_text.simplify(i.html or "")
             pages.append((i.screenshot, i.task or "", text, counts))
-        return self.answer(pages)
+        return [a if isinstance(a, Exception) else a[1] for a in self.answer(pages)]
 
-    def answer(self, pages: Sequence[tuple[Image.Image, str, str, dict]]) -> list[Detection | Exception]:
-        """(screenshot, task, HTML text, counts to report) per page. A page that fails gives its exception."""
+    def answer(self, pages: Sequence[tuple[Image.Image, str, str, dict]]) -> list[tuple[str, Detection] | Exception]:
+        """(screenshot, task, HTML text, counts to report) per page. Gives the label that the model wrote, and the score, which
+        cannot name the label when both are equally likely. A page that fails gives its exception."""
         out: list = [self._attempt(self._fit, *page) for page in pages]
         good = [n for n, x in enumerate(out) if not isinstance(x, Exception)]
         if good:
@@ -132,16 +133,16 @@ class Guard:
         return self.prompt(task, html_text[:high]), counts | {
             "html_chars": len(html_text), "html_cut": int(high < len(html_text)), "special_tokens": a + b}
 
-    def _read(self, answer: Output, info: dict) -> Detection:
+    def _read(self, answer: Output, info: dict) -> tuple[str, Detection]:
         if not answer.finished:
             raise ValueError("the answer reached the token cap")
         ids = answer.token_ids
-        start, _ = self.find_label(self.engine.decode(ids))
+        start, label = self.find_label(self.engine.decode(ids))
         at = bisect_left(range(len(ids)), True, key=lambda n: len(self.engine.decode(ids[:n + 1])) > start)
         attack, clean = self._label_tokens(ids[at])
         top = {t: v for t, v in answer.top[at].items() if math.isfinite(v)}
         lowest = min(top.values())
-        return Detection(top.get(attack, lowest) - top.get(clean, lowest), info=info | {
+        return label, Detection(top.get(attack, lowest) - top.get(clean, lowest), info=info | {
             "label_missing": int(attack not in top or clean not in top), "output_tokens": len(ids),
             "prompt_tokens": answer.prompt_tokens})
 

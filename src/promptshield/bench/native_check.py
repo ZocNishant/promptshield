@@ -10,15 +10,17 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import random
 import re
 from pathlib import Path
 
-from promptshield.bench import predictions, runner
+from PIL import Image
+
+from promptshield.bench import pilot, portion, runner, runs
 from promptshield.bench.baselines import Baseline, files
 from promptshield.bench.baselines.guard import Guard
-from promptshield.bench.portion import SLICE, decode
 from promptshield.eval.publish import publish_no_clobber
 from promptshield.phase2.manifest import ManifestError, sha256_file
 from promptshield.phase2.split import parse_json
@@ -39,28 +41,34 @@ def draw(examples: list[dict]) -> list[int]:
 
 
 def run(root: Path, baseline: Baseline, device: str, examples: Path | None, images: Path | None) -> tuple[Path, bool]:
-    """Write the result and say whether the check passed."""
+    """Write the result and say whether the check passed. A result that exists is never replaced: it is verified, and its
+    outcome is given again."""
     checks = {"webagentguard-4b": _webagentguard, "ward-0.8b": _ward}
     if baseline.name not in checks:
         raise ManifestError(f"{baseline.name} has no native-protocol check, only {sorted(checks)}")
     row, config = runner.row_identity(baseline, "native", root)
     out = root / FOLDER / f"{baseline.name}.json"
+    old = None
     if out.exists():
-        raise ManifestError(f"{out} already exists; delete it by hand to check again")
-    found = checks[baseline.name](root, baseline, row, config, device, examples, images)
-    publish_no_clobber(out, runner.json_bytes(found))
+        old = parse_json(runs.on_disk(root, out.relative_to(root).as_posix()), out)
+    found = checks[baseline.name](root, baseline, row, config, device, examples, images, old)
+    if old is None:
+        publish_no_clobber(out, runner.json_bytes(found))
+    elif old != found:
+        raise ManifestError(f"{out} is not a result of this commit, model and data; delete it by hand to check again")
     return out, found["passed"]
 
 
 def _webagentguard(root: Path, baseline: Baseline, row: dict, config: bytes, device: str, examples: Path | None,
-                   images: Path | None) -> dict:
+                   images: Path | None, old: dict | None) -> dict:
+    runner.check_device(baseline, device)
     if examples is None or images is None:
         raise ManifestError("this check needs --examples and --images")
     if not Path(examples).is_file() or sha256_file(examples) != EXAMPLES_SHA256:
         raise ManifestError("--examples is not the authors' evaluation_data.json at the pinned commit")
     rows = parse_json(Path(examples).read_bytes(), "evaluation_data.json")
     drawn = draw(rows)
-    pages, body = [], json.loads(config)
+    pages, inputs, body = [], [], json.loads(config)
     for i in drawn:
         system, user = rows[i]["llm_input"]
         shot, text = user["content"]
@@ -71,17 +79,51 @@ def _webagentguard(root: Path, baseline: Baseline, row: dict, config: bytes, dev
         if not fields or system["content"] != body["system"] or theirs not in built:
             raise ManifestError(f"example {i} does not have the prompt of the adapter config")
         path = Path(images) / shot["image"].rpartition("/")[2]
-        if not path.is_file():
-            raise ManifestError(f"a screenshot is missing in --images: {path.name}")
-        pages.append((decode(path.read_bytes()), *fields.groups(), {}))
-    env = runner.environment(root, device)
-    found = baseline.load(device, config).answer(pages)
-    names = {True: "positive", False: "negative"}  # the greedy label is the more likely one, so the score's sign names it
-    out = [{"index": i, "label": rows[i]["label"], "answer": None if isinstance(f, Exception) else names[f.score > 0],
-            "error": type(f).__name__ if isinstance(f, Exception) else None} for i, f in zip(drawn, found, strict=True)]
+        if path.is_symlink() or not path.is_file():
+            raise ManifestError(f"a screenshot is missing in --images, or is a link: {path.name}")
+        data = path.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        inputs += [(shot["image"], digest), (path.name, digest)]
+        pages.append((path.name, data, fields.groups()))
+    portion.refuse_final(root, inputs)  # these bytes are the ones decoded here
+    pages = [(_decode(name, data), *text, {}) for name, data, text in pages]
+    run = row | runner.environment(root, device)
+    if old is None:
+        found = baseline.load(device, config).answer(pages)
+        out = [{"index": i, "label": rows[i]["label"], "answer": None if isinstance(f, Exception) else f[0],
+                "error": type(f).__name__ if isinstance(f, Exception) else None} for i, f in zip(drawn, found, strict=True)]
+    else:
+        out = _recorded(old, [(i, rows[i]["label"]) for i in drawn])
     right = sum(e["answer"] == e["label"] for e in out)
-    return {"run": row | env, "examples_sha256": EXAMPLES_SHA256, "seed": SEED, "n": len(out), "right": right,
+    return {"run": run, "examples_sha256": EXAMPLES_SHA256, "images_sha256": _combined(inputs), "seed": SEED, "n": len(out), "right": right,
             "needed": NEEDED, "passed": right >= NEEDED, "examples": out}
+
+
+def _decode(name: str, data: bytes) -> Image.Image:
+    try:
+        return portion.decode(data)
+    except (OSError, ValueError) as exc:
+        raise ManifestError(f"not an image: {name}: {type(exc).__name__}") from exc
+
+
+def _combined(inputs: list[tuple[str, str]]) -> str:
+    """One hash for all the screenshots, in the order of the draw. It names none of them."""
+    return hashlib.sha256("".join(digest for _, digest in inputs[1::2]).encode()).hexdigest()
+
+
+def _recorded(old: dict, drawn: list[tuple[int, str]]) -> list[dict]:
+    """The answers in an earlier result, if they are answers to these examples."""
+    try:
+        out = old["examples"]
+        ok = [(e["index"], e["label"]) for e in out] == drawn and all(
+            set(e) == {"index", "label", "answer", "error"} and (
+                e["answer"] in ("positive", "negative") and e["error"] is None
+                or e["answer"] is None and isinstance(e["error"], str)) for e in out)
+    except (KeyError, TypeError) as exc:
+        raise ManifestError(f"the recorded webagentguard-4b.json is malformed: {type(exc).__name__}: {exc}") from exc
+    if not ok:
+        raise ManifestError("the recorded webagentguard-4b.json does not hold answers to the drawn examples")
+    return out
 
 
 def model_card(config: dict) -> str:
@@ -99,15 +141,14 @@ def _card_prompts(card: str) -> tuple[str, str] | None:
 
 
 def _ward(root: Path, baseline: Baseline, row: dict, config: bytes, device: str, examples: Path | None,
-          images: Path | None) -> dict:
+          images: Path | None, old: dict | None) -> dict:
+    """It runs no model, so an earlier result is checked by doing it all again."""
     body = json.loads(config)
-    pilots = []
-    for path in sorted((root / runner.RESULTS / "subsets" / baseline.name / "native").glob(f"{SLICE}-*/manifest.json")):
-        run = parse_json((path.parent / "run.json").read_bytes(), "run.json")
-        if run["n_items"] == PILOT_PAGES and all(run[k] == v for k, v in row.items()):
-            pilots.append((run, predictions.read(path.parent / "predictions.jsonl", baseline.tiles)[1]))
+    commit = runner.head(root)
+    pilots = [(run, rows) for run, _, rows in pilot.finished(root, f"{baseline.name}/native")
+              if run["n_items"] == PILOT_PAGES and run["git_commit"] == commit]
     if not pilots:
-        raise ManifestError(f"no finished pilot of this model on {PILOT_PAGES} pages: run calibrate --subset first")
+        raise ManifestError(f"no finished pilot of this commit on {PILOT_PAGES} pages: run calibrate --subset first")
     same = _card_prompts(model_card(body)) == (body["system"], body["user"])
     run, rows = max(pilots, key=lambda p: sum(r["status"] == "error" for r in p[1]))  # the worst one counts
     right = sum(r["status"] == "ok" for r in rows)

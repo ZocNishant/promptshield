@@ -114,10 +114,10 @@ def _latency(root: Path, baseline: baselines.Baseline, row: dict, shared: dict) 
             limit = config["cpu_max_call_s"] if gpu == "cpu" else None
             calls = [json.loads(x) for x in data.decode("ascii").splitlines()]
             in_warmup = manifest["stopped_in_warmup"]
-            if not isinstance(in_warmup, bool) or (in_warmup and not stopped):
+            if in_warmup is not None and (type(in_warmup) is not int or not 1 <= in_warmup <= config["warmup"] or not stopped):
                 raise ValueError(f"stopped_in_warmup is {in_warmup!r}, stopped_early is {stopped!r}")
             warmup, sample = latency.draw(shared["latency_pages"], items, config["warmup"], config["seed"])
-            latency.check_calls(calls, warmup if in_warmup else sample, stopped, limit)
+            latency.check_calls(calls, warmup[in_warmup - 1:in_warmup] if in_warmup else sample, stopped, limit)
             stats = metrics.latency(calls, stopped)
             out.append({"gpu": gpu, "hardware": run["hardware"], **stats, "stopped_in_warmup": in_warmup, "limit_s": limit,
                         "valid": predictions.is_valid(stats["n_failed"], len(calls)), "latency_sha256": digest})

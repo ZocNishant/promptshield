@@ -2,7 +2,7 @@
 
 One timing boundary for every detector. The files are read, and the HTML decoded, before the timer starts; image decoding, preprocessing, the model
 and output parsing are inside it (``runner.detect_one``). Warm-up calls use pages that are not in the sample. On a CPU, one
-call over the limit stops the session, also in the warm-up. A session
+call over the limit stops the session, also in the warm-up; then that call is the only one recorded, with its number. A session
 cannot be resumed: nothing is written until every call is done.
 """
 
@@ -102,9 +102,11 @@ def measure(baseline: Baseline, mode: str, slice_data: Path, real_clean: Path, *
                 return rows, True
         return rows, False
 
-    rows, in_warmup = calls(warmup)
-    stopped = in_warmup
-    if not in_warmup:
+    rows, stopped = calls(warmup)
+    in_warmup = len(rows) if stopped else None  # the slow call's number, from 1
+    if stopped:
+        rows = rows[-1:]
+    else:
         rows, stopped = calls(sample)  # the warm-up calls are not counted
     errors = sum(r["status"] == "error" for r in rows)
     with exclusive_lock(out):
@@ -119,7 +121,7 @@ def measure(baseline: Baseline, mode: str, slice_data: Path, real_clean: Path, *
 def check_calls(calls: Sequence[dict], sample: Sequence[tuple[str, str]], stopped: bool, limit: float | None) -> None:
     """``ValueError`` unless ``measure`` could have written these calls for this sample of (set name, id): all of them
     in order, or, after a call over ``limit`` seconds, the part up to that call. ``limit``: ``None`` on a GPU. For a session
-    that stopped in its warm-up, ``sample`` is the warm-up pages."""
+    that stopped in its warm-up, ``sample`` is the page of that one call."""
     if not isinstance(stopped, bool) or (stopped and limit is None):
         raise ValueError(f"stopped_early is {stopped!r}")
     if not calls or [(c["set"], c["id"]) for c in calls] != list(sample[:len(calls)]):

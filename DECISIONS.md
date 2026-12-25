@@ -2690,3 +2690,12 @@ Format:
   - **The pilot also scores 20 of its pages at batch size 1,** to report how often the batch size changes a score. The 100 pages contain these 20.
 - **Checked on the Mac:** the real WARD weights load with `transformers`, and for both models, the prompt built here equals the one from the model's own chat template, and the prompt's token count equals the processor's at three page sizes.
 - **Not checked yet:** neither model has run in vLLM. WebAgentGuard's weights have not been loaded at all. WARD has not finished a whole answer: on the Mac's CPU, one page had no answer after more than 5 minutes (other tests ran beside it, so this is not a timing), so its CPU latency session will probably stop at 60 s.
+- **Review of #136 (on `56d5332`: five P1, four P2):** all code findings fixed; the Colab evidence is still to come.
+  - **Native check, inputs:** each screenshot's name and bytes go through the final guard before the model loads. The guard compares SHA-256 values, so it does not recognise a final page that was saved again with other bytes.
+  - **Native check, labels:** it compares the label that the model wrote. The sign of the score cannot name the label when both are equally likely.
+  - **Pilots** are used only if hashes, header, identity, seeded pages, counts and timing fit together (`runs.read_sample`). WARD's check takes only a pilot of the same commit.
+  - **WARD's JSON is read strictly:** `NaN`, `Infinity` and a repeated key are that page's error.
+  - **Results on Colab belong to one commit:** the checkout and the Drive folder carry it. `calibrate --subset` and `native-check` verify a recorded result and give its outcome again, a failed one included, instead of refusing or running anew. The notebook copies whole verified runs only, and ends with `COMPLETE` or `NOT COMPLETE`.
+  - **GPU memory** is read while the detector is loaded.
+  - **WARD and WebAgentGuard score on the GPU only.** The command line's default device is the CPU, where another engine runs, and a thresholds file does not say which engine gave it.
+  - **A stop in the warm-up** records only the slow call, with its number.

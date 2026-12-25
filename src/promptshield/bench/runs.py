@@ -4,6 +4,7 @@ them is used unless its manifest, its identity and its results belong together."
 from __future__ import annotations
 
 import hashlib
+import math
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -70,3 +71,27 @@ def read_predictions(root: Path, rel: str, expected: Mapping, threshold: float |
     if not same:
         raise ManifestError(f"{rel}/predictions.jsonl is not from this run or threshold")
     return rows, digest
+
+
+def read_sample(root: Path, rel: str, expected: Mapping, ids: list[str]) -> tuple[dict, dict, list[dict]]:
+    """(run identity, timing, rows) of a finished ``calibrate --subset`` run on disk, if ``runner.score`` can have written it
+    for ``expected`` and these pages."""
+    manifest, run, _, _ = read(root, rel, "predictions.jsonl", expected, on_disk)
+    rows, _ = read_predictions(root, rel, run, None, on_disk)
+    errors = sum(r["status"] == "error" for r in rows)
+    if [r["id"] for r in rows] != ids or run["n_items"] != len(ids):
+        raise ManifestError(f"{rel}: the pages are not the seeded sample")
+    try:
+        counts = {k: manifest[k] for k in ("n_items", "n_errors", "valid")}
+        timing = manifest["timing"]
+        times = [timing["load_seconds"], timing["seconds"]]
+        memory = timing["gpu_memory_used_after_scoring_bytes"]
+        ok = (counts == {"n_items": len(rows), "n_errors": errors, "valid": predictions.is_valid(errors, len(rows))}
+              and type(timing["pages"]) is int and 0 <= timing["pages"] <= len(rows)
+              and all(type(t) in (int, float) and 0 <= t < math.inf for t in times)
+              and (memory is None or type(memory) is int and memory >= 0))
+    except (KeyError, TypeError) as exc:
+        raise ManifestError(f"{rel}/manifest.json is malformed: {type(exc).__name__}: {exc}") from exc
+    if not ok:
+        raise ManifestError(f"{rel}/manifest.json does not fit the predictions")
+    return run, timing, rows
