@@ -426,7 +426,7 @@ class Detector(Protocol):
 - **Resume:**
   - An existing output folder is resumed only if it has no manifest (partial) and its `run.json` equals the current run identity field for field.
   - Within it, an item is reused only if its file parses and its input hash matches.
-  - Any difference is refused (exit 2, naming the fields). A finished folder (manifest present) is always refused.
+  - Any difference is refused (exit 2, naming the fields). A finished folder (manifest present) is refused, with one read-only exception (follow-up 9): a finished `calibrate --subset` run, see "Recorded results" below.
 - **Predictions** go to `results/phase2/<baseline>/<mode>/<set>/predictions.jsonl`:
   - a header line with the baseline, its pinned revision and hashes, the set and its manifest hash, the input mode, the thresholds-file hash, the git commit and dirty flag, the GPU name and the date;
   - then one line per item: `{id, input_sha256, status, score, injected, boxes, tiles, size, info, error}`. Rows hold no label, domain or URL; metrics join those from the split file by `id`.
@@ -443,7 +443,11 @@ class Detector(Protocol):
   - **Failed items are not retried** on resume. A failed batch is scored again one by one, so only the bad item is an error. A detector can also return a page's exception in its batch result: that page is an error, and nothing is scored again (follow-up 9).
   - **Batch size:** each `Baseline` has its own, and `--batch-size` overrides it: 8 for OCR + Prompt Guard 2 and SnapGuard, whose worker processes are only used for more than one page, and 1 for v1 ResNet and the Qwen judge. `run.json` records it.
   - **Subsets** (`--subset`, for the pilot) go to `results/phase2/subsets/` and never into the results table.
-  - **`calibrate --subset N`** (follow-up 9, issue #130) scores a seeded sample of N slice pages (`sample_seed` in `bench.json`; a smaller sample is part of a larger one). Its folder names N, the GPU and the batch size. `bench thresholds` refuses it, also with all 2,000 pages. Every run's manifest records the load time, the scoring time and the GPU memory in use on the whole GPU after the last batch, while the detector is loaded (`gpu_memory_used_after_scoring_bytes`; vLLM reserves its cache up front, so this is not the least that the model needs). Before a pilot is reported, reused or counted in a check, its hashes, identity, pages and counts are verified. `bench pilot` prints speed, errors, output tokens, cut pages and the batch-size effect, and never a score.
+  - **`calibrate --subset N`** (follow-up 9, issue #130) scores a seeded sample of N slice pages (`sample_seed` in `bench.json`; a smaller sample is part of a larger one). Its folder names N, the GPU and the batch size. `bench thresholds` refuses it, also with all 2,000 pages. Every run's manifest records the load time, the scoring time and the GPU memory in use on the whole GPU after the last batch, while the detector is loaded (`gpu_memory_used_after_scoring_bytes`; vLLM reserves its cache up front, so this is not the least that the model needs). Before a pilot is reported, reused or counted in a check, its hashes, identity, pages and counts are verified. `bench pilot` prints speed, errors, output tokens, cut pages and the batch-size effect, and never a score. A resumed run did not time all of its pages: it reports `pages_timed` and no speed, and cannot support the budget projection.
+  - **Recorded results** (follow-up 9): two commands accept their own finished result. They verify it, give its outcome again, and write nothing:
+    - `calibrate --subset N`, if the folder's hashes, run identity (commit, GPU, batch size and model included), pages and counts are those of the run asked for. It loads no model and exits 0. Pages that failed stay failed.
+    - `native-check`, if the recorded file is the one that this commit, model and data give. The WebAgentGuard check takes the recorded answers and counts them again, without the model; the WARD check, which runs no model, is done again. A recorded pass exits 0 and a recorded failure exits 3, as the first time.
+    - Anything that differs is refused (exit 2). To run again, the human deletes the result by hand. Every other finished run (`calibrate` on the whole slice, `evaluate`, `final`, `latency`) is refused as before.
   - `items/` (one working file per item) is git-ignored; `predictions.jsonl` holds every row.
   - The generic task and the latency settings are in `configs/phase2/bench.json`.
 
@@ -636,7 +640,7 @@ If an answer changes this design (not just fills a value), the spec is amended b
   - `task` may be `None` or empty.
 - **Paths:**
   - A missing input folder or manifest is exit 2 before work.
-  - An existing output file is refused (no overwrite). The human deletes it by hand. An existing output folder is accepted only for a resume with an identical run identity (see Run identity).
+  - An existing output file is refused (no overwrite). The human deletes it by hand. The one exception is the result of `native-check`, which is verified and never replaced (follow-up 9; see "Recorded results"). An existing output folder is accepted only for a resume with an identical run identity (see Run identity), or as a finished `calibrate --subset` run (see "Recorded results").
   - Symlinks in inputs are refused.
   - A directory where a file is expected is exit 2.
 - **Input files** (`sites.csv`, review files, split files):
@@ -688,7 +692,7 @@ If an answer changes this design (not just fills a value), the spec is amended b
   - for BrowseSafe++ test, the output path is under `data/`;
   - without `--final`: no input id or hash is in the final split file;
   - with `--final`: the four unlock checks (see Dev and final portions).
-- **Errors:** a message naming the item or file, exit 2 for refused inputs, exit 1 for a crash. A run that crashed leaves its per-item files and no manifest.
+- **Errors:** a message naming the item or file, exit 2 for refused inputs, exit 1 for a crash. A `native-check` that finished and did not pass exits 3, so that it cannot be taken for a crash (follow-up 9). A run that crashed leaves its per-item files and no manifest.
 - **Never written:**
   - a summary row built from a partial run;
   - a threshold computed from anything but the held-out slice;

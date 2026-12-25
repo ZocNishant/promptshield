@@ -16,7 +16,7 @@
 ``calibrate --subset N`` is a timing pilot on a sample of the slice; it never gives a threshold. ``pilot`` prints what the
 finished ones measured. ``evaluate`` scores the dev portion unless ``--final`` is given. ``thresholds``, ``review`` and ``summary`` read committed
 runs only.
-A refused run exits 2, and a native-protocol check that did not pass exits 1.
+A refused run exits 2, and a native-protocol check that did not pass exits 3. A crash exits 1, as always in Python.
 """
 
 from __future__ import annotations
@@ -158,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     except CheckFailed as exc:
         print(f"failed: {exc}", file=sys.stderr)
-        return 1
+        return 3
     print(out)
     return 0
 

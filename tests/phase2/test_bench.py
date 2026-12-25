@@ -790,13 +790,25 @@ def test_the_pilot_report_gives_speed_errors_and_format_but_no_score(world, caps
     run, = json.loads(text)["runs"]
     tokens = [n for n in range(6) if n != 1] + [200 + n for n in range(6)]
     assert run == {
-        "baseline": "mock", "input_mode": "screenshot-only", "gpu": "cpu", "batch_size": 4, "n_items": 12,
-        "git_commit": git(world.root, "rev-parse", "HEAD").strip(),
+        "baseline": "mock", "input_mode": "screenshot-only", "gpu": "cpu", "batch_size": 4, "n_items": 12, "pages_timed": 12,
+        "folder": f"{SUBSETS}/browsesafepp_heldout-12-cpu-b4", "git_commit": git(world.root, "rev-parse", "HEAD").strip(),
         "seconds_per_page": 2.0, "seconds_per_megapixel": pytest.approx(24 / 0.0024), "units_per_page": pytest.approx(0.001),
         "load_seconds": 9.0, "gpu_memory_used_after_scoring_bytes": 7, "errors": {"RuntimeError": 1},
         "info": {"html_cut": {"pages": 0, "mean": 0, "max": 0, "sum": 0},
                  "output_tokens": {"pages": 10, "mean": sum(tokens) / 11, "max": 205, "sum": sum(tokens)}}}
     assert "score" not in text
+
+
+def test_a_resumed_pilot_that_did_not_time_every_page_has_no_speed(world, capsys):
+    out = world.score("calibrate", sample=12)
+    for name in ("manifest.json", "predictions.jsonl"):
+        (out / name).unlink()
+    for item in sorted((out / "items").iterdir())[:5]:
+        item.unlink()
+    world.score("calibrate", sample=12)
+    assert main(["pilot", "--root", str(world.root)]) == 0
+    run, = json.loads(capsys.readouterr().out)["runs"]
+    assert (run["n_items"], run["pages_timed"], run["seconds_per_page"], run["units_per_page"]) == (12, 5, None, None)
 
 
 def test_the_pilot_report_counts_the_pages_whose_score_depends_on_the_batch_size(world, capsys):

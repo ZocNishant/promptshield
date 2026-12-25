@@ -2699,3 +2699,7 @@ Format:
   - **GPU memory** is read while the detector is loaded.
   - **WARD and WebAgentGuard score on the GPU only.** The command line's default device is the CPU, where another engine runs, and a thresholds file does not say which engine gave it.
   - **A stop in the warm-up** records only the slow call, with its number.
+- **Re-check of #136 (on `d447007`: no P1, three P2, one P3):** the code, notebook and spec findings are fixed; the Colab evidence is still to come.
+  - **A native check that finished and did not pass exits 3** (it was 1). Python also exits 1 on a crash, so the notebook took a crash for a result and stopped while copying a file that was not there. It now copies a result only after exit 0 or 3.
+  - **`COMPLETE` needs all five runs with every page timed.** `bench pilot` gives `pages_timed` and `folder` for each run. A run that was resumed is still valid for its errors and format, so it is kept and reported, but it has no speed. The notebook names the folders to delete by hand; it deletes nothing itself.
+  - **The spec names the two commands that accept their own finished result** (`calibrate --subset` and `native-check`), and what is still refused.

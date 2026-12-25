@@ -150,9 +150,103 @@ def test_every_run_and_check_goes_through_the_command_that_verifies_a_recorded_r
     assert "already finished" not in code and "already done" not in code
 
 
-def test_failed_checks_and_the_time_limit_reach_the_final_status():
-    cells = ["".join(c["source"]) for c in _notebook()["cells"] if c["cell_type"] == "code"]
-    checks, = [c for c in cells if "'native-check'" in c]
-    assert checks.index("MAX_HOURS") < checks.index("'native-check'")
-    assert "problems.append(f'native check did NOT pass: " in checks and "problems.append(f'native check could not run" in checks
-    assert "NOT COMPLETE" in cells[-1] and "problems" in cells[-1]
+# --- the checks and the final status, with fake commands ---
+
+
+def _cell(text: str) -> str:
+    cell, = ["".join(c["source"]) for c in _notebook()["cells"] if c["cell_type"] == "code" and text in "".join(c["source"])]
+    return cell
+
+
+@pytest.fixture
+def session(copy, tmp_path, monkeypatch):
+    """The notebook's names after its pilots, in an empty checkout, with a fake ``run``: ``codes`` holds each check's exit code, and a
+    check writes its result unless it crashes or is refused."""
+    monkeypatch.chdir(tmp_path)
+    codes = {"ward-0.8b": 0, "webagentguard-4b": 0}
+
+    def run(*cmd, check=True):
+        if "native-check" not in cmd:
+            return 0
+        name = cmd[cmd.index("--baseline") + 1]
+        space["asked"].append(name)
+        if codes[name] in (0, 3):
+            Path("results/phase2/native_check").mkdir(parents=True, exist_ok=True)
+            Path(f"results/phase2/native_check/{name}.json").write_text(name)
+        return codes[name]
+
+    space = copy | {"run": run, "codes": codes, "asked": [], "problems": [], "PY": ["python", "-m"], "GPU": "L4", "MAX_HOURS": 2.0,
+                    "START": time.time(), "COMMIT": "c" * 40, "OUT": str(tmp_path / "drive"), "IMAGES": "images"}
+    (tmp_path / "drive").mkdir()
+    exec(re.search(r"^RUNS = \[.*?^\]\nSUBSETS = [^\n]+", _code(), re.DOTALL | re.MULTILINE)[0], space)  # noqa: S102
+    return space
+
+
+def run_checks(space) -> list[str]:
+    """Run the cell of the native checks, and give the results that are on Drive after it."""
+    exec(compile(_cell("'native-check'"), NAME, "exec"), space)  # noqa: S102
+    return sorted(p.name for p in Path(space["OUT"], "native_check").glob("*"))
+
+
+@pytest.mark.parametrize(("code", "says"), [(1, "could not run (exit 1)"), (2, "could not run (exit 2)"), (3, "did NOT pass")])
+def test_a_crashed_check_is_not_a_failed_one_and_has_no_result_to_copy(session, code, says):
+    session["codes"]["webagentguard-4b"] = code
+    assert run_checks(session) == ["ward-0.8b.json", *(["webagentguard-4b.json"] if code == 3 else [])]
+    problem, = session["problems"]
+    assert says in problem and "webagentguard-4b" in problem
+
+
+def test_checks_that_pass_leave_no_problem(session):
+    assert run_checks(session) == ["ward-0.8b.json", "webagentguard-4b.json"] and session["problems"] == []
+
+
+def test_no_check_starts_after_the_time_limit(session):
+    session["START"] -= 3 * 3600
+    assert run_checks(session) == [] and session["asked"] == [] and len(session["problems"]) == 2
+
+
+def report_rows(**changes) -> list[dict]:
+    """What ``bench pilot`` prints for the five required runs. ``changes`` go to the first."""
+    rows = [{"baseline": b, "input_mode": m, "n_items": n, "batch_size": size, "pages_timed": n, "seconds_per_page": 1.5,
+             "folder": f"results/phase2/subsets/{b}/{m}/{n}-b{size}"}
+            for b, m, n, size in (("ward-0.8b", "native", 100, 16), ("webagentguard-4b", "native", 100, 16),
+                                  ("qwen3-vl-4b-judge", "screenshot-only", 100, 1), ("ward-0.8b", "native", 20, 1),
+                                  ("webagentguard-4b", "native", 20, 1))]
+    rows[0] |= changes
+    return rows
+
+
+def final_status(space, capsys, rows, code=0) -> str:
+    class Report:
+        returncode, stdout, stderr = code, json.dumps({"runs": rows, "batch_effect": []}), "error: no report"
+
+    space["subprocess"] = type("Subprocess", (), {"run": staticmethod(lambda *a, **k: Report)})
+    exec(compile(_cell("'pilot']"), NAME, "exec"), space)  # noqa: S102
+    return capsys.readouterr().out
+
+
+def test_complete_needs_every_required_run_with_every_page_timed(session, capsys):
+    out = final_status(session, capsys, report_rows())
+    assert "\nCOMPLETE" in out and "NOT COMPLETE" not in out
+
+
+def test_a_run_that_did_not_time_every_page_is_named_with_the_folders_to_delete(session, capsys):
+    out = final_status(session, capsys, report_rows(pages_timed=24, seconds_per_page=None))
+    status = out[out.index("NOT COMPLETE"):]
+    assert "24 of 100 pages timed" in status and "ward-0.8b native" in status
+    assert "results/phase2/subsets/ward-0.8b/native/100-b16" in status
+    assert f"{session['OUT']}/subsets/ward-0.8b/native/100-b16" in status
+    assert "webagentguard" not in status
+
+
+def test_a_required_run_that_is_not_in_the_report_is_named(session, capsys):
+    out = final_status(session, capsys, report_rows()[:-1])
+    status = out[out.index("NOT COMPLETE"):]
+    assert "no finished run: webagentguard-4b native, 20 pages, batch size 1" in status and "ward" not in status
+
+
+def test_an_earlier_problem_or_a_missing_report_is_not_complete(session, capsys):
+    session["problems"].append("native check could not run (exit 1): webagentguard-4b")
+    assert "NOT COMPLETE:\nnative check could not run" in final_status(session, capsys, report_rows())
+    session["problems"].clear()
+    assert "NOT COMPLETE:\nno report" in final_status(session, capsys, [], code=2)

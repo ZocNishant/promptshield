@@ -85,7 +85,7 @@ def test_nothing_of_the_authors_data_is_in_the_result(authors):
     assert set(json.loads(text)["examples"][0]) == {"index", "label", "answer", "error"}
 
 
-@pytest.mark.parametrize(("wrong", "code"), [(2, 0), (3, 1)])
+@pytest.mark.parametrize(("wrong", "code"), [(2, 0), (3, 3)])
 def test_18_of_20_must_be_right(authors, wrong, code):
     left = iter([True] * wrong)
     authors.engine.reply = lambda prompt, red: (
@@ -124,6 +124,16 @@ def test_a_check_that_cannot_be_trusted_is_refused_before_the_model_loads(author
     assert authors.files() == before and not authors.engine.calls and not authors.loaded
 
 
+def test_a_crash_is_not_taken_for_a_check_that_did_not_pass(authors, monkeypatch):
+    def load(device, body):
+        raise RuntimeError("out of memory")
+
+    authors.use(dataclasses.replace(authors.baseline, load=load), monkeypatch)
+    with pytest.raises(RuntimeError, match="out of memory"):  # so Python exits 1, and a failed check exits 3
+        check(authors)
+    assert not (authors.root / OUT).exists()
+
+
 def test_a_final_page_is_named_as_the_reason(authors, capsys):
     next(authors.images.iterdir()).write_bytes(png(210))
     assert check(authors) == 2 and "without --final" in capsys.readouterr().err
@@ -149,7 +159,7 @@ def test_webagentguard_is_checked_on_a_gpu_only(authors, monkeypatch, capsys):
 def test_a_recorded_outcome_is_given_again_without_a_new_run(authors, passes):
     if not passes:
         authors.engine.reply = lambda prompt, red: "no label"
-    code = 0 if passes else 1
+    code = 0 if passes else 3
     assert check(authors) == code
     before = authors.files()
     assert check(authors) == code
@@ -212,11 +222,11 @@ def test_wards_check_compares_the_prompt_with_the_card_and_counts_the_pilots_lab
 def test_wards_check_fails_on_another_prompt_or_too_many_bad_answers(piloted, monkeypatch):
     card = native_check.model_card({})
     monkeypatch.setattr(native_check, "model_card", lambda config: card.replace("security reasoning", "security"))
-    assert ward_check(piloted) == 1
+    assert ward_check(piloted) == 3
     out = piloted.root / OUT / "ward-0.8b.json"
     out.unlink()
     monkeypatch.setattr(native_check, "model_card", lambda config: card.replace("Return JSON only.", "Return JSON."))
-    assert ward_check(piloted) == 1
+    assert ward_check(piloted) == 3
     out.unlink()
     monkeypatch.setattr(native_check, "model_card", lambda config: card)
     folder = next((piloted.root / "results/phase2/subsets/ward-0.8b/native").iterdir())
@@ -228,7 +238,7 @@ def test_wards_check_fails_on_another_prompt_or_too_many_bad_answers(piloted, mo
     manifest = json.loads((folder / "manifest.json").read_text())
     put(folder / "manifest.json", manifest | {"n_errors": 2, "valid": False})
     reseal(folder, "predictions.jsonl")
-    assert ward_check(piloted) == 1
+    assert ward_check(piloted) == 3
     assert json.loads(out.read_text())["right"] == 10
 
 

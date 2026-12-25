@@ -62,11 +62,13 @@ def _run(run: dict, timing: dict, rows: list[dict], rates: dict[str, float]) -> 
             info[name].append(value)
     return run, {
         **{k: run[k] for k in ("baseline", "input_mode", "gpu", "git_commit", "batch_size", "n_items")},
+        "folder": runner.sample_folder(Path(), *(run[k] for k in ("baseline", "input_mode", "n_items", "gpu", "batch_size"))).as_posix(),
+        "pages_timed": timing["pages"],
         "seconds_per_page": seconds,
         # a failed row holds no size, so this takes the failed pages as average ones
         "seconds_per_megapixel": seconds * len(good) / pixels * 1e6 if whole and pixels else None,
         "units_per_page": None if seconds is None or rate is None else seconds / 3600 * rate,
-        "load_seconds": timing["load_seconds"], 
+        "load_seconds": timing["load_seconds"],
         "gpu_memory_used_after_scoring_bytes": timing["gpu_memory_used_after_scoring_bytes"],
         "errors": dict(Counter(r["error"]["type"] for r in rows if r["status"] == "error")),
         "info": {k: {"pages": sum(x > 0 for x in v), "mean": sum(v) / len(v), "max": max(v), "sum": sum(v)}
