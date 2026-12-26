@@ -2744,3 +2744,39 @@ Format:
   - **So a 1% threshold must lie inside the upper cluster, and there the order is no better than chance:** a flagged attack page scores higher than a flagged control page in 46% of pairs. Above every control page's score lie 2 of 41 attack pages (5%, 1% to 17%).
   - **Expected from the full calibration (1,000 control pages):** a finite `t` near 23 to 24 and a recall of a few percent. 100 pages cannot give `t` itself.
   - **Consequence:** the rule stays `phase2-threshold-v1`, and nothing is tuned to help WARD. The table shows its recall at 1% FPR, and the line at its own label shows how its authors use it. That it has no useful 1% operating point on these pages would be a finding.
+- **Third L4 session (2026-12-26, commit `c9d9f38`): not complete, WebAgentGuard scored no page.** It loaded in the load test, then each of the four starts after it failed (three pilots and the native check). The unit balance is still to be added.
+  - **Cause: the memory left after vLLM's start, not the share it may use.** vLLM 0.35.0 sets the final size of its cache after the warm-up, from what is then free. One block is held back, so the full context needs 1,025 blocks.
+
+| Start | `gpu_memory_utilization` | Free at the start | Blocks | |
+| --- | --- | --- | --- | --- |
+| Load test, session 2 | 0.92 | 21.78 GiB | 1,032 | loaded |
+| Load test, session 3 | 0.95 | 21.78 GiB | 1,048 | loaded |
+| 2 later starts, session 2 | 0.92 | 21.59 GiB | 1,024 | failed |
+| 3 later starts, session 3 | 0.95 | 21.59 GiB | 1,024 | failed |
+| 1 later start, session 3 | 0.93 | 21.59 GiB | 1,024 | failed |
+
+  - Both load tests were the first start of their session and had 0.19 GiB more free memory. What holds that memory later is unknown.
+  - The entry above on 0.95 was therefore wrong in its reason: a larger share does not help here.
+- **Decided by the human (2026-12-26):**
+  1. **WebAgentGuard runs on the A100, not the L4.** Its context stays at 65,536 tokens.
+  2. **`max_num_seqs` 1 for every generative row,** because the batch size is pinned to 1. The Qwen judge has no such setting: it runs in `transformers`, one page per call, so its config and its L4 results are unchanged.
+  3. **WebAgentGuard's `gpu_memory_utilization` goes back to 0.92,** unless the A100 needs more. By calculation it does not: 0.92 of 40 GB is about 34 GiB, and the model, its activations and one full context take about 20.
+- **What `max_num_seqs` 1 changes** (read in vLLM 0.35.0's source, not measured): the default is 256 on the L4 and on the A100. With 1, vLLM records CUDA graphs for one page at a time only, and possibly fewer for short pieces of a prompt. The prompt is still read in pieces of 8,192 tokens. Another graph can give slightly other numbers, so WARD scores its 20 pages with both settings.
+  - **WARD's config hash changes,** so its L4 runs of `b30700c` belong to the old setting. Their speed still helps to choose WARD's GPU. If the A100 shows a difference, they say nothing about the new setting's scores.
+- **Chosen by the agent for the A100 session:**
+  - **`calibrate --subset --vllm JSON` replaces `--gpu-memory`,** which no finished run has used. `null` gives vLLM's own default, so WARD's second run has exactly the engine settings of the L4 sessions.
+  - **A batch larger than `max_num_seqs` is refused:** vLLM would split it, and the run would record a batch size that it did not have. A batch test now needs `--vllm` too.
+  - **The repeat check is the 20 pages inside the 100,** scored in another process, instead of a third run.
+  - **WebAgentGuard's native check runs first.** It is also the load test, so a model that does not load costs one start, not four.
+  - **A difference between two runs is a result, not a missing one:** the notebook lists it under `SCORES DIFFER`, beside `COMPLETE` or `NOT COMPLETE`.
+- **Projected cost of the A100 session (a projection; nothing has run on an A100): about 10 units, between 7 and 16.** From the L4's measured load times and speeds, and about 25 minutes of a session outside the runs (session 2: 2.50 units are 55 minutes, of which the commands took 30).
+
+| Assumption | WARD, Qwen judge | WebAgentGuard | Outside the runs | Hours | Units |
+| --- | --- | --- | --- | --- | --- |
+| Low | 4 times as fast as the L4 | 3 s/page | 15 min | 0.74 | 7.1 |
+| Middle | 3 times | 6 s/page | 25 min | 1.05 | 10.1 |
+| High | no faster than the L4 | 15 s/page | 25 min | 1.61 | 15.5 |
+
+  - WebAgentGuard's speeds are guesses: it has never scored a page. After 1.5 hours no new pilot starts (14.4 units).
+  - **WARD and the Qwen judge are cheaper on the A100 only below 1.00 and 1.55 s/page** (L4: 3.52 and about 5.45).
+  - **WebAgentGuard can break the budget.** Its calibration alone is 4,000 slice pages in two modes: 10.7 units for each second per page if both modes take as long, so about 64 units at 6 s/page. The core sets are never dropped by the budget rule, so its measured speed must be read before anything else is run.

@@ -103,9 +103,9 @@ def scored_with(baseline: Baseline, batch_size: int, env: dict) -> dict | None:
 
 
 def sample_folder(root: Path, baseline: str, mode: str, sample: int, gpu_name: str, batch_size: int, repeat: int = 1,
-                  gpu_memory: float | None = None) -> Path:
+                  vllm: dict | None = None) -> Path:
     name = (f"{pt.SLICE}-{sample}-{slug(gpu_name)}-b{batch_size}" + (f"-r{repeat}" if repeat > 1 else "")
-            + (f"-m{gpu_memory}" if gpu_memory is not None else ""))
+            + (f"-{slug(json.dumps(vllm, sort_keys=True))}" if vllm else ""))
     return Path(root) / RESULTS / "subsets" / baseline / mode / name
 
 
@@ -249,12 +249,12 @@ def finish(out: Path, name: str, rows: list[dict], summary: dict) -> None:
 
 def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path, *, root: Path | None = None,
           device: str = "cpu", batch_size: int | None = None, subset: bool = False,
-          sample: int | None = None, repeat: int = 1, gpu_memory: float | None = None) -> Path:
+          sample: int | None = None, repeat: int = 1, vllm: dict | None = None) -> Path:
     """Score every item and return the output folder. ``command``: ``calibrate``, ``evaluate`` or ``final``.
     ``batch_size``: the baseline's own if not given. ``sample``: ``calibrate`` scores only that many pages of the slice, in a
     folder of its own: a pilot, which never gives a threshold. A finished pilot of the same run is checked and kept.
-    ``repeat``: 2 or more scores the same pages again, as another pilot. ``gpu_memory``: a pilot with another
-    ``gpu_memory_utilization`` than the config's, to check that this setting does not change a score."""
+    ``repeat``: 2 or more scores the same pages again, as another pilot. ``vllm``: a pilot with
+    other vLLM settings than the config's (``None``: vLLM's own default), to see whether they change a score."""
     root = check_root(root)
     batch_size = baseline.batch_size if batch_size is None else batch_size
     if batch_size < 1:
@@ -263,14 +263,19 @@ def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path
         raise ManifestError("only calibrate takes a sample of its pages")
     if repeat < 1 or (repeat > 1 and sample is None):
         raise ManifestError("repeat must be at least 1, and only a sample can be repeated")
-    if gpu_memory is not None and (sample is None or not 0 < gpu_memory < 1):
-        raise ManifestError("another GPU memory share must be between 0 and 1, and only a sample can take one")
+    if vllm is not None and sample is None:
+        raise ManifestError("only a sample can take other vLLM settings")
     if baseline.vlm and sample is None and batch_size != baseline.batch_size:
         raise ManifestError(f"{baseline.name} has a fixed batch size of {baseline.batch_size}; only calibrate --subset takes another")
     check_device(baseline, device)
     row, config = row_identity(baseline, mode, root)
-    if gpu_memory is not None:
-        config = with_vllm(config, {"gpu_memory_utilization": gpu_memory})
+    if vllm is not None:
+        committed, config = config, with_vllm(config, vllm)
+        if json.loads(config) == json.loads(committed):
+            raise ManifestError(f"these vLLM settings are the config's own: {vllm}")
+    at_once = json.loads(config).get("vllm", {}).get("max_num_seqs")
+    if at_once is not None and batch_size > at_once:
+        raise ManifestError(f"vLLM would split a batch of {batch_size}: max_num_seqs is {at_once}")
     if set_name == "wainjectbench" and MODES[mode]:
         raise ManifestError(f"wainjectbench has no HTML or task, so it cannot be scored in mode {mode}")
     env = environment(root, device)
@@ -285,8 +290,8 @@ def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path
     drawn = {}
     if sample is not None:
         drawn = {"sample_seed": pt.bench_config(root)[0]["sample_seed"], "repeat": repeat}
-        if gpu_memory is not None:
-            drawn["gpu_memory_utilization"] = gpu_memory
+        if vllm is not None:
+            drawn["vllm_changes"] = vllm
         items = items.sample(sample, drawn["sample_seed"])
     run = {"command": command, **row, "set": set_name, "portion": items.name, "subset": subset or bool(drawn), **drawn,
            "set_manifest_sha256": items.manifest_sha256, "split_sha256": items.split_sha256,
@@ -295,7 +300,7 @@ def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path
     out = items.final_folder or output_folder(root, baseline.name, mode, set_name,
                                               items.manifest_sha256 if subset else None)
     if drawn:
-        out = sample_folder(root, baseline.name, mode, sample, env["gpu"], batch_size, repeat, gpu_memory)
+        out = sample_folder(root, baseline.name, mode, sample, env["gpu"], batch_size, repeat, vllm)
         if (out / "manifest.json").exists():
             runs.read_sample(root, out.relative_to(root).as_posix(), run, [e.id for e in items.entries])
             return out
@@ -317,6 +322,13 @@ def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path
     return out
 
 
+def vllm_settings(text: str) -> object:
+    try:
+        return json.loads(text)
+    except ValueError as exc:
+        raise ManifestError(f"--vllm is not JSON: {exc}") from exc
+
+
 def with_vllm(config: bytes, changes: object) -> bytes:
     """The adapter config with other vLLM settings."""
     body = json.loads(config)
@@ -331,10 +343,7 @@ def load_check(baseline: Baseline, mode: str, device: str, vllm: str | None, roo
     check_device(baseline, device)
     config = row_identity(baseline, mode, root)[1]
     if vllm is not None:
-        try:
-            config = with_vllm(config, json.loads(vllm))
-        except ValueError as exc:
-            raise ManifestError(f"--vllm is not JSON: {exc}") from exc
+        config = with_vllm(config, vllm_settings(vllm))
     start = clock()
     detector = baseline.load(device, config)
     found = {"baseline": baseline.name, "vllm": json.loads(config).get("vllm"), "load_seconds": clock() - start,

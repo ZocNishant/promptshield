@@ -1,6 +1,6 @@
 """Phase 2 bench (docs/specs/phase2-baselines.md, "Common interface", "Validation", "Metrics" and "Latency").
 
-    uv run --no-sync python -m promptshield.bench calibrate --baseline B --mode M --data <browsesafepp_heldout> [--subset N [--repeat K] [--gpu-memory F]]
+    uv run --no-sync python -m promptshield.bench calibrate --baseline B --mode M --data <browsesafepp_heldout> [--subset N [--repeat K] [--vllm JSON]]
     uv run --no-sync python -m promptshield.bench pilot
     uv run --no-sync python -m promptshield.bench load-check --baseline B [--vllm JSON]
     uv run --no-sync python -m promptshield.bench native-check --baseline B [--examples F --images D]
@@ -73,7 +73,7 @@ def parser() -> argparse.ArgumentParser:
     calibrate.add_argument("--data", type=Path, required=True)
     calibrate.add_argument("--subset", type=int, metavar="N", help="a timing pilot on N pages of the slice")
     calibrate.add_argument("--repeat", type=int, default=1, metavar="K", help="with --subset: score the same pages for the K-th time")
-    calibrate.add_argument("--gpu-memory", type=float, metavar="F", help="with --subset: another gpu_memory_utilization than the config's")
+    calibrate.add_argument("--vllm", metavar="JSON", help="with --subset: other vLLM settings than the config's; null is vLLM's default")
     loads.add_argument("--vllm", metavar="JSON", help="vLLM settings to try in place of the config's")
     evaluate.add_argument("--set", required=True, choices=portion.FOLDERS)
     evaluate.add_argument("--data", type=Path, help="default: the set's folder in data/phase2/")
@@ -136,7 +136,7 @@ def run(args: argparse.Namespace) -> Path | str:
     common = {"root": root, "device": args.device, "batch_size": args.batch_size}
     if args.command == "calibrate":
         return runner.score("calibrate", baseline, args.mode, portion.SLICE, args.data, sample=args.subset,
-                            repeat=args.repeat, gpu_memory=args.gpu_memory, **common)
+                            repeat=args.repeat, vllm=None if args.vllm is None else runner.vllm_settings(args.vllm), **common)
     if args.final and args.data is None:
         raise ManifestError("--final needs --data, the final portion's folder")
     return runner.score("final" if args.final else "evaluate", baseline, args.mode, args.set,

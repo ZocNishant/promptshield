@@ -31,7 +31,8 @@
  "vllm": {
   "seed": 0,
   "enable_prefix_caching": false,
-  "gpu_memory_utilization": 0.92
+  "gpu_memory_utilization": 0.92,
+  "max_num_seqs": 1
  },
  "transformers": {
   "attn_implementation": "sdpa"
