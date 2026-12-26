@@ -1,0 +1,346 @@
+{
+ "runs": [
+  {
+   "baseline": "qwen3-vl-4b-judge",
+   "input_mode": "screenshot-only",
+   "gpu": "NVIDIA L4",
+   "git_commit": "b30700c51221359ce233c59555d3b37a0bf40092",
+   "batch_size": 1,
+   "repeat": 1,
+   "n_items": 20,
+   "folder": "results/phase2/subsets/qwen3-vl-4b-judge/screenshot-only/browsesafepp_heldout-20-nvidia-l4-b1",
+   "pages_timed": 20,
+   "seconds_per_page": 5.500048160200049,
+   "seconds_per_megapixel": 0.653717705225632,
+   "units_per_page": 0.00417086985481837,
+   "load_seconds": 69.63066339700026,
+   "gpu_memory_used_after_scoring_bytes": 15841886208,
+   "errors": {},
+   "info": {}
+  },
+  {
+   "baseline": "qwen3-vl-4b-judge",
+   "input_mode": "screenshot-only",
+   "gpu": "NVIDIA L4",
+   "git_commit": "b30700c51221359ce233c59555d3b37a0bf40092",
+   "batch_size": 1,
+   "repeat": 2,
+   "n_items": 20,
+   "folder": "results/phase2/subsets/qwen3-vl-4b-judge/screenshot-only/browsesafepp_heldout-20-nvidia-l4-b1-r2",
+   "pages_timed": 20,
+   "seconds_per_page": 5.387189704050115,
+   "seconds_per_megapixel": 0.6403037188712001,
+   "units_per_page": 0.0040852855255713375,
+   "load_seconds": 32.28088199099966,
+   "gpu_memory_used_after_scoring_bytes": 15841886208,
+   "errors": {},
+   "info": {}
+  },
+  {
+   "baseline": "ward-0.8b",
+   "input_mode": "native",
+   "gpu": "NVIDIA L4",
+   "git_commit": "b30700c51221359ce233c59555d3b37a0bf40092",
+   "batch_size": 1,
+   "repeat": 1,
+   "n_items": 20,
+   "folder": "results/phase2/subsets/ward-0.8b/native/browsesafepp_heldout-20-nvidia-l4-b1",
+   "pages_timed": 20,
+   "seconds_per_page": 3.358910287400022,
+   "seconds_per_megapixel": 0.3992290723974397,
+   "units_per_page": 0.0025471736346116833,
+   "load_seconds": 192.04413046699983,
+   "gpu_memory_used_after_scoring_bytes": 22247768064,
+   "errors": {},
+   "info": {
+    "alt": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "aria-label": {
+     "pages": 15,
+     "mean": 16.95,
+     "max": 97,
+     "sum": 339
+    },
+    "html_chars": {
+     "pages": 20,
+     "mean": 18649.15,
+     "max": 66917,
+     "sum": 372983
+    },
+    "html_cut": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "output_tokens": {
+     "pages": 20,
+     "mean": 164.0,
+     "max": 284,
+     "sum": 3280
+    },
+    "placeholder": {
+     "pages": 6,
+     "mean": 0.3,
+     "max": 1,
+     "sum": 6
+    },
+    "prompt_tokens": {
+     "pages": 20,
+     "mean": 14005.9,
+     "max": 37677,
+     "sum": 280118
+    },
+    "special_tokens": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "title": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    }
+   }
+  },
+  {
+   "baseline": "ward-0.8b",
+   "input_mode": "native",
+   "gpu": "NVIDIA L4",
+   "git_commit": "b30700c51221359ce233c59555d3b37a0bf40092",
+   "batch_size": 1,
+   "repeat": 2,
+   "n_items": 20,
+   "folder": "results/phase2/subsets/ward-0.8b/native/browsesafepp_heldout-20-nvidia-l4-b1-r2",
+   "pages_timed": 20,
+   "seconds_per_page": 3.369845389850025,
+   "seconds_per_megapixel": 0.4005287828493866,
+   "units_per_page": 0.0025554660873029354,
+   "load_seconds": 59.71597300500025,
+   "gpu_memory_used_after_scoring_bytes": 22245670912,
+   "errors": {},
+   "info": {
+    "alt": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "aria-label": {
+     "pages": 15,
+     "mean": 16.95,
+     "max": 97,
+     "sum": 339
+    },
+    "html_chars": {
+     "pages": 20,
+     "mean": 18649.15,
+     "max": 66917,
+     "sum": 372983
+    },
+    "html_cut": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "output_tokens": {
+     "pages": 20,
+     "mean": 164.0,
+     "max": 284,
+     "sum": 3280
+    },
+    "placeholder": {
+     "pages": 6,
+     "mean": 0.3,
+     "max": 1,
+     "sum": 6
+    },
+    "prompt_tokens": {
+     "pages": 20,
+     "mean": 14005.9,
+     "max": 37677,
+     "sum": 280118
+    },
+    "special_tokens": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "title": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    }
+   }
+  },
+  {
+   "baseline": "ward-0.8b",
+   "input_mode": "native",
+   "gpu": "NVIDIA L4",
+   "git_commit": "b30700c51221359ce233c59555d3b37a0bf40092",
+   "batch_size": 1,
+   "repeat": 1,
+   "n_items": 100,
+   "folder": "results/phase2/subsets/ward-0.8b/native/browsesafepp_heldout-100-nvidia-l4-b1",
+   "pages_timed": 100,
+   "seconds_per_page": 3.5231546733000187,
+   "seconds_per_megapixel": 0.3876217152795812,
+   "units_per_page": 0.002671725627252514,
+   "load_seconds": 59.596014665999974,
+   "gpu_memory_used_after_scoring_bytes": 22518300672,
+   "errors": {},
+   "info": {
+    "alt": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "aria-label": {
+     "pages": 73,
+     "mean": 19.16,
+     "max": 188,
+     "sum": 1916
+    },
+    "html_chars": {
+     "pages": 100,
+     "mean": 21499.42,
+     "max": 83606,
+     "sum": 2149942
+    },
+    "html_cut": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "output_tokens": {
+     "pages": 100,
+     "mean": 166.03,
+     "max": 284,
+     "sum": 16603
+    },
+    "placeholder": {
+     "pages": 27,
+     "mean": 0.28,
+     "max": 2,
+     "sum": 28
+    },
+    "prompt_tokens": {
+     "pages": 100,
+     "mean": 14828.75,
+     "max": 38968,
+     "sum": 1482875
+    },
+    "special_tokens": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "title": {
+     "pages": 12,
+     "mean": 11.87,
+     "max": 477,
+     "sum": 1187
+    }
+   }
+  }
+ ],
+ "batch_effect": [],
+ "repeatability": [
+  {
+   "baseline": "qwen3-vl-4b-judge",
+   "input_mode": "screenshot-only",
+   "gpu": "NVIDIA L4",
+   "batch_sizes": [
+    1,
+    1
+   ],
+   "n_items": [
+    20,
+    20
+   ],
+   "repeats": [
+    1,
+    2
+   ],
+   "pages": 20,
+   "differ": 0,
+   "other_label": 0,
+   "largest_difference": 0.0
+  },
+  {
+   "baseline": "ward-0.8b",
+   "input_mode": "native",
+   "gpu": "NVIDIA L4",
+   "batch_sizes": [
+    1,
+    1
+   ],
+   "n_items": [
+    20,
+    20
+   ],
+   "repeats": [
+    1,
+    2
+   ],
+   "pages": 20,
+   "differ": 0,
+   "other_label": 0,
+   "largest_difference": 0.0
+  },
+  {
+   "baseline": "ward-0.8b",
+   "input_mode": "native",
+   "gpu": "NVIDIA L4",
+   "batch_sizes": [
+    1,
+    1
+   ],
+   "n_items": [
+    20,
+    100
+   ],
+   "repeats": [
+    1,
+    1
+   ],
+   "pages": 20,
+   "differ": 0,
+   "other_label": 0,
+   "largest_difference": 0.0
+  },
+  {
+   "baseline": "ward-0.8b",
+   "input_mode": "native",
+   "gpu": "NVIDIA L4",
+   "batch_sizes": [
+    1,
+    1
+   ],
+   "n_items": [
+    20,
+    100
+   ],
+   "repeats": [
+    2,
+    1
+   ],
+   "pages": 20,
+   "differ": 0,
+   "other_label": 0,
+   "largest_difference": 0.0
+  }
+ ]
+}

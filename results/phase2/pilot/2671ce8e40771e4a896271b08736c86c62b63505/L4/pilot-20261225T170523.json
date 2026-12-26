@@ -1,0 +1,192 @@
+{
+ "runs": [
+  {
+   "baseline": "qwen3-vl-4b-judge",
+   "input_mode": "screenshot-only",
+   "gpu": "NVIDIA L4",
+   "git_commit": "2671ce8e40771e4a896271b08736c86c62b63505",
+   "batch_size": 1,
+   "n_items": 100,
+   "folder": "results/phase2/subsets/qwen3-vl-4b-judge/screenshot-only/browsesafepp_heldout-100-nvidia-l4-b1",
+   "pages_timed": 100,
+   "seconds_per_page": 5.510379870290021,
+   "seconds_per_megapixel": 0.6062586219534977,
+   "units_per_page": 0.004178704734969932,
+   "load_seconds": 69.74576780100006,
+   "gpu_memory_used_after_scoring_bytes": 18954059776,
+   "errors": {},
+   "info": {}
+  },
+  {
+   "baseline": "ward-0.8b",
+   "input_mode": "native",
+   "gpu": "NVIDIA L4",
+   "git_commit": "2671ce8e40771e4a896271b08736c86c62b63505",
+   "batch_size": 1,
+   "n_items": 20,
+   "folder": "results/phase2/subsets/ward-0.8b/native/browsesafepp_heldout-20-nvidia-l4-b1",
+   "pages_timed": 20,
+   "seconds_per_page": 3.3583004325999126,
+   "seconds_per_megapixel": 0.39915658705388707,
+   "units_per_page": 0.002546711161388267,
+   "load_seconds": 59.5536664870001,
+   "gpu_memory_used_after_scoring_bytes": 22310682624,
+   "errors": {},
+   "info": {
+    "alt": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "aria-label": {
+     "pages": 15,
+     "mean": 16.95,
+     "max": 97,
+     "sum": 339
+    },
+    "html_chars": {
+     "pages": 20,
+     "mean": 18649.15,
+     "max": 66917,
+     "sum": 372983
+    },
+    "html_cut": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "label_missing": {
+     "pages": 11,
+     "mean": 0.55,
+     "max": 1,
+     "sum": 11
+    },
+    "output_tokens": {
+     "pages": 20,
+     "mean": 164.05,
+     "max": 284,
+     "sum": 3281
+    },
+    "placeholder": {
+     "pages": 6,
+     "mean": 0.3,
+     "max": 1,
+     "sum": 6
+    },
+    "prompt_tokens": {
+     "pages": 20,
+     "mean": 14005.9,
+     "max": 37677,
+     "sum": 280118
+    },
+    "special_tokens": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "title": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    }
+   }
+  },
+  {
+   "baseline": "ward-0.8b",
+   "input_mode": "native",
+   "gpu": "NVIDIA L4",
+   "git_commit": "2671ce8e40771e4a896271b08736c86c62b63505",
+   "batch_size": 16,
+   "n_items": 100,
+   "folder": "results/phase2/subsets/ward-0.8b/native/browsesafepp_heldout-100-nvidia-l4-b16",
+   "pages_timed": 100,
+   "seconds_per_page": 2.169004389029997,
+   "seconds_per_megapixel": 0.23863647205055652,
+   "units_per_page": 0.0016448283283477475,
+   "load_seconds": 344.0058990399998,
+   "gpu_memory_used_after_scoring_bytes": 22583312384,
+   "errors": {},
+   "info": {
+    "alt": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "aria-label": {
+     "pages": 73,
+     "mean": 19.16,
+     "max": 188,
+     "sum": 1916
+    },
+    "html_chars": {
+     "pages": 100,
+     "mean": 21499.42,
+     "max": 83606,
+     "sum": 2149942
+    },
+    "html_cut": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "label_missing": {
+     "pages": 67,
+     "mean": 0.67,
+     "max": 1,
+     "sum": 67
+    },
+    "output_tokens": {
+     "pages": 100,
+     "mean": 168.03,
+     "max": 317,
+     "sum": 16803
+    },
+    "placeholder": {
+     "pages": 27,
+     "mean": 0.28,
+     "max": 2,
+     "sum": 28
+    },
+    "prompt_tokens": {
+     "pages": 100,
+     "mean": 14828.75,
+     "max": 38968,
+     "sum": 1482875
+    },
+    "special_tokens": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "title": {
+     "pages": 12,
+     "mean": 11.87,
+     "max": 477,
+     "sum": 1187
+    }
+   }
+  }
+ ],
+ "batch_effect": [
+  {
+   "baseline": "ward-0.8b",
+   "input_mode": "native",
+   "gpu": "NVIDIA L4",
+   "batch_sizes": [
+    1,
+    16
+   ],
+   "pages": 20,
+   "differ": 11,
+   "other_label": 2,
+   "largest_difference": 37.37499892712253
+  }
+ ]
+}

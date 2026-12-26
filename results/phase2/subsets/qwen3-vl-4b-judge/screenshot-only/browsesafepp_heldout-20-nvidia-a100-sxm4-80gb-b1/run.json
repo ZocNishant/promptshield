@@ -1,0 +1,42 @@
+{
+ "command": "calibrate",
+ "baseline": "qwen3-vl-4b-judge",
+ "model_revision": "ebb281ec70b05090aa6165b016eac8ec08e71b17",
+ "weights_sha256": "9c46b9b31cf8ab313493589dd65fc4c2d2faa2f3f4448a0db305bf480e31da3d",
+ "input_mode": "screenshot-only",
+ "adapter_config_sha256": "1725ebccab77de3e69c0bb15407da6c8768600ed78073c2c9d7f826f09c302bf",
+ "set": "browsesafepp_heldout",
+ "portion": "slice",
+ "subset": true,
+ "sample_seed": 20261224,
+ "repeat": 1,
+ "set_manifest_sha256": "f5364eb8878e2e519fcb90a04ed3e52c08b2736a295b993178d3c79563c81742",
+ "split_sha256": "bc4274db2adf22b5dacda883147c9a788cecc397b666bce31f817ec9984d9806",
+ "thresholds_sha256": null,
+ "n_items": 20,
+ "batch_size": 1,
+ "scored_with": {
+  "batch_size": 1,
+  "gpu": "NVIDIA A100-SXM4-80GB",
+  "versions": {
+   "pillow": "13.0.0",
+   "torch": "2.14.0",
+   "transformers": "5.25.1",
+   "tokenizers": "0.23.3",
+   "vllm": "0.35.0"
+  }
+ },
+ "git_commit": "1b8f99d445d0266f45ab5e45a9112bc00879f566",
+ "gpu": "NVIDIA A100-SXM4-80GB",
+ "versions": {
+  "python": "3.11.18",
+  "pillow": "13.0.0",
+  "torch": "2.14.0",
+  "transformers": "5.25.1",
+  "tokenizers": "0.23.3",
+  "vllm": "0.35.0",
+  "opencv-python-headless": "5.1.0.95",
+  "tesseract": "tesseract 5.3.4"
+ },
+ "bench_config_sha256": "76d9db1bf66ee14d396f1ef367c3deefcdce54d80a878f7ccdcaaa77e7526c5e"
+}

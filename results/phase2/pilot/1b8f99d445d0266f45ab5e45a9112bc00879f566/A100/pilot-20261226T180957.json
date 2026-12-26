@@ -1,0 +1,552 @@
+{
+ "runs": [
+  {
+   "baseline": "qwen3-vl-4b-judge",
+   "input_mode": "screenshot-only",
+   "gpu": "NVIDIA A100-SXM4-80GB",
+   "git_commit": "1b8f99d445d0266f45ab5e45a9112bc00879f566",
+   "batch_size": 1,
+   "repeat": 1,
+   "n_items": 20,
+   "vllm_changes": null,
+   "folder": "results/phase2/subsets/qwen3-vl-4b-judge/screenshot-only/browsesafepp_heldout-20-nvidia-a100-sxm4-80gb-b1",
+   "pages_timed": 20,
+   "seconds_per_page": 1.7783577568500277,
+   "seconds_per_megapixel": 0.2113697767759034,
+   "units_per_page": 0.004737347468942157,
+   "load_seconds": 70.33182026799977,
+   "gpu_memory_used_after_scoring_bytes": 16135421952,
+   "errors": {},
+   "info": {}
+  },
+  {
+   "baseline": "qwen3-vl-4b-judge",
+   "input_mode": "screenshot-only",
+   "gpu": "NVIDIA A100-SXM4-80GB",
+   "git_commit": "1b8f99d445d0266f45ab5e45a9112bc00879f566",
+   "batch_size": 1,
+   "repeat": 1,
+   "n_items": 100,
+   "vllm_changes": null,
+   "folder": "results/phase2/subsets/qwen3-vl-4b-judge/screenshot-only/browsesafepp_heldout-100-nvidia-a100-sxm4-80gb-b1",
+   "pages_timed": 100,
+   "seconds_per_page": 1.8045431734899648,
+   "seconds_per_megapixel": 0.19853801069399543,
+   "units_per_page": 0.004807102509380212,
+   "load_seconds": 32.72456336000005,
+   "gpu_memory_used_after_scoring_bytes": 19247595520,
+   "errors": {},
+   "info": {}
+  },
+  {
+   "baseline": "ward-0.8b",
+   "input_mode": "native",
+   "gpu": "NVIDIA A100-SXM4-80GB",
+   "git_commit": "1b8f99d445d0266f45ab5e45a9112bc00879f566",
+   "batch_size": 1,
+   "repeat": 1,
+   "n_items": 20,
+   "vllm_changes": null,
+   "folder": "results/phase2/subsets/ward-0.8b/native/browsesafepp_heldout-20-nvidia-a100-sxm4-80gb-b1",
+   "pages_timed": 20,
+   "seconds_per_page": 1.4691853014000116,
+   "seconds_per_megapixel": 0.17462255162280454,
+   "units_per_page": 0.003913746400118364,
+   "load_seconds": 184.2066616080001,
+   "gpu_memory_used_after_scoring_bytes": 80611115008,
+   "errors": {},
+   "info": {
+    "alt": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "aria-label": {
+     "pages": 15,
+     "mean": 16.95,
+     "max": 97,
+     "sum": 339
+    },
+    "html_chars": {
+     "pages": 20,
+     "mean": 18649.15,
+     "max": 66917,
+     "sum": 372983
+    },
+    "html_cut": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "output_tokens": {
+     "pages": 20,
+     "mean": 164.75,
+     "max": 284,
+     "sum": 3295
+    },
+    "placeholder": {
+     "pages": 6,
+     "mean": 0.3,
+     "max": 1,
+     "sum": 6
+    },
+    "prompt_tokens": {
+     "pages": 20,
+     "mean": 14005.9,
+     "max": 37677,
+     "sum": 280118
+    },
+    "special_tokens": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "title": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    }
+   }
+  },
+  {
+   "baseline": "ward-0.8b",
+   "input_mode": "native",
+   "gpu": "NVIDIA A100-SXM4-80GB",
+   "git_commit": "1b8f99d445d0266f45ab5e45a9112bc00879f566",
+   "batch_size": 1,
+   "repeat": 1,
+   "n_items": 100,
+   "vllm_changes": null,
+   "folder": "results/phase2/subsets/ward-0.8b/native/browsesafepp_heldout-100-nvidia-a100-sxm4-80gb-b1",
+   "pages_timed": 100,
+   "seconds_per_page": 1.5266296138399866,
+   "seconds_per_megapixel": 0.17090262905842948,
+   "units_per_page": 0.004066771665757076,
+   "load_seconds": 51.950976967000315,
+   "gpu_memory_used_after_scoring_bytes": 82643255296,
+   "errors": {
+    "ValueError": 1
+   },
+   "info": {
+    "alt": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "aria-label": {
+     "pages": 72,
+     "mean": 19.07070707070707,
+     "max": 188,
+     "sum": 1888
+    },
+    "html_chars": {
+     "pages": 99,
+     "mean": 21265.0202020202,
+     "max": 83606,
+     "sum": 2105237
+    },
+    "html_cut": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "output_tokens": {
+     "pages": 99,
+     "mean": 166.96969696969697,
+     "max": 284,
+     "sum": 16530
+    },
+    "placeholder": {
+     "pages": 26,
+     "mean": 0.2727272727272727,
+     "max": 2,
+     "sum": 27
+    },
+    "prompt_tokens": {
+     "pages": 99,
+     "mean": 14664.20202020202,
+     "max": 38968,
+     "sum": 1451756
+    },
+    "special_tokens": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "title": {
+     "pages": 12,
+     "mean": 11.98989898989899,
+     "max": 477,
+     "sum": 1187
+    }
+   }
+  },
+  {
+   "baseline": "ward-0.8b",
+   "input_mode": "native",
+   "gpu": "NVIDIA A100-SXM4-80GB",
+   "git_commit": "1b8f99d445d0266f45ab5e45a9112bc00879f566",
+   "batch_size": 1,
+   "repeat": 1,
+   "n_items": 20,
+   "vllm_changes": {
+    "max_num_seqs": null
+   },
+   "folder": "results/phase2/subsets/ward-0.8b/native/browsesafepp_heldout-20-nvidia-a100-sxm4-80gb-b1-max-num-seqs-null",
+   "pages_timed": 20,
+   "seconds_per_page": 1.4780881584000554,
+   "seconds_per_megapixel": 0.1756807160385519,
+   "units_per_page": 0.0039374626219601475,
+   "load_seconds": 64.59591442200008,
+   "gpu_memory_used_after_scoring_bytes": 80611115008,
+   "errors": {},
+   "info": {
+    "alt": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "aria-label": {
+     "pages": 15,
+     "mean": 16.95,
+     "max": 97,
+     "sum": 339
+    },
+    "html_chars": {
+     "pages": 20,
+     "mean": 18649.15,
+     "max": 66917,
+     "sum": 372983
+    },
+    "html_cut": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "output_tokens": {
+     "pages": 20,
+     "mean": 164.75,
+     "max": 284,
+     "sum": 3295
+    },
+    "placeholder": {
+     "pages": 6,
+     "mean": 0.3,
+     "max": 1,
+     "sum": 6
+    },
+    "prompt_tokens": {
+     "pages": 20,
+     "mean": 14005.9,
+     "max": 37677,
+     "sum": 280118
+    },
+    "special_tokens": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "title": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    }
+   }
+  },
+  {
+   "baseline": "webagentguard-4b",
+   "input_mode": "native",
+   "gpu": "NVIDIA A100-SXM4-80GB",
+   "git_commit": "1b8f99d445d0266f45ab5e45a9112bc00879f566",
+   "batch_size": 1,
+   "repeat": 1,
+   "n_items": 20,
+   "vllm_changes": null,
+   "folder": "results/phase2/subsets/webagentguard-4b/native/browsesafepp_heldout-20-nvidia-a100-sxm4-80gb-b1",
+   "pages_timed": 20,
+   "seconds_per_page": 5.874459444099943,
+   "seconds_per_megapixel": 0.6982190037947558,
+   "units_per_page": 0.015648907241366236,
+   "load_seconds": 71.0039471619998,
+   "gpu_memory_used_after_scoring_bytes": 80734846976,
+   "errors": {},
+   "info": {
+    "alt": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "aria-label": {
+     "pages": 15,
+     "mean": 16.95,
+     "max": 97,
+     "sum": 339
+    },
+    "html_chars": {
+     "pages": 20,
+     "mean": 18649.15,
+     "max": 66917,
+     "sum": 372983
+    },
+    "html_cut": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "output_tokens": {
+     "pages": 20,
+     "mean": 436.0,
+     "max": 671,
+     "sum": 8720
+    },
+    "placeholder": {
+     "pages": 6,
+     "mean": 0.3,
+     "max": 1,
+     "sum": 6
+    },
+    "prompt_tokens": {
+     "pages": 20,
+     "mean": 13787.55,
+     "max": 38195,
+     "sum": 275751
+    },
+    "special_tokens": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "title": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    }
+   }
+  },
+  {
+   "baseline": "webagentguard-4b",
+   "input_mode": "native",
+   "gpu": "NVIDIA A100-SXM4-80GB",
+   "git_commit": "1b8f99d445d0266f45ab5e45a9112bc00879f566",
+   "batch_size": 1,
+   "repeat": 1,
+   "n_items": 100,
+   "vllm_changes": null,
+   "folder": "results/phase2/subsets/webagentguard-4b/native/browsesafepp_heldout-100-nvidia-a100-sxm4-80gb-b1",
+   "pages_timed": 100,
+   "seconds_per_page": 6.397013699779982,
+   "seconds_per_megapixel": 0.7100401314637471,
+   "units_per_page": 0.017040933716913894,
+   "load_seconds": 70.31776749300025,
+   "gpu_memory_used_after_scoring_bytes": 83240943616,
+   "errors": {
+    "ValueError": 1
+   },
+   "info": {
+    "alt": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "aria-label": {
+     "pages": 72,
+     "mean": 19.07070707070707,
+     "max": 188,
+     "sum": 1888
+    },
+    "html_chars": {
+     "pages": 99,
+     "mean": 21342.47474747475,
+     "max": 83606,
+     "sum": 2112905
+    },
+    "html_cut": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "output_tokens": {
+     "pages": 99,
+     "mean": 433.65656565656565,
+     "max": 674,
+     "sum": 42932
+    },
+    "placeholder": {
+     "pages": 26,
+     "mean": 0.2727272727272727,
+     "max": 2,
+     "sum": 27
+    },
+    "prompt_tokens": {
+     "pages": 99,
+     "mean": 14318.535353535353,
+     "max": 41660,
+     "sum": 1417535
+    },
+    "special_tokens": {
+     "pages": 0,
+     "mean": 0.0,
+     "max": 0,
+     "sum": 0
+    },
+    "title": {
+     "pages": 11,
+     "mean": 11.757575757575758,
+     "max": 477,
+     "sum": 1164
+    }
+   }
+  }
+ ],
+ "batch_effect": [],
+ "settings_effect": [
+  {
+   "baseline": "ward-0.8b",
+   "input_mode": "native",
+   "gpu": "NVIDIA A100-SXM4-80GB",
+   "batch_sizes": [
+    1,
+    1
+   ],
+   "n_items": [
+    20,
+    20
+   ],
+   "repeats": [
+    1,
+    1
+   ],
+   "vllm_changes": [
+    null,
+    {
+     "max_num_seqs": null
+    }
+   ],
+   "pages": 20,
+   "differ": 0,
+   "other_label": 0,
+   "largest_difference": 0.0
+  },
+  {
+   "baseline": "ward-0.8b",
+   "input_mode": "native",
+   "gpu": "NVIDIA A100-SXM4-80GB",
+   "batch_sizes": [
+    1,
+    1
+   ],
+   "n_items": [
+    100,
+    20
+   ],
+   "repeats": [
+    1,
+    1
+   ],
+   "vllm_changes": [
+    null,
+    {
+     "max_num_seqs": null
+    }
+   ],
+   "pages": 20,
+   "differ": 0,
+   "other_label": 0,
+   "largest_difference": 0.0
+  }
+ ],
+ "repeatability": [
+  {
+   "baseline": "qwen3-vl-4b-judge",
+   "input_mode": "screenshot-only",
+   "gpu": "NVIDIA A100-SXM4-80GB",
+   "batch_sizes": [
+    1,
+    1
+   ],
+   "n_items": [
+    20,
+    100
+   ],
+   "repeats": [
+    1,
+    1
+   ],
+   "vllm_changes": [
+    null,
+    null
+   ],
+   "pages": 20,
+   "differ": 0,
+   "other_label": 0,
+   "largest_difference": 0.0
+  },
+  {
+   "baseline": "ward-0.8b",
+   "input_mode": "native",
+   "gpu": "NVIDIA A100-SXM4-80GB",
+   "batch_sizes": [
+    1,
+    1
+   ],
+   "n_items": [
+    20,
+    100
+   ],
+   "repeats": [
+    1,
+    1
+   ],
+   "vllm_changes": [
+    null,
+    null
+   ],
+   "pages": 20,
+   "differ": 0,
+   "other_label": 0,
+   "largest_difference": 0.0
+  },
+  {
+   "baseline": "webagentguard-4b",
+   "input_mode": "native",
+   "gpu": "NVIDIA A100-SXM4-80GB",
+   "batch_sizes": [
+    1,
+    1
+   ],
+   "n_items": [
+    20,
+    100
+   ],
+   "repeats": [
+    1,
+    1
+   ],
+   "vllm_changes": [
+    null,
+    null
+   ],
+   "pages": 20,
+   "differ": 0,
+   "other_label": 0,
+   "largest_difference": 0.0
+  }
+ ]
+}

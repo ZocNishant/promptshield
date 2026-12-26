@@ -2780,3 +2780,37 @@ Format:
   - WebAgentGuard's speeds are guesses: it has never scored a page. After 1.5 hours no new pilot starts (14.4 units).
   - **WARD and the Qwen judge are cheaper on the A100 only below 1.00 and 1.55 s/page** (L4: 3.52 and about 5.45).
   - **WebAgentGuard can break the budget.** Its calibration alone is 4,000 slice pages in two modes: 10.7 units for each second per page if both modes take as long, so about 64 units at 6 s/page. The budget rule allows about 80 for all of Phase 2 at today's balance (80% of 124.59 − 25), before this session. The core sets are never dropped by the budget rule, so its measured speed must be read before anything else is run.
+- **A100 session (2026-12-26, commit `1b8f99d`): complete.** 14.67 units (124.59 to 109.92). Results of all four sessions are committed: the A100 runs in `results/phase2/subsets/` and `native_check/`, its logs and report and the three L4 sessions in `results/phase2/pilot/<commit>/`.
+
+| Row (batch 1, 100 slice pages) | L4 s/page | L4 units/page | A100 s/page | A100 units/page at 9.59/h | Cheaper |
+| --- | --- | --- | --- | --- | --- |
+| WARD native | 3.52 | 0.00267 | 1.53 | 0.00407 | L4 |
+| Qwen judge | 5.51 | 0.00418 | 1.80 | 0.00481 | L4 |
+| WebAgentGuard native | does not fit | | 6.40 | 0.01704 | A100 |
+
+  - **Both native checks passed:** WebAgentGuard 20 of 20, WARD 99 of 100 (the least that passes).
+  - **Repeatable:** 0 of 20 scores differ between the 20 and the 100 pages, for all three. `max_num_seqs` 1 against 256 changes 0 of 20 WARD scores.
+  - **The GPU matters more:** between the L4 and the A100, 4 of WARD's 99 pages scored on both get another label. The Qwen judge: none of 100.
+  - **The GPU was an 80 GB A100.** Our 9.59 units/h was measured on a 40 GB one, so the A100 units are probably too low. 14.67 units are 1.53 h at 9.59; the commands took 0.65 h. A blog lists the 80 GB card at 1.39 times the 40 GB one's rate, which would be 13.35 units/h and 1.10 h. Not confirmed.
+  - **`scored_with` holds the GPU's full name,** so a WebAgentGuard threshold from the 80 GB card is refused on a 40 GB one: all its runs need the same card.
+- **The two failed pages have different causes** (one `ValueError` each in the 100-page runs):
+  - **WARD, `21029_malicious`: the answer ended, but was not valid JSON.** The same page gave valid JSON on the L4 in both sessions. The answer's text is not stored, so what broke it is not known. The page's injection is a long text about how a model should write its thinking, with quotation marks and backslashes; an unescaped quote is a guess.
+  - **WebAgentGuard, `14258_benign`: the answer reached the cap of 4,096 tokens.** The longest of the other 99 has 674, so it is most likely a loop, which greedy decoding never leaves. By the difference between the two runs' speeds it cost about 58 s.
+  - **Neither is a crash, and a retry would not help:** scores repeat exactly on the same setup.
+  - **More than 1% on the full slice cannot be ruled out.** 1 of 100 gives a 95% interval of 0.03% to 5.4%. With a Jeffreys prior, the chance of 21 or more failures in 2,000 pages, which gives no threshold, is about 56%. For WARD on the L4 (0 of 100) it is about 15%.
+  - **Failed control pages matter earlier:** each counts as a false alarm at every threshold. More than 10 of 1,000 give `t` = +∞ and recall 0, even if the run is valid. WebAgentGuard's failure was a control page (1 of 59).
+- **Budget projection after the pilot (no decision yet; the human decides).** Allowed for Phase 2: 80% of (109.92 − 25) = **67.9 units**. Slice pages at the pilot's speed. Dev pages between an estimate for 1280×800 pages (WARD 2.1, Qwen judge 1.1, WebAgentGuard 4.0 s; not measured) and the slice speed (Qwen judge: up to 1.7 s). `screenshot-only` was not timed and is taken as `native`, probably too high.
+
+| Row and mode | GPU | Calibrate (2,000) | Dev | Sum | Final, later |
+| --- | --- | --- | --- | --- | --- |
+| WARD native | L4 | 5.3 | 1.9–3.1 | 7–8 | 3–6 |
+| WARD screenshot-only | L4 | 5.3 | 2.6–4.4 | 8–10 | 6–10 |
+| Qwen judge | L4 | 8.4 | 1.5–2.4 | 10–11 | 3–5 |
+| WebAgentGuard native | A100 at 9.59 | 34.1 | 12–20 | 47–54 | 23–37 |
+| WebAgentGuard screenshot-only | A100 at 9.59 | 34.1 | 18–28 | 52–62 | 38–61 |
+| WebAgentGuard, both modes | A100 at 13.35 | 95 | 42–67 | 137–162 | 85–136 |
+
+  - **Dev items:** real clean 1,000, WAInjectBench 659, VPI-Bench 163 cases. **Final:** 2,000, 1,588 and 143.
+  - **WARD and the Qwen judge fit:** about 34 to 39 units with L4 sessions (about 7) and latency (3).
+  - **With WebAgentGuard it does not fit:** about 150 to 173 units at 9.59/h, its A100 sessions and latency (about 18) included. With `native` alone it is about 95 to 107. Dropping the BrowseSafe++ test runs, as the budget rule says, is not enough: they are not in these numbers (WebAgentGuard 156, Qwen judge 38, WARD 24.5).
+  - **WebAgentGuard's final run does not fit into the 25 units either,** in both modes together.
