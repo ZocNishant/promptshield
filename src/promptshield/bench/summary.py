@@ -39,6 +39,14 @@ COMMON = (
     "much is not measured here; every prediction row holds its tile scores."),
     "The real-clean bound assumes that unflagged, unreviewed pages are clean. One person reviews all flags.",
     f"Rows with HTML input: {HIDDEN_HTML}",
+    ("WARD and WebAgentGuard: HTML simplified by us; the authors' code is not published. It keeps the text of alt, "
+    "aria-label, title and placeholder, which WebAgentGuard's own examples do not show. A text that does not fit into the "
+    "context is cut at the end."),
+    "WARD: not checked against the authors' examples, because they have published none with a label.",
+    ("WebAgentGuard: not scored at full scale (budget), so it has no threshold, no false-alarm rate and no recall. What was "
+    "run (2026-12-26, one A100, native mode): 20 of 20 labels right on the authors' own examples, and a timing pilot that "
+    "scored 99 of 100 held-out slice pages at 6.4 s per page; one answer reached the token cap."),
+    "WebAgentGuard: greedy decoding, so that a page has one answer. Its authors sample.",
     ("Intervals treat images as independent. They are shown only for at least 30 images from at least 10 near-duplicate "
     "groups (VPI-Bench: objective groups)."),
     ("Native mode (HTML): on the held-out slice, 1,000 of 1,000 attack pages meet the informative-fragment rule (short "
@@ -108,10 +116,13 @@ def _latency(root: Path, baseline: baselines.Baseline, row: dict, shared: dict) 
                 raise ValueError(f"a pilot of {run['items']} pages, not the {items} configured")
             limit = config["cpu_max_call_s"] if gpu == "cpu" else None
             calls = [json.loads(x) for x in data.decode("ascii").splitlines()]
-            sample = latency.draw(shared["latency_pages"], items, config["warmup"], config["seed"])[1]
-            latency.check_calls(calls, sample, stopped, limit)
+            in_warmup = manifest["stopped_in_warmup"]
+            if in_warmup is not None and (type(in_warmup) is not int or not 1 <= in_warmup <= config["warmup"] or not stopped):
+                raise ValueError(f"stopped_in_warmup is {in_warmup!r}, stopped_early is {stopped!r}")
+            warmup, sample = latency.draw(shared["latency_pages"], items, config["warmup"], config["seed"])
+            latency.check_calls(calls, warmup[in_warmup - 1:in_warmup] if in_warmup else sample, stopped, limit)
             stats = metrics.latency(calls, stopped)
-            out.append({"gpu": gpu, "hardware": run["hardware"], **stats, "limit_s": limit,
+            out.append({"gpu": gpu, "hardware": run["hardware"], **stats, "stopped_in_warmup": in_warmup, "limit_s": limit,
                         "valid": predictions.is_valid(stats["n_failed"], len(calls)), "latency_sha256": digest})
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             raise ManifestError(f"{rel}/{name} is not a finished latency run: {type(exc).__name__}: {exc}") from exc
@@ -260,7 +271,9 @@ def _decision(run: dict) -> dict:
 def _row(world: scored.Scored, row: scored.Row, shared: dict, got: review.State) -> dict:
     split, verdicts, found = world.split, got.verdicts, row.found
     result = "n/a"
-    if row.submitted:
+    if row.submitted and row.baseline.deferred and not row.thresholds:
+        result = row.baseline.deferred
+    elif row.submitted:
         result = row.thresholds_sha256 and leaderboard.read(
             world.root, row.identity | {"thresholds_sha256": row.thresholds_sha256}) or "pending"
     out = {"label": row.label, "baseline": row.baseline.name, "mode": row.mode,
@@ -399,7 +412,9 @@ def _view(run: dict, view: str, types: str = "recall") -> str:
 def _ms(run: dict | None) -> str:
     if run is None:
         return "not run"
-    if run["stopped_early"]:
+    if run["stopped_in_warmup"]:
+        text = f"a warm-up call took > {run['limit_s']} s"
+    elif run["stopped_early"]:
         text = f"a call took > {run['limit_s']} s, stopped after {_count(run['n'], 'call')}"
     else:
         text = " / ".join("failed" if run[k] == "inf" else f"{run[k]:.0f}" for k in ("median_ms", "p90_ms"))

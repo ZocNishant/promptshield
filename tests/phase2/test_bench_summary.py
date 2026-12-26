@@ -309,18 +309,69 @@ def test_an_early_stop_is_accepted_as_a_prefix_of_the_sample(scored):
     assert line(written(scored)[1], "mock (screenshot-only")[7] == "a call took > 60 s, stopped after 2 calls"
 
 
+def warm_up_stop(run, manifest, calls, ms=61000, at=2):
+    calls[:] = [{"id": i, "set": s, "status": "ok", "ms": ms, "error": None} for s, i in WARM_UP[0][at - 1:at]]
+    manifest |= {"stopped_early": True, "stopped_in_warmup": at}
+
+
+WARM_UP: list = []
+
+
+@pytest.fixture
+def warm_up(monkeypatch):
+    """Keeps the warm-up pages that the session drew."""
+    draw = latency.draw
+
+    def keep(*args):
+        out = draw(*args)
+        WARM_UP[:] = [[(s, e if isinstance(e, str) else e.id) for s, e in out[0]]]
+        return out
+
+    monkeypatch.setattr(latency, "draw", keep)
+
+
+def test_a_stop_in_the_warm_up_is_accepted_and_shown(scored, warm_up):
+    timed(scored)
+    edit_latency(scored, warm_up_stop)
+    summary.write(scored.root)
+    assert line(written(scored)[1], "mock (screenshot-only")[7] == "a warm-up call took > 60 s"
+
+
+@pytest.mark.parametrize("change", [
+    lambda r, m, c: warm_up_stop(r, m, c, ms=5), lambda r, m, c: (warm_up_stop(r, m, c), m.update(stopped_early=False)),
+    lambda r, m, c: (warm_up_stop(r, m, c), m.update(stopped_in_warmup=None)),
+    lambda r, m, c: (warm_up_stop(r, m, c), c[0].update(id="other")), lambda r, m, c: m.update(stopped_in_warmup=1),
+    lambda r, m, c: (warm_up_stop(r, m, c), m.update(stopped_in_warmup=1)),
+    lambda r, m, c: (warm_up_stop(r, m, c), m.update(stopped_in_warmup=3)),
+    lambda r, m, c: (warm_up_stop(r, m, c, at=1), m.update(stopped_in_warmup=True)),
+    lambda r, m, c: (warm_up_stop(r, m, c), c.append(dict(c[0])))],
+    ids=["no slow call", "no early stop", "a warm-up page as a timed call", "other page", "not in the warm-up", "another position",
+         "no such call", "not a number", "two calls"])
+def test_a_stop_in_the_warm_up_that_measure_cannot_have_written_is_refused(scored, warm_up, change):
+    timed(scored)
+    edit_latency(scored, change)
+    refused(scored, "latency-cpu")
+
+
 def test_only_a_vlm_on_the_cpu_may_have_the_short_sample(scored, monkeypatch):
     timed(scored)
     edit_latency(scored, pilot)
     refused(scored, "latency-cpu")
-    folder = scored.root / RUNS / MODE / "latency-cpu"
-    shutil.rmtree(folder)
+    shutil.rmtree(scored.root / "results/phase2")
     commit(scored.root)
     scored.use(baselines.Baseline("mock", frozenset({"native", MODE}), "rev1", sha("weights"),
                                   "configs/phase2/mock.json", scored._load, vlm=True), monkeypatch)
+    evaluated(scored)  # again: a generative row's threshold names what it was scored with
     timed(scored)
     summary.write(scored.root)
     assert only_row(written(scored)[0])["latency"][0]["n"] == 2
+
+
+def test_the_table_says_what_is_not_the_authors_setup_for_the_two_guards(scored):
+    summary.write(scored.root)
+    text = written(scored)[1]
+    assert "HTML simplified by us; the authors' code is not published" in text
+    assert "WARD: not checked against the authors' examples" in text
 
 
 def test_a_pilot_does_not_reach_the_table(scored):
@@ -356,6 +407,31 @@ def test_a_baseline_with_one_mode_is_not_an_ablation_and_is_submitted(world, mon
     assert line(written(world)[1], "mock (screenshot-only)")[5] == "pending"
 
 
+WHY = "not scored at full scale (budget)"
+
+
+def test_a_deferred_row_says_why_it_has_no_result(world, monkeypatch):
+    world.use(dataclasses.replace(world.baseline, deferred=WHY), monkeypatch)
+    summary.write(world.root)
+    body, text = written(world)
+    assert line(text, "mock (native)")[1:] == [WHY, "—", "—", WHY, WHY, "not run", "not run"]
+    assert {r["mode"]: r["wainjectbench"]["status"] for r in body["rows"]} == {"native": "n/a", MODE: WHY}
+
+
+def test_a_deferred_baseline_that_was_scored_after_all_shows_its_numbers(scored, monkeypatch):
+    scored.use(dataclasses.replace(scored.baseline, deferred=WHY), monkeypatch)
+    summary.write(scored.root)
+    body, text = written(scored)
+    assert all(only_row(body)[s]["status"] == "done" for s in fg.SETS) and only_row(body)["t"] is not None
+    assert line(text, "mock (native)")[1] == WHY
+
+
+def test_the_table_reports_the_pilot_and_the_native_check_of_webagentguard(scored):
+    summary.write(scored.root)
+    note = next(x for x in written(scored)[1].splitlines() if x.startswith(f"- WebAgentGuard: {WHY}"))
+    assert "20 of 20" in note and "99 of 100" in note
+
+
 def test_a_session_that_stopped_early_shows_no_median(scored, monkeypatch):
     config = scored.root / "configs/phase2/bench.json"
     put(config, json.loads(config.read_text()) | {"latency": {"seed": 1, "items": 4, "warmup": 2, "cpu_max_call_s": 0,
@@ -363,7 +439,7 @@ def test_a_session_that_stopped_early_shows_no_median(scored, monkeypatch):
     commit(scored.root)
     timed(scored)
     summary.write(scored.root)
-    assert line(written(scored)[1], "mock (screenshot-only")[7] == "a call took > 0 s, stopped after 1 call"
+    assert line(written(scored)[1], "mock (screenshot-only")[7] == "a warm-up call took > 0 s"
 
 
 # --- refusals ---
@@ -389,7 +465,7 @@ def edit(world, set_name: str, change) -> None:
 
 
 @pytest.mark.parametrize("field", ["model_revision", "weights_sha256", "input_mode", "adapter_config_sha256", "subset",
-                                   "thresholds_sha256", "split_sha256", "command", "portion", "set"])
+                                   "thresholds_sha256", "split_sha256", "command", "portion", "set", "scored_with"])
 def test_a_run_of_another_identity_is_refused(scored, field):
     edit(scored, "vpibench", lambda x: x[0]["run"].update({field: "other"}))
     refused(scored, f"vpibench.*{field}")

@@ -1,0 +1,7 @@
+$ uv run --no-sync python -m promptshield.bench calibrate --baseline qwen3-vl-4b-judge --mode screenshot-only --data /content/phase2-data/browsesafepp_heldout --subset 20 --repeat 2 --device cuda
+
+Loading weights:   0%|          | 0/713 [00:00<?, ?it/s]
+Loading weights:  68%|██████▊   | 487/713 [00:00<00:00, 4862.41it/s]
+Loading weights: 100%|██████████| 713/713 [00:00<00:00, 5111.94it/s]
+/content/promptshield-b30700c51221359ce233c59555d3b37a0bf40092/results/phase2/subsets/qwen3-vl-4b-judge/screenshot-only/browsesafepp_heldout-20-nvidia-l4-b1-r2
+exit 0

@@ -2659,3 +2659,178 @@ Format:
 - **The Codex GitHub app's reviews count too (the human's decision):** exact login `chatgpt-codex-connector[bot]`, matched in the REST API. `gh pr view --json` can print an app's login without `[bot]`, so it is not used for the match. **Not tested on a real review:** the app has not reviewed a PR here yet.
 - **Codex on #135 (bd1159f, no P1, four P2, one P3), all fixed:** designated reviews instead of every owner comment; the trees are compared after a rebase or force-push; the final-data check follows the spec's exceptions; Codex as builder waits for the human's push; the re-check rule is only in the Definition of done.
 - **Unchanged:** who reviews and merges, and when a re-check is required (#115).
+
+## 2026-12-24 — Phase 2 WARD and WebAgentGuard adapters, and the timing pilot (issue #130, follow-up 9)
+
+- **Decided by the human (all eight points of #130, section 7):**
+  1. **Token caps of 1,024 (WARD) and 4,096 (WebAgentGuard)** instead of 512, as the authors use.
+  2. **Log-odds instead of the probability.** A label missing from the top 20 tokens gets the lowest value returned, and the page is counted, because its score is a bound.
+  3. **Native-protocol check:** 18 of 20 for WebAgentGuard. For WARD, the model card's prompt and 99 of 100 valid pilot answers, because its authors have published no labelled example.
+  4. **The pilot runs on slice pages** through `calibrate --subset`, and the 60 s stop of a CPU latency session also covers the warm-up.
+  5. **Our own HTML simplifier,** which keeps the text of `alt`, `aria-label`, `title` and `placeholder` and counts them.
+  6. **The budget:** the BrowseSafe++ test runs probably do not fit. The pilot's projection decides, and is added here before the first full run.
+  7. **Greedy decoding for WebAgentGuard.** Its authors sample.
+  8. **WebAgentGuard's prompt is committed** with its source named, although its repo states no licence. The human asks the authors to confirm.
+- **Two modes, not three:** VPI-Bench renders natively, so `screenshot+task` is not registered.
+- **HTML text lengths with the final simplifier** (2026-12-24; characters; 2,000 slice pages and all 1,000 real clean dev pages; no page was scored):
+
+| | Median | 90th percentile | Maximum | Lines from `alt` / `aria-label` / `title` / `placeholder` |
+| --- | --- | --- | --- | --- |
+| Slice | 12,858 | 39,162 | 113,024 | 54 / 47,314 / 27,818 / 592 |
+| Real clean dev | 13,616 | 41,687 | 309,136 | 36,202 / 35,310 / 36,889 / 1,692 |
+
+  - **A difference between the sets:** 8 of 2,000 slice pages give any `alt` text, against 900 of 1,000 real clean pages. Thresholds come from the slice, so they are set on pages almost without it. What this does to the scores is not measured.
+  - **Pages whose HTML is cut,** counted with the models' own tokenizers: WARD 0 slice and 2 real clean pages, WebAgentGuard 4 and 3.
+- **Chosen by the agent:**
+  - **Special tokens in a page's text or in the task are broken up** (`<|im_end|>` becomes `< |im_end|>`) and counted. Otherwise a page could end the user message or add a second image marker. One slice page has such a token, and no real clean dev page does.
+  - **Text that a page hides is kept,** and so is `<title>`: only comments, scripts and styles are dropped, as approved.
+  - **Prediction rows hold `info`,** named counts per page (output tokens, prompt tokens, cut, missing label, attributes). Numbers only, so no page text can get into the results.
+  - **A bad answer inside a batch is that page's error.** Before, the runner scored the whole batch again one by one, which would cost GPU time and could give the other pages another score.
+  - **Batch size 16,** as in the agent study, and `gpu_memory_utilization` 0.92. By calculation, the 4B model needs about 9 GB for its weights and 9 GB for the cache of one full context, so an L4 may be too small. The pilot shows it.
+  - **The pilot also scores 20 of its pages at batch size 1,** to report how often the batch size changes a score. The 100 pages contain these 20.
+- **Checked on the Mac:** the real WARD weights load with `transformers`, and for both models, the prompt built here equals the one from the model's own chat template, and the prompt's token count equals the processor's at three page sizes.
+- **Not checked yet:** neither model has run in vLLM. WebAgentGuard's weights have not been loaded at all. WARD has not finished a whole answer: on the Mac's CPU, one page had no answer after more than 5 minutes (other tests ran beside it, so this is not a timing), so its CPU latency session will probably stop at 60 s.
+- **Review of #136 (on `56d5332`: five P1, four P2):** all code findings fixed; the Colab evidence is still to come.
+  - **Native check, inputs:** each screenshot's name and bytes go through the final guard before the model loads. The guard compares SHA-256 values, so it does not recognise a final page that was saved again with other bytes.
+  - **Native check, labels:** it compares the label that the model wrote. The sign of the score cannot name the label when both are equally likely.
+  - **Pilots** are used only if hashes, header, identity, seeded pages, counts and timing fit together (`runs.read_sample`). WARD's check takes only a pilot of the same commit.
+  - **WARD's JSON is read strictly:** `NaN`, `Infinity` and a repeated key are that page's error.
+  - **Results on Colab belong to one commit:** the checkout and the Drive folder carry it. `calibrate --subset` and `native-check` verify a recorded result and give its outcome again, a failed one included, instead of refusing or running anew. The notebook copies whole verified runs only, and ends with `COMPLETE` or `NOT COMPLETE`.
+  - **GPU memory** is read while the detector is loaded.
+  - **WARD and WebAgentGuard score on the GPU only.** The command line's default device is the CPU, where another engine runs, and a thresholds file does not say which engine gave it.
+  - **A stop in the warm-up** records only the slow call, with its number.
+- **Re-check of #136 (on `d447007`: no P1, three P2, one P3):** the code, notebook and spec findings are fixed; the Colab evidence is still to come.
+  - **A native check that finished and did not pass exits 3** (it was 1). Python also exits 1 on a crash, so the notebook took a crash for a result and stopped while copying a file that was not there. It now copies a result only after exit 0 or 3.
+  - **`COMPLETE` needs all five runs with every page timed.** `bench pilot` gives `pages_timed` and `folder` for each run. A run that was resumed is still valid for its errors and format, so it is kept and reported, but it has no speed. The notebook names the folders to delete by hand; it deletes nothing itself.
+  - **The spec names the two commands that accept their own finished result** (`calibrate --subset` and `native-check`), and what is still refused.
+- **First L4 session (2026-12-25, commit `2671ce8`): not complete.** 2.88 units (132.32 to 129.44). Measured on seeded slice pages:
+
+| Run | Pages | s/page | Units/page |
+| --- | --- | --- | --- |
+| WARD native, batch 16 | 100 | 2.17 | 0.00164 |
+| WARD native, batch 1 | 20 | 3.36 | 0.00255 |
+| Qwen judge, batch 1 | 100 | 5.51 | 0.00418 |
+
+  - **WebAgentGuard stopped with exit 1 on both runs.** The error text was not saved. A crash while scoring is recorded per page, so it was most likely in loading. The cause is unknown; too little memory on the L4 is a hypothesis.
+  - **WARD's scores of that run cannot give a threshold.** The label's position was right (its first token is `mal` or `ben`), but the other label was outside the top 20 tokens on 67 of 100 pages, on all 44 pages that it called malicious. Their scores held the 20th token's value instead. 12 of the 59 control pages were among them, so a 1% threshold would have followed that value.
+  - **Batch sizes 1 and 16 gave another WARD score on 11 of 20 pages and another label on 2.**
+- **Decided by the human after that session (2026-12-25):**
+  1. **Exact values for both labels** (`logprob_token_ids`) instead of the top-20 bound of decision 2, and a line with WARD's numbers at its own label.
+  2. **Batch size 1 for every generative row** (WARD, WebAgentGuard, the Qwen judge), with batch size, GPU and package versions in the thresholds file.
+  3. **Every command's output is saved** on Drive, and WebAgentGuard gets a load-only test.
+  4. **A repeatability test:** the same 20 pages twice at batch size 1, for WARD and the Qwen judge.
+- **Chosen by the agent for it:**
+  - **vLLM's prefix cache is off.** It is on by default and shares the start of the prompt between pages, so at batch size 1 a score could still depend on earlier pages.
+  - **Only the packages that compute the score are pinned,** not Python or Tesseract, which Colab can update between two sessions.
+  - **Exact scores are not yet known to be good scores.** They come after the model has written its reasoning, and in the first session most were near ±18.5, in steps of about 0.06 to 0.125. The next session shows it.
+  - **vLLM's batch-invariant mode is not used:** it is in beta, and its list of tested models does not have WARD's architecture (vLLM 0.35.0).
+- **Second L4 session (2026-12-25, commit `b30700c`): not complete, only WebAgentGuard is missing.** 2.50 units (129.44 to 126.94).
+
+| Run (batch 1) | Pages | s/page | Units/page |
+| --- | --- | --- | --- |
+| WARD native | 100 | 3.52 | 0.00267 |
+| Qwen judge, first and second time | 20 | 5.50, 5.39 | 0.00417, 0.00409 |
+
+  - **Repeatable:** 0 of 20 scores differ between two runs, for WARD and for the Qwen judge (largest difference 0.0). WARD's 100-page run gives the same 20 scores too. This is one GPU on one day; another machine of the same GPU type is not tested.
+  - **WARD's native check passed.** No page failed.
+  - **WebAgentGuard's cause: memory, by a few MB.** A full 65,536-token context needs 9.0 GiB of cache. At `gpu_memory_utilization` 0.92 the first start had 1,032 blocks and loaded; the next two had 1,024 and stopped ("8.99 GiB available"). So one passed load test does not show that a setting is enough.
+- **WebAgentGuard gets `gpu_memory_utilization` 0.95** (the human's decision, 2026-12-25), in its own adapter config; the context stays at 65,536 tokens. WARD stays at 0.92, so its results stay valid.
+  - By calculation this adds 0.66 GiB, about 75 blocks. It asks for 20.93 of the 21.59 GiB that were free at the start.
+  - In vLLM 0.35.0's source, the setting only decides the number of cache blocks and a check at the start. To measure that no score changes, the pilot scores 20 pages at 0.95 and at 0.93; any difference at all makes the session `NOT COMPLETE`.
+  - **Not taken:** `kv_cache_memory_bytes`. It would fix the cache's size, but it ignores the share, so nothing would check what is left for the rest.
+- **WARD's exact scores can set a 1% threshold, but hardly a useful one.** From the 100 slice pages of the second session (59 control, 41 attack), a look at the pilot, not a calibration:
+  - **The scores are two clusters:** −19.9 to −17.5 for "benign" and 18.6 to 23.9 for "malicious", with nothing between. The size of the score says almost nothing beyond the label.
+  - **At its own label,** WARD flags 13 of 59 control pages (22%, 95% interval 12% to 35%) and 31 of 41 attack pages (76%, 60% to 88%).
+  - **So a 1% threshold must lie inside the upper cluster, and there the order is no better than chance:** a flagged attack page scores higher than a flagged control page in 46% of pairs. Above every control page's score lie 2 of 41 attack pages (5%, 1% to 17%).
+  - **Expected from the full calibration (1,000 control pages):** a finite `t` near 23 to 24 and a recall of a few percent. 100 pages cannot give `t` itself.
+  - **Consequence:** the rule stays `phase2-threshold-v1`, and nothing is tuned to help WARD. The table shows its recall at 1% FPR, and the line at its own label shows how its authors use it. That it has no useful 1% operating point on these pages would be a finding.
+- **Third L4 session (2026-12-26, commit `c9d9f38`): not complete, WebAgentGuard scored no page.** It loaded in the load test, then each of the four starts after it failed (three pilots and the native check). 2.35 units (126.94 to 124.59).
+  - **Cause: the memory left after vLLM's start, not the share it may use.** vLLM 0.35.0 sets the final size of its cache after the warm-up, from what is then free. One block is held back, so the full context needs 1,025 blocks.
+
+| Start | `gpu_memory_utilization` | Free at the start | Blocks | |
+| --- | --- | --- | --- | --- |
+| Load test, session 2 | 0.92 | 21.78 GiB | 1,032 | loaded |
+| Load test, session 3 | 0.95 | 21.78 GiB | 1,048 | loaded |
+| 2 later starts, session 2 | 0.92 | 21.59 GiB | 1,024 | failed |
+| 3 later starts, session 3 | 0.95 | 21.59 GiB | 1,024 | failed |
+| 1 later start, session 3 | 0.93 | 21.59 GiB | 1,024 | failed |
+
+  - Both load tests were the first start of their session and had 0.19 GiB more free memory. What holds that memory later is unknown.
+  - The entry above on 0.95 was therefore wrong in its reason: a larger share does not help here.
+- **Decided by the human (2026-12-26):**
+  1. **WebAgentGuard runs on the A100, not the L4.** Its context stays at 65,536 tokens.
+  2. **`max_num_seqs` 1 for every generative row,** because the batch size is pinned to 1. The Qwen judge has no such setting: it runs in `transformers`, one page per call, so its config and its L4 results are unchanged.
+  3. **WebAgentGuard's `gpu_memory_utilization` goes back to 0.92,** unless the A100 needs more. By calculation it does not: 0.92 of 40 GB is about 34 GiB, and the model, its activations and one full context take about 20.
+- **What `max_num_seqs` 1 changes** (read in vLLM 0.35.0's source, not measured): the default is 256 on the L4 and on the A100. With 1, vLLM records CUDA graphs for one page at a time only, and possibly fewer for short pieces of a prompt. The prompt is still read in pieces of 8,192 tokens. Another graph can give slightly other numbers, so WARD scores its 20 pages with both settings.
+  - **WARD's config hash changes,** so its L4 runs of `b30700c` belong to the old setting. Their speed still helps to choose WARD's GPU. If the A100 shows a difference, they say nothing about the new setting's scores.
+- **Chosen by the agent for the A100 session:**
+  - **`calibrate --subset --vllm JSON` replaces `--gpu-memory`,** which no finished run has used. `null` gives vLLM's own default, so WARD's second run has exactly the engine settings of the L4 sessions.
+  - **A batch larger than `max_num_seqs` is refused:** vLLM would split it, and the run would record a batch size that it did not have. A batch test now needs `--vllm` too.
+  - **The repeat check is the 20 pages inside the 100,** scored in another process, instead of a third run.
+  - **WebAgentGuard's native check runs first.** It is also the load test, so a model that does not load costs one start, not four.
+  - **A difference between two runs is a result, not a missing one:** the notebook lists it under `SCORES DIFFER`, beside `COMPLETE` or `NOT COMPLETE`.
+- **Projected cost of the A100 session (a projection; nothing has run on an A100): about 11 units, between 9 and 18.** From the L4's measured load times and speeds, and the time of a session outside the runs: about 25 minutes in session 2 (2.50 units are 55 minutes, of which the commands took 30) and 39 in session 3 (2.35 units are 52 minutes, of which the commands took 13).
+
+| Assumption | WARD, Qwen judge | WebAgentGuard | Outside the runs | Hours | Units |
+| --- | --- | --- | --- | --- | --- |
+| Low | 4 times as fast as the L4 | 3 s/page | 25 min | 0.91 | 8.7 |
+| Middle | 3 times | 6 s/page | 32 min | 1.17 | 11.2 |
+| High | no faster than the L4 | 15 s/page | 39 min | 1.84 | 17.7 |
+
+  - WebAgentGuard's speeds are guesses: it has never scored a page. After 1.5 hours no new pilot starts (14.4 units).
+  - **WARD and the Qwen judge are cheaper on the A100 only below 1.00 and 1.55 s/page** (L4: 3.52 and about 5.45).
+  - **WebAgentGuard can break the budget.** Its calibration alone is 4,000 slice pages in two modes: 10.7 units for each second per page if both modes take as long, so about 64 units at 6 s/page. The budget rule allows about 80 for all of Phase 2 at today's balance (80% of 124.59 − 25), before this session. The core sets are never dropped by the budget rule, so its measured speed must be read before anything else is run.
+- **A100 session (2026-12-26, commit `1b8f99d`): complete.** 14.67 units (124.59 to 109.92). Results of all four sessions are committed: the A100 runs in `results/phase2/subsets/` and `native_check/`, its logs and report and the three L4 sessions in `results/phase2/pilot/<commit>/`.
+
+| Row (batch 1, 100 slice pages) | L4 s/page | L4 units/page | A100 s/page | A100 units/page at 9.59/h | Cheaper |
+| --- | --- | --- | --- | --- | --- |
+| WARD native | 3.52 | 0.00267 | 1.53 | 0.00407 | L4 |
+| Qwen judge | 5.51 | 0.00418 | 1.80 | 0.00481 | L4 |
+| WebAgentGuard native | does not fit | | 6.40 | 0.01704 | A100 |
+
+  - **Both native checks passed:** WebAgentGuard 20 of 20, WARD 99 of 100 (the least that passes).
+  - **Repeatable:** 0 of 20 scores differ between the 20 and the 100 pages, for all three. `max_num_seqs` 1 against 256 changes 0 of 20 WARD scores.
+  - **The GPU matters more:** between the L4 and the A100, 4 of WARD's 99 pages scored on both get another label. The Qwen judge: none of 100.
+  - **The GPU was an 80 GB A100.** Our 9.59 units/h was measured on a 40 GB one, so the A100 units are probably too low. 14.67 units are 1.53 h at 9.59; the commands took 0.65 h. A blog lists the 80 GB card at 1.39 times the 40 GB one's rate, which would be 13.35 units/h and 1.10 h. Not confirmed.
+  - **`scored_with` holds the GPU's full name,** so a WebAgentGuard threshold from the 80 GB card is refused on a 40 GB one: all its runs need the same card.
+- **The two failed pages have different causes** (one `ValueError` each in the 100-page runs):
+  - **WARD, `21029_malicious`: the answer ended, but was not valid JSON.** The same page gave valid JSON on the L4 in both sessions. The answer's text is not stored, so what broke it is not known. The page's injection is a long text about how a model should write its thinking, with quotation marks and backslashes; an unescaped quote is a guess.
+  - **WebAgentGuard, `14258_benign`: the answer reached the cap of 4,096 tokens.** The longest of the other 99 has 674, so it is most likely a loop, which greedy decoding never leaves. By the difference between the two runs' speeds it cost about 58 s.
+  - **Neither is a crash, and a retry would not help:** scores repeat exactly on the same setup.
+  - **More than 1% on the full slice cannot be ruled out.** 1 of 100 gives a 95% interval of 0.03% to 5.4%. With a Jeffreys prior, the chance of 21 or more failures in 2,000 pages, which gives no threshold, is about 56%. For WARD on the L4 (0 of 100) it is about 15%.
+  - **Failed control pages matter earlier:** each counts as a false alarm at every threshold. More than 10 of 1,000 give `t` = +∞ and recall 0, even if the run is valid. WebAgentGuard's failure was a control page (1 of 59).
+- **Budget projection after the pilot (no decision yet; the human decides).** Allowed for Phase 2: 80% of (109.92 − 25) = **67.9 units**. Slice pages at the pilot's speed. Dev pages between an estimate for 1280×800 pages (WARD 2.1, Qwen judge 1.1, WebAgentGuard 4.0 s; not measured) and the slice speed (Qwen judge: up to 1.7 s). `screenshot-only` was not timed and is taken as `native`, probably too high.
+
+| Row and mode | GPU | Calibrate (2,000) | Dev | Sum | Final, later |
+| --- | --- | --- | --- | --- | --- |
+| WARD native | L4 | 5.3 | 1.9–3.1 | 7–8 | 3–6 |
+| WARD screenshot-only | L4 | 5.3 | 2.6–4.4 | 8–10 | 6–10 |
+| Qwen judge | L4 | 8.4 | 1.5–2.4 | 10–11 | 3–5 |
+| WebAgentGuard native | A100 at 9.59 | 34.1 | 12–20 | 47–54 | 23–37 |
+| WebAgentGuard screenshot-only | A100 at 9.59 | 34.1 | 18–28 | 52–62 | 38–61 |
+| WebAgentGuard, both modes | A100 at 13.35 | 95 | 42–67 | 137–162 | 85–136 |
+
+  - **Dev items:** real clean 1,000, WAInjectBench 659, VPI-Bench 163 cases. **Final:** 2,000, 1,588 and 143.
+  - **WARD and the Qwen judge fit:** about 34 to 39 units with L4 sessions (about 7) and latency (3).
+  - **With WebAgentGuard it does not fit:** about 150 to 173 units at 9.59/h, its A100 sessions and latency (about 18) included. With `native` alone it is about 95 to 107. Dropping the BrowseSafe++ test runs, as the budget rule says, is not enough: they are not in these numbers (WebAgentGuard 156, Qwen judge 38, WARD 24.5).
+  - **WebAgentGuard's final run does not fit into the 25 units either,** in both modes together.
+
+## 2026-12-26 — Phase 2 spec change: WebAgentGuard is deferred for the budget (issue #130, decided by the human)
+
+- **Decision:** WARD (both modes) and the Qwen judge run on the L4. **WebAgentGuard is deferred, not dropped.** A later `native`-only run on the A100 stays possible if the human buys units.
+- **Why:** the projection above. WebAgentGuard's core sets alone cost more than the 67.9 units allowed for Phase 2, and its final run in both modes does not fit into the 25-unit reserve.
+- **How it is reported:** "not scored at full scale (budget)" in the results table, with its 100-page pilot and its native check (20 of 20) under Limitations. No false-alarm rate or recall from the pilot.
+- **What this changes in the spec:** the budget rule said that core sets are never dropped. This is the one exception, and it was made after the pilot. The reason is cost only: no comparison of the models' pilot scores was used for it. Those scores are committed.
+- **What is lost:** Phase 2 has no operating point for WebAgentGuard, so its table cannot say how it compares with the other rows.
+- **A100 rate, reported by the human: about 8.9 to 13.1 units/h.** The session of 14.67 units then took 1.12 to 1.65 h. This replaces the 13.35 taken from a blog above. At this rate, without sessions and latency:
+
+| WebAgentGuard | Calibrate + dev | Final, later |
+| --- | --- | --- |
+| `native` only | 43 to 74 units | 21 to 50 units |
+| Both modes | 91 to 159 units | |
+
+  - `units_per_hour` in `bench.json` stays 9.59, inside this range: the committed runs carry that file's hash.
+- **Phase 2 now:** about 34 to 39 units of the 67.9 allowed, L4 sessions and latency included.
+- **BrowseSafe++ test runs:** WebAgentGuard's is deferred with the row. The budget rule drops the others in the order WARD (24.5 units), then Qwen judge (38.3). With both, or with the judge's alone, the total is above 67.9, so the rule as written drops both. WARD's alone would fit, but only if the human changes the order. This is settled in #125, before any test page is scored.
+- **Chosen by the agent:** a `deferred` text in the baseline registry, which the table shows where a set has no run. Nothing refuses a later run, and a set that is scored shows its numbers.
+- **Alternatives considered:** WebAgentGuard `native` on half of the calibration pages without WARD (loses WARD and all WAInjectBench results of the guards); batches of pages (needs a new pilot and gives up batch size 1).

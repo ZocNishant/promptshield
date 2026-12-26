@@ -11,7 +11,7 @@ from bisect import bisect_left
 from collections.abc import Sequence
 from pathlib import Path
 
-from promptshield.bench import predictions, runs
+from promptshield.bench import baselines, predictions, runs
 from promptshield.bench.portion import SLICE, slice_ids, slice_sha256
 from promptshield.eval.publish import publish_no_clobber
 from promptshield.phase2 import final_guard as fg
@@ -23,7 +23,7 @@ FOLDER = "results/phase2/thresholds"
 # "inf" if there is none
 RULE = "phase2-threshold-v1"
 FIELDS = {"rule", "baseline", "model_revision", "weights_sha256", "input_mode", "adapter_config_sha256", "t", "fpr",
-          "recall", "n_controls", "n_attacks", "n_failed", "predictions_sha256", "slice_manifest_sha256"}
+          "recall", "n_controls", "n_attacks", "n_failed", "predictions_sha256", "slice_manifest_sha256", "scored_with"}
 MIN_CONTROLS = 100  # with fewer, 1% is less than one page. The tests' small slice lowers it
 
 
@@ -70,7 +70,11 @@ def expected_file(root: Path, row: dict) -> dict:
         "set_manifest_sha256": manifest_sha256, "split_sha256": split_sha256, "thresholds_sha256": None}, None)
     if sorted(r["id"] for r in rows) != ids:
         raise ManifestError(f"{rel}/predictions.jsonl does not hold every page of the slice")
-    return row | {"rule": RULE, "slice_manifest_sha256": manifest_sha256, "predictions_sha256": digest} | compute(rows)
+    scored = parse_json(fg._at_head(root, f"{rel}/run.json"), f"{rel}/run.json").get("scored_with")
+    if isinstance(scored, dict) != baselines.REGISTRY[row["baseline"]].vlm:
+        raise ManifestError(f"{rel}/run.json: scored_with must be there for a generative row, and only for one")
+    return row | {"rule": RULE, "slice_manifest_sha256": manifest_sha256, "predictions_sha256": digest,
+                  "scored_with": scored} | compute(rows)
 
 
 def publish(root: Path, row: dict) -> Path:
@@ -93,3 +97,10 @@ def load(root: Path, row: dict) -> tuple[float, str]:
     if differs := [k for k, v in expected.items() if (type(body[k]), body[k]) != (type(v), v)]:
         raise ManifestError(f"{rel} is not this row's thresholds file, recomputed from its calibration: {differs} differ")
     return float(body["t"]), hashlib.sha256(data).hexdigest()
+
+
+def scored_with(root: Path, row: dict) -> dict | None:
+    """The batch size, GPU and packages that the row's calibration was scored with, from the file that ``load`` checks. ``None`` for
+    a row that does not generate text."""
+    rel = path(Path(), row["baseline"], row["input_mode"]).as_posix()
+    return parse_json(fg._at_head(root, rel), rel)["scored_with"]

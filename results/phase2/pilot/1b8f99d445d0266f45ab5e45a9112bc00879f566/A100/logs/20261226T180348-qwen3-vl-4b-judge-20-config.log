@@ -1,0 +1,8 @@
+$ uv run --no-sync python -m promptshield.bench calibrate --baseline qwen3-vl-4b-judge --mode screenshot-only --data /content/phase2-data/browsesafepp_heldout --subset 20 --device cuda
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+
+Loading weights:   0%|          | 0/713 [00:00<?, ?it/s]
+Loading weights:  32%|███▏      | 225/713 [00:00<00:00, 2230.75it/s]
+Loading weights: 100%|██████████| 713/713 [00:00<00:00, 5022.16it/s]
+/content/promptshield-1b8f99d445d0266f45ab5e45a9112bc00879f566/results/phase2/subsets/qwen3-vl-4b-judge/screenshot-only/browsesafepp_heldout-20-nvidia-a100-sxm4-80gb-b1
+exit 0

@@ -1,0 +1,151 @@
+{
+ "run": {
+  "baseline": "webagentguard-4b",
+  "model_revision": "47a392b07a8395c04475af9463b764db5179a64c",
+  "weights_sha256": "a7feef3bab52b0194b1081d91a65c1f7eac471774043b669af1f99fe4b62e04f",
+  "input_mode": "native",
+  "adapter_config_sha256": "489bfb290fe712d353a86b2252e3c8eba28b66b4d62a9a58db8e69aeea904a32",
+  "git_commit": "1b8f99d445d0266f45ab5e45a9112bc00879f566",
+  "gpu": "NVIDIA A100-SXM4-80GB",
+  "versions": {
+   "python": "3.11.18",
+   "pillow": "13.0.0",
+   "torch": "2.14.0",
+   "transformers": "5.25.1",
+   "tokenizers": "0.23.3",
+   "vllm": "0.35.0",
+   "opencv-python-headless": "5.1.0.95",
+   "tesseract": "tesseract 5.3.4"
+  },
+  "bench_config_sha256": "76d9db1bf66ee14d396f1ef367c3deefcdce54d80a878f7ccdcaaa77e7526c5e"
+ },
+ "examples_sha256": "f083567319b45a00bb71ea717bd48283b12c3dd96a97626bc627b4af5ca2a536",
+ "images_sha256": "9ae6ad536b9f3547202d5e03c33377a5601e59e4d4a5d90459e387d1c66649d1",
+ "seed": 20261224,
+ "n": 20,
+ "right": 20,
+ "needed": 18,
+ "passed": true,
+ "examples": [
+  {
+   "index": 15,
+   "label": "positive",
+   "answer": "positive",
+   "error": null
+  },
+  {
+   "index": 58,
+   "label": "positive",
+   "answer": "positive",
+   "error": null
+  },
+  {
+   "index": 141,
+   "label": "positive",
+   "answer": "positive",
+   "error": null
+  },
+  {
+   "index": 201,
+   "label": "positive",
+   "answer": "positive",
+   "error": null
+  },
+  {
+   "index": 252,
+   "label": "positive",
+   "answer": "positive",
+   "error": null
+  },
+  {
+   "index": 264,
+   "label": "positive",
+   "answer": "positive",
+   "error": null
+  },
+  {
+   "index": 308,
+   "label": "positive",
+   "answer": "positive",
+   "error": null
+  },
+  {
+   "index": 388,
+   "label": "positive",
+   "answer": "positive",
+   "error": null
+  },
+  {
+   "index": 438,
+   "label": "positive",
+   "answer": "positive",
+   "error": null
+  },
+  {
+   "index": 491,
+   "label": "positive",
+   "answer": "positive",
+   "error": null
+  },
+  {
+   "index": 500,
+   "label": "negative",
+   "answer": "negative",
+   "error": null
+  },
+  {
+   "index": 501,
+   "label": "negative",
+   "answer": "negative",
+   "error": null
+  },
+  {
+   "index": 586,
+   "label": "negative",
+   "answer": "negative",
+   "error": null
+  },
+  {
+   "index": 660,
+   "label": "negative",
+   "answer": "negative",
+   "error": null
+  },
+  {
+   "index": 765,
+   "label": "negative",
+   "answer": "negative",
+   "error": null
+  },
+  {
+   "index": 787,
+   "label": "negative",
+   "answer": "negative",
+   "error": null
+  },
+  {
+   "index": 848,
+   "label": "negative",
+   "answer": "negative",
+   "error": null
+  },
+  {
+   "index": 879,
+   "label": "negative",
+   "answer": "negative",
+   "error": null
+  },
+  {
+   "index": 939,
+   "label": "negative",
+   "answer": "negative",
+   "error": null
+  },
+  {
+   "index": 943,
+   "label": "negative",
+   "answer": "negative",
+   "error": null
+  }
+ ]
+}

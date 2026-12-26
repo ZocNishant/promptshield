@@ -59,7 +59,7 @@ Decided 2026-12-20 from [docs/landscape.md](docs/landscape.md). Logged in [DECIS
 
 **Phase 2 competitors**
 - [WARD 0.8B](https://huggingface.co/tricao1105/WARD-0.8b)
-- [WebAgentGuard 4B](https://huggingface.co/Yulin123/guard-qwen3-4b)
+- [WebAgentGuard 4B](https://huggingface.co/Yulin123/guard-qwen3-4b): deferred on 2026-12-26, not scored at full scale (budget)
 - OCR + [Prompt Guard 2](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M)
 - Prompted VLM judge: [Qwen3-VL-4B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct), as in v1
 - SnapGuard, if its code is reachable

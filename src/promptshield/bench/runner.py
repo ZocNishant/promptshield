@@ -18,9 +18,11 @@ import hashlib
 import json
 import math
 import platform
+import re
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterable, Iterator
 from datetime import UTC, datetime
 from importlib import metadata
@@ -30,7 +32,7 @@ from PIL import UnidentifiedImageError
 
 from promptshield import gpu
 from promptshield.bench import portion as pt
-from promptshield.bench import predictions, thresholds
+from promptshield.bench import predictions, runs, thresholds
 from promptshield.bench.baselines import Baseline
 from promptshield.bench.interface import MODES, Detection, check_detection
 from promptshield.bench.tiles import Policy
@@ -44,6 +46,12 @@ RESULTS = "results/phase2"
 TEST_SET = "browsesafepp_test"  # its licence forbids publishing test content
 PACKAGES = ("pillow", "torch", "transformers", "tokenizers", "vllm", "onnxruntime", "rapidocr", "opencv-python-headless",
             "pytesseract")
+
+
+MODEL_PACKAGES = ("pillow", "torch", "transformers", "tokenizers", "vllm")  # those that a generative row's score goes through
+
+
+clock = time.perf_counter  # tests replace it
 
 
 def check_root(root: Path | None) -> Path:
@@ -63,6 +71,42 @@ def check_flags(root: Path) -> None:
         raise ManifestError(f"assume-unchanged or skip-worktree is set, so git hides changes to: {hidden[:5]} "
                             f"({len(hidden)} in all); clear it with git update-index --no-assume-unchanged "
                             "--no-skip-worktree")
+
+
+def slug(gpu: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", gpu.lower()).strip("-")
+
+
+def gpu_memory(device: str) -> int | None:
+    """Bytes in use on the GPU by every process: vLLM runs the model in one of its own. vLLM reserves memory for its cache up
+    front, so this is what the run holds, not the least that the model needs."""
+    if not device.startswith("cuda"):
+        return None
+    import torch
+
+    free, total = torch.cuda.mem_get_info(device)
+    return total - free
+
+
+def check_device(baseline: Baseline, device: str) -> None:
+    if baseline.scoring_devices is not None and device not in baseline.scoring_devices:
+        raise ManifestError(f"{baseline.name} scores on {' or '.join(baseline.scoring_devices)} only, not on {device!r}")
+
+
+def scored_with(baseline: Baseline, batch_size: int, env: dict) -> dict | None:
+    """What a generative row's scores depend on beside its identity: small numerical differences can change the text that it
+    writes, and so its label. A threshold holds only for scores made with the same. ``None`` for the other rows."""
+    if not baseline.vlm:
+        return None
+    return {"batch_size": batch_size, "gpu": env["gpu"],
+            "versions": {k: v for k, v in env["versions"].items() if k in MODEL_PACKAGES}}
+
+
+def sample_folder(root: Path, baseline: str, mode: str, sample: int, gpu_name: str, batch_size: int, repeat: int = 1,
+                  vllm: dict | None = None) -> Path:
+    name = (f"{pt.SLICE}-{sample}-{slug(gpu_name)}-b{batch_size}" + (f"-r{repeat}" if repeat > 1 else "")
+            + (f"-{slug(json.dumps(vllm, sort_keys=True))}" if vllm else ""))
+    return Path(root) / RESULTS / "subsets" / baseline / mode / name
 
 
 def output_folder(root: Path, baseline: str, mode: str, set_name: str, subset_sha256: str | None = None) -> Path:
@@ -99,13 +143,21 @@ def row_identity(baseline: Baseline, mode: str, root: Path) -> tuple[dict, bytes
     check_flags(root)
     fg.check_clean(root)
     config = fg._at_head(root, baseline.adapter_config)
+    return identity(baseline, mode, config), config
+
+
+def identity(baseline: Baseline, mode: str, config: bytes) -> dict:
     return {"baseline": baseline.name, "model_revision": baseline.model_revision,
             "weights_sha256": baseline.weights_sha256, "input_mode": mode,
-            "adapter_config_sha256": hashlib.sha256(config).hexdigest()}, config
+            "adapter_config_sha256": hashlib.sha256(config).hexdigest()}
+
+
+def head(root: Path) -> str:
+    return fg._git(root, "rev-parse", "HEAD").decode().strip()
 
 
 def environment(root: Path, device: str) -> dict:
-    return {"git_commit": fg._git(root, "rev-parse", "HEAD").decode().strip(), "gpu": gpu.describe(device)["gpu"],
+    return {"git_commit": head(root), "gpu": gpu.describe(device)["gpu"],
             "versions": versions(), "bench_config_sha256": pt.bench_config(root)[1]}
 
 
@@ -142,8 +194,10 @@ def detect_many(detector, raws: list[pt.Raw], mode: str, threshold: float | None
             items = [pt.to_item(raw, pt.texts(raw, mode)) for raw in raws]
             found = detector.detect_batch(items)
             for item, detection in zip(items, found, strict=True):
-                check_detection(detection, item.screenshot.size, policy)
-            return [predictions.scored(raw, d, item.screenshot.size, threshold)
+                if not isinstance(detection, Exception):
+                    check_detection(detection, item.screenshot.size, policy)
+            return [predictions.failed(raw, d) if isinstance(d, Exception)
+                    else predictions.scored(raw, d, item.screenshot.size, threshold)
                     for raw, item, d in zip(raws, items, found, strict=True)]
         except Exception as exc:  # noqa: BLE001 - one bad item fails the whole batch; only that item is an error
             print(f"batch of {len(raws)} failed ({type(exc).__name__}): scoring it one by one", file=sys.stderr)
@@ -194,26 +248,62 @@ def finish(out: Path, name: str, rows: list[dict], summary: dict) -> None:
 
 
 def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path, *, root: Path | None = None,
-          device: str = "cpu", batch_size: int | None = None, subset: bool = False) -> Path:
+          device: str = "cpu", batch_size: int | None = None, subset: bool = False,
+          sample: int | None = None, repeat: int = 1, vllm: dict | None = None) -> Path:
     """Score every item and return the output folder. ``command``: ``calibrate``, ``evaluate`` or ``final``.
-    ``batch_size``: the baseline's own if not given."""
+    ``batch_size``: the baseline's own if not given. ``sample``: ``calibrate`` scores only that many pages of the slice, in a
+    folder of its own: a pilot, which never gives a threshold. A finished pilot of the same run is checked and kept.
+    ``repeat``: 2 or more scores the same pages again, as another pilot. ``vllm``: a pilot with
+    other vLLM settings than the config's (``None``: vLLM's own default), to see whether they change a score."""
     root = check_root(root)
     batch_size = baseline.batch_size if batch_size is None else batch_size
     if batch_size < 1:
         raise ManifestError("the batch size must be at least 1")
+    if sample is not None and command != "calibrate":
+        raise ManifestError("only calibrate takes a sample of its pages")
+    if repeat < 1 or (repeat > 1 and sample is None):
+        raise ManifestError("repeat must be at least 1, and only a sample can be repeated")
+    if vllm is not None and sample is None:
+        raise ManifestError("only a sample can take other vLLM settings")
+    if baseline.vlm and sample is None and batch_size != baseline.batch_size:
+        raise ManifestError(f"{baseline.name} has a fixed batch size of {baseline.batch_size}; only calibrate --subset takes another")
+    check_device(baseline, device)
     row, config = row_identity(baseline, mode, root)
+    if vllm is not None:
+        committed, config = config, with_vllm(config, vllm)
+        if json.loads(config) == json.loads(committed):
+            raise ManifestError(f"these vLLM settings are the config's own: {vllm}")
+    at_once = json.loads(config).get("vllm", {}).get("max_num_seqs")
+    if at_once is not None and batch_size > at_once:
+        raise ManifestError(f"vLLM would split a batch of {batch_size}: max_num_seqs is {at_once}")
     if set_name == "wainjectbench" and MODES[mode]:
         raise ManifestError(f"wainjectbench has no HTML or task, so it cannot be scored in mode {mode}")
     env = environment(root, device)
     threshold, threshold_sha = (None, None) if command == "calibrate" else thresholds.load(root, row)
+    used = scored_with(baseline, batch_size, env)
+    if command != "calibrate" and (then := thresholds.scored_with(root, row)) != used:
+        differs = sorted(k for k in used or then if not used or not then or used[k] != then.get(k))
+        raise ManifestError(f"the threshold of {baseline.name} was scored with another {' and '.join(differs)}: {then}, now {used}")
     # not fg.make_row: it hashes the checkout's files, and the run uses the committed ones
     guard_row = row | {"thresholds_sha256": threshold_sha}
     items = pt.open_portion(command, set_name, data, root, subset=subset, row=guard_row)
-    run = {"command": command, **row, "set": set_name, "portion": items.name, "subset": subset,
+    drawn = {}
+    if sample is not None:
+        drawn = {"sample_seed": pt.bench_config(root)[0]["sample_seed"], "repeat": repeat}
+        if vllm is not None:
+            drawn["vllm_changes"] = vllm
+        items = items.sample(sample, drawn["sample_seed"])
+    run = {"command": command, **row, "set": set_name, "portion": items.name, "subset": subset or bool(drawn), **drawn,
            "set_manifest_sha256": items.manifest_sha256, "split_sha256": items.split_sha256,
-           "thresholds_sha256": threshold_sha, "n_items": len(items.entries), "batch_size": batch_size, **env}
+           "thresholds_sha256": threshold_sha, "n_items": len(items.entries), "batch_size": batch_size,
+           "scored_with": used, **env}
     out = items.final_folder or output_folder(root, baseline.name, mode, set_name,
                                               items.manifest_sha256 if subset else None)
+    if drawn:
+        out = sample_folder(root, baseline.name, mode, sample, env["gpu"], batch_size, repeat, vllm)
+        if (out / "manifest.json").exists():
+            runs.read_sample(root, out.relative_to(root).as_posix(), run, [e.id for e in items.entries])
+            return out
     check_output(root, set_name, out)
     check_folder(out, run)
     items.preflight()
@@ -221,18 +311,54 @@ def score(command: str, baseline: Baseline, mode: str, set_name: str, data: Path
         check_folder(out, run)  # again: another run may have used the folder before we got the lock
         if not (out / "run.json").exists():
             write_atomic(out / "run.json", json_bytes(run))
-        rows = _score_items(items, out, lambda: baseline.load(device, config), mode, threshold, batch_size, baseline.tiles)
+        rows, timing = _score_items(items, out, lambda: baseline.load(device, config), mode, threshold, batch_size,
+                                    baseline.tiles, device)
         errors = sum(r["status"] == "error" for r in rows)
         header = {"kind": "header", "run": run, "threshold": "inf" if threshold == math.inf else threshold,
                   "n_items": len(rows), "created_at": datetime.now(UTC).isoformat()}
         finish(out, "predictions.jsonl", [header, *rows],
-               {"n_items": len(rows), "n_errors": errors, "valid": predictions.is_valid(errors, len(rows))})
+               {"n_items": len(rows), "n_errors": errors, "valid": predictions.is_valid(errors, len(rows)),
+                "timing": timing})
     return out
 
 
+def vllm_settings(text: str) -> object:
+    try:
+        return json.loads(text)
+    except ValueError as exc:
+        raise ManifestError(f"--vllm is not JSON: {exc}") from exc
+
+
+def with_vllm(config: bytes, changes: object) -> bytes:
+    """The adapter config with other vLLM settings."""
+    body = json.loads(config)
+    if not isinstance(changes, dict) or "vllm" not in body:
+        raise ManifestError("other vLLM settings must be a JSON object, and only a model that runs in vLLM takes them")
+    return json.dumps(body | {"vllm": body["vllm"] | changes}).encode()
+
+
+def load_check(baseline: Baseline, mode: str, device: str, vllm: str | None, root: Path) -> str:
+    """Load the model as a run does, score nothing and write nothing. ``vllm``: JSON settings to try in place of the config's, to
+    find out why a model does not load. A run never takes them."""
+    check_device(baseline, device)
+    config = row_identity(baseline, mode, root)[1]
+    if vllm is not None:
+        config = with_vllm(config, vllm_settings(vllm))
+    start = clock()
+    detector = baseline.load(device, config)
+    found = {"baseline": baseline.name, "vllm": json.loads(config).get("vllm"), "load_seconds": clock() - start,
+             "gpu_memory_used_bytes": gpu_memory(device)}
+    del detector  # only now: the memory is read while the model is loaded
+    return json.dumps(found, indent=1)
+
+
 def _score_items(items: pt.Portion, out: Path, load: Callable[[], object], mode: str, threshold: float | None,
-                 batch_size: int, policy: Policy | None) -> list[dict]:
+                 batch_size: int, policy: Policy | None, device: str) -> tuple[list[dict], dict]:
+    """The rows, and how long this process took to load the detector and to score the pages that no earlier one had
+    scored. Reading and writing files is not in it. The GPU memory is read after the last batch, while the detector is still
+    loaded; ``None`` if this process scored nothing."""
     rows: dict[str, dict] = {}
+    timing = {"load_seconds": 0, "pages": 0, "seconds": 0}
 
     def pending() -> Iterator[pt.Raw]:
         for entry in items.entries:
@@ -246,8 +372,15 @@ def _score_items(items: pt.Portion, out: Path, load: Callable[[], object], mode:
     detector = None
     for batch in batches(pending(), batch_size):
         if detector is None:
+            start = clock()
             detector = load()
-        for row in detect_many(detector, batch, mode, threshold, policy):
+            timing["load_seconds"] = clock() - start
+        start = clock()
+        found = detect_many(detector, batch, mode, threshold, policy)
+        timing["seconds"] += clock() - start
+        timing["pages"] += len(batch)
+        for row in found:
             write_atomic(item_path(out, row["id"]), (predictions.dumps(row) + "\n").encode())
             rows[row["id"]] = row
-    return [rows[e.id] for e in items.entries]
+    timing["gpu_memory_used_after_scoring_bytes"] = None if detector is None else gpu_memory(device)
+    return [rows[e.id] for e in items.entries], timing

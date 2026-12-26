@@ -1,6 +1,9 @@
 """Phase 2 bench (docs/specs/phase2-baselines.md, "Common interface", "Validation", "Metrics" and "Latency").
 
-    uv run --no-sync python -m promptshield.bench calibrate --baseline B --mode M --data <browsesafepp_heldout>
+    uv run --no-sync python -m promptshield.bench calibrate --baseline B --mode M --data <browsesafepp_heldout> [--subset N [--repeat K] [--vllm JSON]]
+    uv run --no-sync python -m promptshield.bench pilot
+    uv run --no-sync python -m promptshield.bench load-check --baseline B [--vllm JSON]
+    uv run --no-sync python -m promptshield.bench native-check --baseline B [--examples F --images D]
     uv run --no-sync python -m promptshield.bench evaluate  --baseline B --mode M --set S [--data D] [--subset]
     uv run --no-sync python -m promptshield.bench evaluate  --baseline B --mode M --set S --data D --final
     uv run --no-sync python -m promptshield.bench latency   --baseline B --mode M --slice <browsesafepp_heldout>
@@ -11,9 +14,10 @@
     uv run --no-sync python -m promptshield.bench leaderboard file   --baseline B --mode M --submit-on DATE
     uv run --no-sync python -m promptshield.bench leaderboard record --baseline B --mode M --response R.json --submitted DATE
 
-``evaluate`` scores the dev portion unless ``--final`` is given. ``thresholds``, ``review`` and ``summary`` read committed
+``calibrate --subset N`` is a timing pilot on a sample of the slice; it never gives a threshold. ``pilot`` prints what the
+finished ones measured. ``load-check`` only loads the model, and writes nothing. ``evaluate`` scores the dev portion unless ``--final`` is given. ``thresholds``, ``review`` and ``summary`` read committed
 runs only.
-A refused run exits 2.
+A refused run exits 2, and a native-protocol check that did not pass exits 3. A crash exits 1, as always in Python.
 """
 
 from __future__ import annotations
@@ -22,7 +26,18 @@ import argparse
 import sys
 from pathlib import Path
 
-from promptshield.bench import baselines, latency, leaderboard, portion, review, runner, summary, thresholds
+from promptshield.bench import (
+    baselines,
+    latency,
+    leaderboard,
+    native_check,
+    pilot,
+    portion,
+    review,
+    runner,
+    summary,
+    thresholds,
+)
 from promptshield.bench.interface import MODES
 from promptshield.eval.publish import LockError
 from promptshield.gpu import UnsupportedGPU
@@ -35,6 +50,9 @@ def parser() -> argparse.ArgumentParser:
     sub = out.add_subparsers(dest="command", required=True)
     calibrate, evaluate, timing = (sub.add_parser(name) for name in ("calibrate", "evaluate", "latency"))
     threshold = sub.add_parser("thresholds", help="write one row's thresholds file from its calibration run")
+    report = sub.add_parser("pilot", help="print the speed, errors and format of the calibrate --subset runs")
+    loads = sub.add_parser("load-check", help="load the model as a run does, and nothing else")
+    native = sub.add_parser("native-check", help="do WARD and WebAgentGuard run as their authors run them?")
     table = sub.add_parser("summary", help="write the results table")
     look = sub.add_parser("review", help="the blind human review of clean pages").add_subparsers(dest="step", required=True)
     sheet = look.add_parser("sheet", help="write the next review sheet, a private folder")
@@ -42,16 +60,21 @@ def parser() -> argparse.ArgumentParser:
     board = sub.add_parser("leaderboard", help="BrowseSafe++ submissions").add_subparsers(dest="step", required=True)
     file = board.add_parser("file", help="write the predictions file of a finished test run")
     record = board.add_parser("record", help="record the site's response")
-    for p in (calibrate, evaluate, timing, threshold, file, record):
+    for p in (calibrate, evaluate, timing, threshold, loads, native, file, record):
         p.add_argument("--baseline", required=True)
+    for p in (calibrate, evaluate, timing, threshold, file, record):
         p.add_argument("--mode", required=True, choices=MODES)
-    for p in (calibrate, evaluate, timing):
+    for p in (calibrate, evaluate, timing, loads, native):
         p.add_argument("--device", default="cpu", help="cuda, cuda:N or cpu")
-    for p in (calibrate, evaluate, timing, threshold, table, sheet, take, file, record):
+    for p in (calibrate, evaluate, timing, threshold, report, loads, native, table, sheet, take, file, record):
         p.add_argument("--root", type=Path, help="only accepts the checkout this code was imported from")
     for p in (calibrate, evaluate):
         p.add_argument("--batch-size", type=int, help="default: the baseline's own")
     calibrate.add_argument("--data", type=Path, required=True)
+    calibrate.add_argument("--subset", type=int, metavar="N", help="a timing pilot on N pages of the slice")
+    calibrate.add_argument("--repeat", type=int, default=1, metavar="K", help="with --subset: score the same pages for the K-th time")
+    calibrate.add_argument("--vllm", metavar="JSON", help="with --subset: other vLLM settings than the config's; null is vLLM's default")
+    loads.add_argument("--vllm", metavar="JSON", help="vLLM settings to try in place of the config's")
     evaluate.add_argument("--set", required=True, choices=portion.FOLDERS)
     evaluate.add_argument("--data", type=Path, help="default: the set's folder in data/phase2/")
     evaluate.add_argument("--subset", action="store_true", help="the manifest holds only some of the dev items")
@@ -67,10 +90,16 @@ def parser() -> argparse.ArgumentParser:
     file.add_argument("--submit-on", required=True, help="the planned date, YYYY-MM-DD")
     record.add_argument("--response", type=Path, required=True, help="JSON with the eight returned fields")
     record.add_argument("--submitted", required=True, help="the date of the submission, YYYY-MM-DD")
+    native.add_argument("--examples", type=Path, help="WebAgentGuard: the authors' evaluation_data.json")
+    native.add_argument("--images", type=Path, help="WebAgentGuard: the 20 screenshots, in one private folder")
     timing.add_argument("--slice", type=Path, required=True)
     timing.add_argument("--data", type=Path, help="real clean dev; default: data/phase2/real_clean")
     timing.add_argument("--items", type=int, help="default: configs/phase2/bench.json")
     return out
+
+
+class CheckFailed(Exception):
+    """The check ran and its result is written, but it did not pass."""
 
 
 def run(args: argparse.Namespace) -> Path | str:
@@ -78,11 +107,20 @@ def run(args: argparse.Namespace) -> Path | str:
     side = "final" if getattr(args, "final", False) else "dev"
     if args.command == "summary":
         return summary.write(root, side)
+    if args.command == "pilot":
+        return pilot.report(root)
     if args.command == "review":
         return _review(args, root, side)
     if args.baseline not in baselines.REGISTRY:
         raise ManifestError(f"unknown baseline {args.baseline!r}; registered: {sorted(baselines.REGISTRY)}")
     baseline = baselines.REGISTRY[args.baseline]
+    if args.command == "load-check":
+        return runner.load_check(baseline, min(baseline.modes), args.device, args.vllm, root)
+    if args.command == "native-check":
+        out, passed = native_check.run(root, baseline, args.device, args.examples, args.images)
+        if not passed:
+            raise CheckFailed(f"the check did not pass: {out}")
+        return out
     if args.command == "leaderboard":
         if args.step == "record":
             return leaderboard.record(root, baseline, args.mode, args.response, args.submitted)
@@ -97,7 +135,8 @@ def run(args: argparse.Namespace) -> Path | str:
                                device=args.device, items=args.items)
     common = {"root": root, "device": args.device, "batch_size": args.batch_size}
     if args.command == "calibrate":
-        return runner.score("calibrate", baseline, args.mode, portion.SLICE, args.data, **common)
+        return runner.score("calibrate", baseline, args.mode, portion.SLICE, args.data, sample=args.subset,
+                            repeat=args.repeat, vllm=None if args.vllm is None else runner.vllm_settings(args.vllm), **common)
     if args.final and args.data is None:
         raise ManifestError("--final needs --data, the final portion's folder")
     return runner.score("final" if args.final else "evaluate", baseline, args.mode, args.set,
@@ -125,6 +164,9 @@ def main(argv: list[str] | None = None) -> int:
     except (ManifestError, LockError, UnsupportedGPU) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    except CheckFailed as exc:
+        print(f"failed: {exc}", file=sys.stderr)
+        return 3
     print(out)
     return 0
 

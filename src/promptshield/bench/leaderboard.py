@@ -54,7 +54,8 @@ def _run(root: Path, baseline: baselines.Baseline, mode: str) -> tuple[Path, dic
     row |= {"thresholds_sha256": digest}
     folder = runner.output_folder(root, baseline.name, mode, runner.TEST_SET)
     rows, _ = runs.read_predictions(root, folder.relative_to(root).as_posix(),
-                                    row | {"set": runner.TEST_SET, "subset": False}, t, runs.on_disk)
+                                    row | {"set": runner.TEST_SET, "subset": False,
+                                           "scored_with": thresholds.scored_with(root, row)}, t, runs.on_disk)
     n = settings_of(parse_json(pt.pinned(root, CONFIG), CONFIG))[0]
     if len(rows) != n:
         raise ManifestError(f"the test run holds {len(rows)} pages, expected {n}")

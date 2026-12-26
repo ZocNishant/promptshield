@@ -3,18 +3,20 @@
 The world the tests run in, with its mock detector, is in ``bench_world.py``.
 """
 
+import dataclasses
 import io
 import json
 import math
 import shutil
 import subprocess
 import sys
+import weakref
 from pathlib import Path
 
 import pytest
 from PIL import Image, PngImagePlugin
 
-from promptshield.bench import baselines, latency, portion, predictions, runner, thresholds
+from promptshield.bench import baselines, latency, pilot, portion, predictions, runner, thresholds
 from promptshield.bench.__main__ import main
 from promptshield.bench.interface import Detection, Item, batch_mismatches, check_detection
 from promptshield.phase2 import final_guard as fg
@@ -91,7 +93,7 @@ def test_a_run_writes_its_identity_its_rows_and_a_manifest(world):
     row = rows[1]
     assert row == {"id": "malicious/popup/1.png", "input_sha256": {"screenshot": sha(png(200))}, "status": "ok",
                    "score": 200 / 255, "injected": True, "boxes": [[0, 0, 4, 5.5]], "tiles": None, "size": [20, 10],
-                   "error": None}
+                   "info": None, "error": None}
     done = json.loads((out / "manifest.json").read_text())
     assert (done["n_items"], done["n_errors"], done["valid"]) == (3, 0, True)
     assert {f["path"]: f["sha256"] for f in done["files"]} == {
@@ -217,6 +219,60 @@ def test_batches_give_the_same_rows_as_single_calls(world):
     world.detector = BatchDetector()
     assert rows_of(world.score("calibrate", batch_size=5)) == single
     assert world.detector.batches == [5, 5, 2]
+
+
+# --- what a detector reports about a page (issue #130) ---
+
+
+class Reports(BatchDetector):
+    """Each page's red value is its token count; a page whose blue value is ``FAIL`` fails inside the batch."""
+
+    def _one(self, item):
+        try:
+            found = self.detect(item)
+        except RuntimeError as exc:
+            return exc
+        return Detection(found.score, found.boxes, info={"output_tokens": item.screenshot.getpixel((0, 0))[0], "html_cut": 0})
+
+    def detect_batch(self, items):
+        self.batches.append(len(items))
+        return [self._one(i) for i in items]
+
+
+def test_what_a_detector_reports_is_in_the_row(world):
+    world.detector = Reports()
+    rows = rows_of(world.score("calibrate", batch_size=4))
+    assert rows["00003_malicious"]["info"] == {"output_tokens": 203, "html_cut": 0}
+    shutil.rmtree(world.root / "results")
+    world.detector = MockDetector()
+    assert {r["info"] for r in rows_of(world.score("calibrate")).values()} == {None}
+
+
+@pytest.mark.parametrize("info", [{"a": -1}, {"a": math.nan}, {"a": "text of the page"}, {"a": True}, {1: 1}, [1]], ids=str)
+def test_a_report_that_is_not_named_counts_is_refused(info):
+    with pytest.raises(ValueError, match="info"):
+        check_detection(Detection(0.5, info=info), (20, 10), None)
+    row = predictions.scored(RAW, Detection(0.5), (20, 10), None)
+    with pytest.raises(ValueError, match="info"):
+        predictions.check_row(row | {"info": info}, None, None)
+
+
+RAW = portion.Raw("x", b"", None, None, {})
+
+
+def test_a_failed_row_with_a_report_is_refused():
+    with pytest.raises(ValueError, match="inconsistent"):
+        predictions.check_row(predictions.failed(RAW, ValueError("x")) | {"info": {"a": 1}}, None, None)
+
+
+def test_a_page_that_a_batch_reports_as_failed_is_not_scored_again(world):
+    fail_slice_page(world, "00001_benign")
+    world.detector = Reports()
+    out = world.score("calibrate", batch_size=4)
+    rows = rows_of(out)
+    assert rows["00001_benign"]["error"]["type"] == "RuntimeError"
+    assert [i for i, r in rows.items() if r["status"] == "error"] == ["00001_benign"]
+    assert len(world.detector.seen) == 12 and world.detector.batches == [4, 4, 4]
 
 
 # --- errors (test 7) ---
@@ -563,6 +619,412 @@ def test_a_subset_must_be_declared_and_has_its_own_folder(world):
     out = world.score("evaluate", subset=True)
     assert out.relative_to(world.root).parts[:3] == ("results", "phase2", "subsets")
     assert json.loads((out / "run.json").read_text())["subset"] is True and len(rows_of(out)) == 2
+
+
+SUBSETS = "results/phase2/subsets/mock/screenshot-only"
+
+
+def test_calibrate_on_a_subset_scores_a_seeded_sample_in_its_own_folder(world):
+    out = world.score("calibrate", sample=5)
+    assert out == world.root / SUBSETS / "browsesafepp_heldout-5-cpu-b1"
+    run = json.loads((out / "run.json").read_text())
+    assert (run["command"], run["subset"], run["n_items"], run["sample_seed"]) == ("calibrate", True, 5, 3)
+    ids = set(rows_of(out))
+    assert len(ids) == 5 and len(world.detector.seen) == 5
+    assert set(rows_of(world.score("calibrate", sample=3))) < ids  # a smaller sample is part of a larger one
+    assert set(rows_of(world.score("calibrate", sample=5, batch_size=2))) == ids
+    world.score("calibrate")  # the whole slice is not in the way
+
+
+def test_calibrate_on_a_subset_from_the_command_line(world):
+    data = str(world.base / "browsesafepp_heldout")
+    assert cli(world, "calibrate", "--mode", "screenshot-only", "--data", data, "--subset", "4", "--batch-size", "3") == 0
+    assert len(rows_of(world.root / SUBSETS / "browsesafepp_heldout-4-cpu-b3")) == 4
+
+
+@pytest.mark.parametrize("sample", [0, -1, 13])
+def test_a_sample_that_cannot_be_drawn_is_refused(world, sample):
+    world.refused("pages", lambda: world.score("calibrate", sample=sample))
+
+
+def test_only_calibrate_takes_a_sample(world):
+    world.calibrated()
+    world.refused("calibrate", lambda: world.score("evaluate", sample=2))
+
+
+@pytest.mark.parametrize("n", [5, 12])
+def test_a_subset_never_gives_a_threshold(world, capsys, n):
+    out = world.score("calibrate", sample=n)
+    commit(world.root)
+    before = world.files()
+    assert publish(world) == 2
+    assert world.files() == before
+    shutil.move(out, world.root / SLICE_RUN)  # not even from the calibration's folder, and not if it holds every page
+    commit(world.root)
+    before = world.files()
+    capsys.readouterr()
+    assert publish(world) == 2 and "['subset'" in capsys.readouterr().err
+    assert world.files() == before
+
+
+def test_a_run_records_the_time_of_the_pages_that_it_scored(world, monkeypatch):
+    clock = Clock()
+
+    class Slow(MockDetector):
+        def detect(self, item):
+            clock.now += 2
+            return super().detect(item)
+
+    def load(device, config):
+        clock.now += 50
+        return Slow()
+
+    monkeypatch.setattr(runner, "clock", clock)
+    monkeypatch.setattr(world, "_load", load)
+    world.use(baselines.Baseline("mock", MockDetector.modes, "rev1", sha("weights"), "configs/phase2/mock.json", load),
+              monkeypatch)
+    out = world.score("calibrate", sample=5)
+    timing = {"load_seconds": 50, "pages": 5, "seconds": 10, "gpu_memory_used_after_scoring_bytes": None}
+    assert json.loads((out / "manifest.json").read_text())["timing"] == timing
+    (out / "manifest.json").unlink()  # resumed: nothing left to score
+    world.score("calibrate", sample=5)
+    timing = {"load_seconds": 0, "pages": 0, "seconds": 0, "gpu_memory_used_after_scoring_bytes": None}
+    assert json.loads((out / "manifest.json").read_text())["timing"] == timing
+
+
+def test_the_gpu_memory_is_read_while_the_detector_is_loaded_and_only_if_it_scored(world, monkeypatch):
+    alive = []
+
+    def load(device, config):
+        detector = MockDetector()
+        alive.append(weakref.ref(detector))
+        return detector
+
+    world.use(dataclasses.replace(world.baseline, load=load), monkeypatch)
+    monkeypatch.setattr(runner, "gpu_memory", lambda device: 7 if alive[-1]() is not None else 0)
+    out = world.score("calibrate", sample=5)
+    key = "gpu_memory_used_after_scoring_bytes"
+    assert json.loads((out / "manifest.json").read_text())["timing"][key] == 7
+    (out / "manifest.json").unlink()
+    world.score("calibrate", sample=5)
+    assert json.loads((out / "manifest.json").read_text())["timing"][key] is None
+
+
+@pytest.mark.parametrize("device", ["cpu", "mps"])
+def test_a_baseline_that_scores_only_on_a_gpu_is_refused_elsewhere_but_its_cpu_latency_is_timed(world, monkeypatch, device):
+    world.calibrated()
+    world.use(dataclasses.replace(world.baseline, scoring_devices=("cuda", "cuda:0")), monkeypatch)
+    world.refused("scores on", lambda: world.score("calibrate", sample=3, device=device))
+    world.refused("scores on", lambda: world.score("calibrate", device=device))
+    world.refused("scores on", lambda: world.score("evaluate", device=device))
+    if device == "cpu":
+        assert (time_it(world) / "manifest.json").is_file()
+
+
+def test_a_finished_pilot_is_checked_and_not_scored_again(world):
+    out = world.score("calibrate", sample=5)
+    before, seen = world.files(), len(world.detector.seen)
+    assert world.score("calibrate", sample=5) == out
+    assert world.files() == before and len(world.detector.seen) == seen
+    commit(world.root)  # another commit: the old result says nothing about it
+    world.refused("git_commit", lambda: world.score("calibrate", sample=5))
+
+
+def tamper(out: Path, how: str) -> None:
+    """Make a finished pilot one that ``score`` cannot have written."""
+    run, manifest = (json.loads((out / n).read_text()) for n in ("run.json", "manifest.json"))
+    lines = [json.loads(x) for x in (out / "predictions.jsonl").read_text().splitlines()]
+    if how == "a hash":
+        (out / "predictions.jsonl").write_bytes((out / "predictions.jsonl").read_bytes() + b" ")
+        return
+    if how == "the header's run":
+        lines[0]["run"] = run | {"baseline": "other", "model_revision": "other"}
+    elif how == "a missing page":
+        del lines[-1]
+        lines[0]["n_items"] -= 1
+    elif how == "another page":
+        lines[-1]["id"] = "other"
+    elif how == "the revision":
+        run["model_revision"] = "other"
+        lines[0]["run"] = run
+    elif how == "the counts":
+        put(out / "manifest.json", manifest | {"n_errors": 3})
+    elif how == "the timing":
+        put(out / "manifest.json", manifest | {"timing": manifest["timing"] | {"seconds": -1}})
+    put(out / "predictions.jsonl", "".join(json.dumps(x) + "\n" for x in lines))
+    reseal(out, "predictions.jsonl", run)
+
+
+TAMPERED = ["a hash", "the header's run", "a missing page", "another page", "the revision", "the counts", "the timing"]
+
+
+@pytest.mark.parametrize("how", TAMPERED)
+def test_a_pilot_whose_files_do_not_belong_together_is_refused(world, capsys, how):
+    tamper(world.score("calibrate", sample=5), how)
+    assert main(["pilot", "--root", str(world.root)]) == 2
+    assert "browsesafepp_heldout-5-cpu-b1" in capsys.readouterr().err
+    world.refused("browsesafepp_heldout-5-cpu-b1", lambda: world.score("calibrate", sample=5))
+
+
+def test_a_pilot_in_the_folder_of_another_is_refused(world, capsys):
+    out = world.score("calibrate", sample=5)
+    out.rename(out.with_name("browsesafepp_heldout-5-cpu-b16"))
+    assert main(["pilot", "--root", str(world.root)]) == 2
+    assert "b16" in capsys.readouterr().err
+
+
+def test_a_repeated_pilot_is_a_new_run_in_its_own_folder(world, capsys):
+    first = world.score("calibrate", sample=5)
+    data = ("--data", str(world.base / "browsesafepp_heldout"))
+    assert cli(world, "calibrate", "--mode", "screenshot-only", *data, "--subset", "5", "--repeat", "2") == 0
+    again = world.root / SUBSETS / "browsesafepp_heldout-5-cpu-b1-r2"
+    assert set(rows_of(again)) == set(rows_of(first)) and len(world.detector.seen) == 10
+    assert [json.loads((f / "run.json").read_text())["repeat"] for f in (first, again)] == [1, 2]
+    world.score("calibrate", sample=5, repeat=2)
+    assert len(world.detector.seen) == 10  # finished: checked and kept
+    world.refused("repeat", lambda: world.score("calibrate", repeat=2))
+    world.refused("repeat", lambda: world.score("calibrate", sample=5, repeat=0))
+
+
+# --- what a generative row is scored with (issue #130) ---
+
+ENV = {"gpu": "cpu", "versions": {"torch": "1", "vllm": "2", "python": "3.11.1"}}
+
+
+@pytest.fixture
+def generative(world, monkeypatch):
+    world.use(dataclasses.replace(world.baseline, vlm=True), monkeypatch)
+    world.env = json.loads(json.dumps(ENV))
+    real = runner.environment
+    monkeypatch.setattr(runner, "environment", lambda root, device: real(root, device) | world.env)
+    return world
+
+
+def test_every_generative_row_scores_one_page_at_a_time():
+    assert {n: b.batch_size for n, b in baselines.REGISTRY.items() if b.vlm} == {
+        "ward-0.8b": 1, "webagentguard-4b": 1, "qwen3-vl-4b-judge": 1}
+    with pytest.raises(ValueError, match="one page at a time"):
+        dataclasses.replace(baselines.REGISTRY["ward-0.8b"], batch_size=16)
+
+
+def test_a_generative_row_takes_another_batch_size_only_in_a_pilot(generative):
+    generative.refused("batch size", lambda: generative.score("calibrate", batch_size=2))
+    generative.score("calibrate", sample=5, batch_size=2)
+    generative.calibrated()
+    generative.refused("batch size", lambda: generative.score("evaluate", batch_size=2))
+
+
+def test_the_thresholds_file_names_batch_size_gpu_and_model_packages(generative):
+    generative.calibrated()
+    body = json.loads((generative.root / THRESHOLDS).read_text())
+    assert body["scored_with"] == {"batch_size": 1, "gpu": "cpu", "versions": {"torch": "1", "vllm": "2"}}
+    generative.env["versions"]["python"] = "3.11.2"  # not one of the packages that compute the scores
+    run = json.loads((generative.score("evaluate") / "run.json").read_text())
+    assert run["scored_with"] == body["scored_with"]
+
+
+@pytest.mark.parametrize(("change", "named"), [
+    ({"gpu": "NVIDIA A100"}, "gpu"), ({"versions": {"torch": "1", "vllm": "3"}}, "versions"),
+    ({"versions": {"torch": "1"}}, "versions")], ids=str)
+@pytest.mark.parametrize("command", ["evaluate", "final"])
+def test_a_generative_row_is_not_scored_on_another_gpu_or_version_than_its_threshold(generative, change, named, command):
+    generative.calibrated()
+    generative.unlock("screenshot-only")
+    generative.env |= change
+    generative.refused(f"scored with.*{named}", lambda: generative.score(command))
+
+
+def test_a_calibration_that_does_not_say_what_it_was_scored_with_gives_no_threshold(generative, capsys):
+    out = generative.score("calibrate")
+    lines = (out / "predictions.jsonl").read_text().splitlines()
+    header = json.loads(lines[0])
+    header["run"]["scored_with"] = None
+    put(out / "predictions.jsonl", "".join(x + "\n" for x in [json.dumps(header), *lines[1:]]))
+    reseal(out, "predictions.jsonl", header["run"])
+    commit(generative.root)
+    assert publish(generative) == 2 and "scored_with" in capsys.readouterr().err
+
+
+def test_a_row_that_does_not_generate_text_is_not_tied_to_a_gpu_or_version(world, monkeypatch):
+    world.calibrated()
+    real = runner.environment
+    monkeypatch.setattr(runner, "environment", lambda root, device: real(root, device) | {"gpu": "NVIDIA A100"})
+    world.score("evaluate")
+
+
+def test_latency_is_not_tied_to_the_gpu_of_the_threshold(generative):
+    generative.calibrated()
+    generative.env["gpu"] = "NVIDIA L4"
+    assert (time_it(generative) / "manifest.json").is_file()
+
+
+# --- load-check ---
+
+
+def test_load_check_loads_the_model_and_writes_nothing(world, capsys):
+    put(world.root / "configs/phase2/mock.json", {"prompt": "p", "vllm": {"seed": 0}})
+    commit(world.root)
+    before = world.files()
+    assert cli(world, "load-check") == 0
+    assert json.loads(capsys.readouterr().out)["vllm"] == {"seed": 0}
+    assert cli(world, "load-check", "--vllm", '{"max_num_seqs": 1}') == 0
+    assert json.loads(capsys.readouterr().out)["vllm"] == {"seed": 0, "max_num_seqs": 1}
+    assert [json.loads(x)["vllm"] for x in world.loads] == [{"seed": 0}, {"seed": 0, "max_num_seqs": 1}]
+    assert world.files() == before and not world.detector.seen
+
+
+@pytest.mark.parametrize("bad", ["[]", "x", '{"max_num_seqs": 1}'])
+def test_load_check_refuses_settings_that_are_no_object_or_a_model_without_vllm(world, bad):
+    assert cli(world, "load-check", "--vllm", bad) == 2  # the mock's config has no vLLM settings
+    assert not world.loads
+
+
+# --- a pilot with other vLLM settings ---
+
+
+@pytest.fixture
+def in_vllm(world):
+    put(world.root / "configs/phase2/mock.json", {"prompt": "p", "vllm": {"seed": 0, "max_num_seqs": 1}})
+    commit(world.root)
+    return world
+
+
+def test_a_pilot_with_other_vllm_settings_is_its_own_run(in_vllm, capsys):
+    world = in_vllm
+    world.score("calibrate", sample=5)
+    data = ("--data", str(world.base / "browsesafepp_heldout"))
+    other = {"max_num_seqs": None}  # vLLM's own default
+    assert cli(world, "calibrate", "--mode", "screenshot-only", *data, "--subset", "5", "--vllm", json.dumps(other)) == 0
+    assert [json.loads(x)["vllm"] for x in world.loads] == [{"seed": 0, "max_num_seqs": 1}, {"seed": 0, "max_num_seqs": None}]
+    runs = [json.loads((world.root / SUBSETS / f"browsesafepp_heldout-5-cpu-b1{x}/run.json").read_text())
+            for x in ("", "-max-num-seqs-null")]
+    assert ["vllm_changes" in r for r in runs] == [False, True] and runs[1]["vllm_changes"] == other
+    assert runs[0]["adapter_config_sha256"] == runs[1]["adapter_config_sha256"]  # the committed config's
+    world.score("calibrate", sample=5, vllm=other)
+    assert len(world.detector.seen) == 10  # finished: checked and kept
+    capsys.readouterr()
+    assert main(["pilot", "--root", str(world.root)]) == 0
+    body = json.loads(capsys.readouterr().out)
+    effect, = body["settings_effect"]
+    assert effect["vllm_changes"] == [None, other] and (effect["pages"], effect["differ"]) == (5, 0)
+    assert body["repeatability"] == body["batch_effect"] == []
+
+
+@pytest.mark.parametrize("kwargs", [
+    {}, {"sample": 5, "vllm": {}}, {"sample": 5, "vllm": []}, {"sample": 5, "vllm": {"max_num_seqs": 1}}], ids=str)
+def test_only_a_pilot_takes_other_vllm_settings_and_only_ones_that_differ(in_vllm, kwargs):
+    in_vllm.refused("vLLM", lambda: in_vllm.score("calibrate", **{"vllm": {"max_num_seqs": None}} | kwargs))
+
+
+@pytest.mark.parametrize("bad", ["x", "[]", "{}"])
+def test_calibrate_refuses_vllm_settings_that_are_no_json_object(in_vllm, bad):
+    data = ("--data", str(in_vllm.base / "browsesafepp_heldout"))
+    assert cli(in_vllm, "calibrate", "--mode", "screenshot-only", *data, "--subset", "5", "--vllm", bad) == 2
+    assert not in_vllm.loads
+
+
+def test_a_model_without_vllm_takes_no_vllm_settings(world):
+    world.refused("vLLM", lambda: world.score("calibrate", sample=5, vllm={"max_num_seqs": None}))
+
+
+def test_a_batch_that_vllm_would_split_is_refused(in_vllm):
+    """Else a run would record a batch size that its pages were not scored in."""
+    in_vllm.refused("max_num_seqs", lambda: in_vllm.score("calibrate", sample=5, batch_size=4))
+    assert in_vllm.score("calibrate", sample=5, batch_size=4, vllm={"max_num_seqs": None})
+
+
+# --- the pilot report ---
+
+
+def test_the_pilot_report_gives_speed_errors_and_format_but_no_score(world, capsys, monkeypatch):
+    config = world.root / "configs/phase2/bench.json"
+    assert json.loads(config.read_text())["units_per_hour"] == {"cpu": 1.8}
+    fail_slice_page(world, "00001_benign")
+    world.detector = Reports()
+    world.score("calibrate", sample=12, batch_size=4)
+    manifest = world.root / SUBSETS / "browsesafepp_heldout-12-cpu-b4/manifest.json"
+    body = json.loads(manifest.read_text())
+    put(manifest, body | {"timing": {"load_seconds": 9.0, "pages": 12, "seconds": 24.0, "gpu_memory_used_after_scoring_bytes": 7}})
+    assert main(["pilot", "--root", str(world.root)]) == 0
+    text = capsys.readouterr().out
+    run, = json.loads(text)["runs"]
+    tokens = [n for n in range(6) if n != 1] + [200 + n for n in range(6)]
+    assert run == {
+        "baseline": "mock", "input_mode": "screenshot-only", "gpu": "cpu", "batch_size": 4, "repeat": 1, "n_items": 12, "pages_timed": 12,
+        "vllm_changes": None,
+        "folder": f"{SUBSETS}/browsesafepp_heldout-12-cpu-b4", "git_commit": git(world.root, "rev-parse", "HEAD").strip(),
+        "seconds_per_page": 2.0, "seconds_per_megapixel": pytest.approx(24 / 0.0024), "units_per_page": pytest.approx(0.001),
+        "load_seconds": 9.0, "gpu_memory_used_after_scoring_bytes": 7, "errors": {"RuntimeError": 1},
+        "info": {"html_cut": {"pages": 0, "mean": 0, "max": 0, "sum": 0},
+                 "output_tokens": {"pages": 10, "mean": sum(tokens) / 11, "max": 205, "sum": sum(tokens)}}}
+    assert "score" not in text
+
+
+def test_a_resumed_pilot_that_did_not_time_every_page_has_no_speed(world, capsys):
+    out = world.score("calibrate", sample=12)
+    for name in ("manifest.json", "predictions.jsonl"):
+        (out / name).unlink()
+    for item in sorted((out / "items").iterdir())[:5]:
+        item.unlink()
+    world.score("calibrate", sample=12)
+    assert main(["pilot", "--root", str(world.root)]) == 0
+    run, = json.loads(capsys.readouterr().out)["runs"]
+    assert (run["n_items"], run["pages_timed"], run["seconds_per_page"], run["units_per_page"]) == (12, 5, None, None)
+
+
+def test_the_pilot_report_counts_the_pages_whose_score_depends_on_the_batch_size(world, capsys):
+    class Shifts(BatchDetector):
+        def detect_batch(self, items):
+            return [Detection(self.value(i, len(items))) for i in items]
+
+        def detect(self, item):
+            return Detection(self.value(item, 1))
+
+        @staticmethod
+        def value(item, n):
+            red = item.screenshot.getpixel((0, 0))[0]
+            return red - 100.0 - (0 if n == 1 or red not in (2, 203, 204) else {2: 1e-5, 203: 0.5, 204: 150}[red])
+
+    world.detector = Shifts()
+    world.score("calibrate", sample=12, batch_size=4)
+    world.score("calibrate", sample=12, batch_size=1)
+    assert main(["pilot", "--root", str(world.root)]) == 0
+    assert json.loads(capsys.readouterr().out)["batch_effect"] == [{
+        "baseline": "mock", "input_mode": "screenshot-only", "gpu": "cpu", "batch_sizes": [1, 4], "n_items": [12, 12], "repeats": [1, 1],
+        "vllm_changes": [None, None], "pages": 12, "differ": 2, "other_label": 1, "largest_difference": 150.0}]
+
+
+def test_the_pilot_report_compares_two_runs_at_one_batch_size(world, capsys):
+    class Drifts(MockDetector):
+        def detect(self, item):
+            score = super().detect(item).score
+            return Detection(score + (0.25 if len(self.seen) == 7 else 0))  # the second page of the second run
+
+    world.detector = Drifts()
+    world.score("calibrate", sample=5)
+    world.score("calibrate", sample=5, repeat=2)
+    assert main(["pilot", "--root", str(world.root)]) == 0
+    body = json.loads(capsys.readouterr().out)
+    assert body["batch_effect"] == [] and [r["folder"][-3:] for r in body["runs"]] == ["-b1", "-r2"]
+    assert body["repeatability"] == [{
+        "baseline": "mock", "input_mode": "screenshot-only", "gpu": "cpu", "batch_sizes": [1, 1], "n_items": [5, 5],
+        "repeats": [1, 2], "vllm_changes": [None, None], "pages": 5, "differ": 1, "other_label": 0, "largest_difference": pytest.approx(0.25)}]
+
+
+def test_the_judges_label_changes_at_one_half():
+    def a_run(score):
+        run = {"baseline": "qwen3-vl-4b-judge", "input_mode": "screenshot-only", "gpu": "g", "batch_size": 1, "n_items": 1,
+               "repeat": 1}
+        return run, {}, [{"id": "a", "score": score}]
+
+    assert [pilot._effect(a_run(0.4), a_run(x))["other_label"] for x in (0.45, 0.6)] == [0, 1]
+
+
+def test_the_pilot_report_without_a_finished_run_is_exit_2(world, capsys):
+    out = world.score("calibrate", sample=3)
+    (out / "manifest.json").unlink()
+    assert main(["pilot", "--root", str(world.root)]) == 2
+    assert "no finished" in capsys.readouterr().err
 
 
 # --- thresholds ---
@@ -994,6 +1456,51 @@ def test_a_cpu_call_over_the_limit_stops_the_session_early(world):
     out = time_it(world, clock=clock)
     assert len((out / "latency.jsonl").read_text().splitlines()) == 2
     assert json.loads((out / "manifest.json").read_text())["stopped_early"] is True
+
+
+def slow_warm_up(world, seconds: float, fails: bool = False, first: float | None = None) -> tuple[Path, list[dict], dict]:
+    clock = Clock()
+
+    class Crawls(MockDetector):
+        def detect(self, item):
+            clock.now += seconds if self.seen or first is None else first
+            found = super().detect(item)
+            if fails:
+                raise RuntimeError("x")
+            return found
+
+    world.detector = Crawls()
+    out = time_it(world, clock=clock)
+    return out, [json.loads(x) for x in (out / "latency.jsonl").read_text().splitlines()], json.loads(
+        (out / "manifest.json").read_text())
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_slow_warm_up_call_stops_a_cpu_session(world, fails):
+    _, rows, manifest = slow_warm_up(world, 61, fails)
+    assert len(world.detector.seen) == len(rows) == 1  # the slow call itself, so that the file shows why it stopped
+    assert rows[0]["ms"] == (None if fails else 61000) and rows[0]["status"] == ("error" if fails else "ok")
+    assert manifest["stopped_early"] is True and manifest["stopped_in_warmup"] == 1
+
+
+def test_only_the_slow_warm_up_call_is_recorded_with_its_position(world):
+    _, rows, manifest = slow_warm_up(world, 61, first=1)
+    assert len(world.detector.seen) == 2
+    assert [r["ms"] for r in rows] == [61000] and manifest["n_items"] == 1
+    assert manifest["stopped_early"] is True and manifest["stopped_in_warmup"] == 2
+
+
+def test_a_warm_up_call_within_the_limit_does_not_stop_the_session_and_is_not_counted(world):
+    _, rows, manifest = slow_warm_up(world, 59)
+    assert len(world.detector.seen) == 6 and len(rows) == 4
+    assert manifest["stopped_early"] is False and manifest["stopped_in_warmup"] is None
+
+
+def test_a_slow_warm_up_call_on_a_gpu_does_not_stop_the_session(world, monkeypatch):
+    environment = runner.environment
+    monkeypatch.setattr(runner, "environment", lambda *a: environment(*a) | {"gpu": "NVIDIA L4"})
+    _, rows, manifest = slow_warm_up(world, 61)
+    assert len(rows) == 4 and manifest["stopped_early"] is False
 
 
 def test_a_failed_latency_call_has_no_time(world):

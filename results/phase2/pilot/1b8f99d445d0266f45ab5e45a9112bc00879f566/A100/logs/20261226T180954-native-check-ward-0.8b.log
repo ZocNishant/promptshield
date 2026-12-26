@@ -1,0 +1,4 @@
+$ uv run --no-sync python -m promptshield.bench native-check --baseline ward-0.8b
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+/content/promptshield-1b8f99d445d0266f45ab5e45a9112bc00879f566/results/phase2/native_check/ward-0.8b.json
+exit 0
