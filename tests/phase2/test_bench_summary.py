@@ -407,6 +407,31 @@ def test_a_baseline_with_one_mode_is_not_an_ablation_and_is_submitted(world, mon
     assert line(written(world)[1], "mock (screenshot-only)")[5] == "pending"
 
 
+WHY = "not scored at full scale (budget)"
+
+
+def test_a_deferred_row_says_why_it_has_no_result(world, monkeypatch):
+    world.use(dataclasses.replace(world.baseline, deferred=WHY), monkeypatch)
+    summary.write(world.root)
+    body, text = written(world)
+    assert line(text, "mock (native)")[1:] == [WHY, "—", "—", WHY, WHY, "not run", "not run"]
+    assert {r["mode"]: r["wainjectbench"]["status"] for r in body["rows"]} == {"native": "n/a", MODE: WHY}
+
+
+def test_a_deferred_baseline_that_was_scored_after_all_shows_its_numbers(scored, monkeypatch):
+    scored.use(dataclasses.replace(scored.baseline, deferred=WHY), monkeypatch)
+    summary.write(scored.root)
+    body, text = written(scored)
+    assert all(only_row(body)[s]["status"] == "done" for s in fg.SETS) and only_row(body)["t"] is not None
+    assert line(text, "mock (native)")[1] == WHY
+
+
+def test_the_table_reports_the_pilot_and_the_native_check_of_webagentguard(scored):
+    summary.write(scored.root)
+    note = next(x for x in written(scored)[1].splitlines() if x.startswith(f"- WebAgentGuard: {WHY}"))
+    assert "20 of 20" in note and "99 of 100" in note
+
+
 def test_a_session_that_stopped_early_shows_no_median(scored, monkeypatch):
     config = scored.root / "configs/phase2/bench.json"
     put(config, json.loads(config.read_text()) | {"latency": {"seed": 1, "items": 4, "warmup": 2, "cpu_max_call_s": 0,

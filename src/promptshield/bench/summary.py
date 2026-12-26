@@ -43,6 +43,9 @@ COMMON = (
     "aria-label, title and placeholder, which WebAgentGuard's own examples do not show. A text that does not fit into the "
     "context is cut at the end."),
     "WARD: not checked against the authors' examples, because they have published none with a label.",
+    ("WebAgentGuard: not scored at full scale (budget), so it has no threshold, no false-alarm rate and no recall. What was "
+    "run (2026-12-26, one A100, native mode): 20 of 20 labels right on the authors' own examples, and a timing pilot that "
+    "scored 99 of 100 held-out slice pages at 6.4 s per page; one answer reached the token cap."),
     "WebAgentGuard: greedy decoding, so that a page has one answer. Its authors sample.",
     ("Intervals treat images as independent. They are shown only for at least 30 images from at least 10 near-duplicate "
     "groups (VPI-Bench: objective groups)."),
@@ -268,7 +271,9 @@ def _decision(run: dict) -> dict:
 def _row(world: scored.Scored, row: scored.Row, shared: dict, got: review.State) -> dict:
     split, verdicts, found = world.split, got.verdicts, row.found
     result = "n/a"
-    if row.submitted:
+    if row.submitted and row.baseline.deferred and not row.thresholds:
+        result = row.baseline.deferred
+    elif row.submitted:
         result = row.thresholds_sha256 and leaderboard.read(
             world.root, row.identity | {"thresholds_sha256": row.thresholds_sha256}) or "pending"
     out = {"label": row.label, "baseline": row.baseline.name, "mode": row.mode,

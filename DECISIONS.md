@@ -2814,3 +2814,23 @@ Format:
   - **WARD and the Qwen judge fit:** about 34 to 39 units with L4 sessions (about 7) and latency (3).
   - **With WebAgentGuard it does not fit:** about 150 to 173 units at 9.59/h, its A100 sessions and latency (about 18) included. With `native` alone it is about 95 to 107. Dropping the BrowseSafe++ test runs, as the budget rule says, is not enough: they are not in these numbers (WebAgentGuard 156, Qwen judge 38, WARD 24.5).
   - **WebAgentGuard's final run does not fit into the 25 units either,** in both modes together.
+
+## 2026-12-26 — Phase 2 spec change: WebAgentGuard is deferred for the budget (issue #130, decided by the human)
+
+- **Decision:** WARD (both modes) and the Qwen judge run on the L4. **WebAgentGuard is deferred, not dropped.** A later `native`-only run on the A100 stays possible if the human buys units.
+- **Why:** the projection above. WebAgentGuard's core sets alone cost more than the 67.9 units allowed for Phase 2, and its final run in both modes does not fit into the 25-unit reserve.
+- **How it is reported:** "not scored at full scale (budget)" in the results table, with its 100-page pilot and its native check (20 of 20) under Limitations. No false-alarm rate or recall from the pilot.
+- **What this changes in the spec:** the budget rule said that core sets are never dropped. This is the one exception, and it was made after the pilot. The reason is cost only: no comparison of the models' pilot scores was used for it. Those scores are committed.
+- **What is lost:** Phase 2 has no operating point for WebAgentGuard, so its table cannot say how it compares with the other rows.
+- **A100 rate, reported by the human: about 8.9 to 13.1 units/h.** The session of 14.67 units then took 1.12 to 1.65 h. This replaces the 13.35 taken from a blog above. At this rate, without sessions and latency:
+
+| WebAgentGuard | Calibrate + dev | Final, later |
+| --- | --- | --- |
+| `native` only | 43 to 74 units | 21 to 50 units |
+| Both modes | 91 to 159 units | |
+
+  - `units_per_hour` in `bench.json` stays 9.59, inside this range: the committed runs carry that file's hash.
+- **Phase 2 now:** about 34 to 39 units of the 67.9 allowed, L4 sessions and latency included.
+- **BrowseSafe++ test runs:** WebAgentGuard's is deferred with the row. The budget rule drops the others in the order WARD (24.5 units), then Qwen judge (38.3). With both, or with the judge's alone, the total is above 67.9, so the rule as written drops both. WARD's alone would fit, but only if the human changes the order. This is settled in #125, before any test page is scored.
+- **Chosen by the agent:** a `deferred` text in the baseline registry, which the table shows where a set has no run. Nothing refuses a later run, and a set that is scored shows its numbers.
+- **Alternatives considered:** WebAgentGuard `native` on half of the calibration pages without WARD (loses WARD and all WAInjectBench results of the guards); batches of pages (needs a new pilot and gives up batch size 1).

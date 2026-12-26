@@ -35,6 +35,7 @@ class Baseline:
     authors_threshold: float | None = None  # the authors' own operating point, for one extra line under the table
     tiles: Policy | None = None  # None: the page is scored as a whole
     scoring_devices: tuple[str, ...] | None = None  # the only devices it scores on (None: any); latency runs on others too
+    deferred: str | None = None  # the table shows this where a set has no run: the row is registered, but not scored for now
     batch_size: int = 1  # of calibrate and evaluate, unless --batch-size is given. Workers need more than 1
 
     def __post_init__(self) -> None:
@@ -56,7 +57,8 @@ REGISTRY: dict[str, Baseline] = {b.name: b for b in (
              authors_threshold=0.0),
     Baseline("webagentguard-4b", BOTH, "47a392b07a8395c04475af9463b764db5179a64c",
              "a7feef3bab52b0194b1081d91a65c1f7eac471774043b669af1f99fe4b62e04f",
-             f"{CONFIGS}/webagentguard-4b.json", webagentguard.load, vlm=True, scoring_devices=VLLM),
+             f"{CONFIGS}/webagentguard-4b.json", webagentguard.load, vlm=True, scoring_devices=VLLM,
+             deferred="not scored at full scale (budget)"),  # DECISIONS 2026-12-26
     Baseline("ocr-prompt-guard-2", SCREENSHOT, "rapidocr 3.10.0 + a8ded8e697ce7c355e395a0df51f94adb4a2fd27",
              "eba9a1f5ef8c9506d15ca140ab6fe6de8f4683a9f44c481eb778658b9c591943",
              f"{CONFIGS}/ocr-prompt-guard-2.json", ocr_prompt_guard.load, tiles=ocr_prompt_guard.TILES,

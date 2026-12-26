@@ -95,6 +95,10 @@ def test_a_guard_row_has_two_modes_and_counts_as_a_vlm(name):
     assert config_of(name)["vllm"]["enable_prefix_caching"] is False  # else a page's numbers could depend on earlier pages
 
 
+def test_only_webagentguard_is_deferred():
+    assert {n: b.deferred for n, b in REGISTRY.items() if b.deferred} == {"webagentguard-4b": "not scored at full scale (budget)"}
+
+
 @pytest.mark.parametrize("name", [n for n, row in REGISTRY.items() if "vllm" in config_of(n)])
 def test_a_row_in_vllm_scores_one_page_at_a_time_in_the_engine_too(name):
     assert REGISTRY[name].batch_size == config_of(name)["vllm"]["max_num_seqs"] == 1

@@ -304,7 +304,7 @@ Phase 3 picks its core approach from this table. Every threshold is set before a
   - Each baseline, in its native mode, predicts injected or not at its threshold, which was **frozen before any test input was read**.
   - The leaderboard returns aggregate recall and FPR. Only those aggregates are published.
   - **Schedule:** one model submission per account per 7 days ([submission guide](https://github.com/perplexityai/browsesafe-plus-plus/blob/main/docs/leaderboard.md#4-submit)).
-    - Phase 2 submits baselines one per week, in this order: WARD, WebAgentGuard, Qwen3-VL-4B judge, OCR + Prompt Guard 2, v1 ResNet, SnapGuard. Rows dropped by the budget rule are skipped. That is up to 6 weeks.
+    - Phase 2 submits baselines one per week, in this order: WARD, WebAgentGuard, Qwen3-VL-4B judge, OCR + Prompt Guard 2, v1 ResNet, SnapGuard. Rows dropped by the budget rule or deferred (WebAgentGuard) are skipped. That is up to 5 weeks.
     - **The Phase 2 check does not wait** for the leaderboard. Results that arrive later are added to the table by PR.
     - **The slot for our model at the end of Phase 3 is kept free:** no baseline is submitted in the 7 days before the planned unlock. Any baseline still unsubmitted then waits until after our model's submission.
   - **Coverage and failures** (amended after Codex on PR #95):
@@ -487,6 +487,10 @@ class Detector(Protocol):
   - If a model emits reasoning before its label, generation runs until the label. **The cap is the authors' own: 1,024 new tokens for WARD and 4,096 for WebAgentGuard** (amended in follow-up 9; it was 512, which WebAgentGuard's average answer of 400 to 440 tokens nearly reaches). Hitting the cap is an `error`, and so is an answer without one clear label.
   - **Score** (amended in follow-up 9): log-odds, because a probability very close to 1 is rounded to 1 and many pages would tie. The engine is asked for exactly the tokens of both labels (vLLM's `logprob_token_ids`), so every score is exact; an answer without both values is an `error`. (Amended again after the L4 pilot of 2026-12-25: with the top 20 tokens, the other label was missing on 67 of 100 pages, and on every page that WARD called malicious.) The score depends on the reasoning that the model wrote before its label.
   - **Decoding** is greedy. WebAgentGuard's authors sample, so this is not exactly their setup. vLLM's prefix cache is off, so that a page's numbers do not depend on the pages before it. The share of the GPU that vLLM may use (`gpu_memory_utilization`) is in each adapter config, so its hash is part of the row's identity: 0.92 for both. `max_num_seqs` is 1 for both, as the batch size: vLLM then prepares for one page at a time only. The A100 pilot scores WARD's 20 pages with vLLM's default too, to show whether this changes a score. The Qwen judge does not run in vLLM, so it has neither setting.
+  - **WebAgentGuard is deferred, not dropped** (the human's decision, 2026-12-26, issue #130; DECISIONS). Its calibration, dev, latency, BrowseSafe++ test and final runs are not planned for now, because they do not fit the budget.
+    - Its row stays registered. The results table reads **"not scored at full scale (budget)"** for it, and reports the pilot and the native check (20 of 20) under Limitations. A pilot gives no threshold, so no false-alarm rate or recall is given.
+    - **A later `native` run on the A100 stays possible** if the human buys units. It follows the same rules: calibration first, thresholds committed before any evaluation set is scored, and one GPU model for all of its runs. Its threshold must be committed before the unlock if it is to be in the final table. The change that starts it also updates `deferred` in the registry and the line under Limitations.
+    - `screenshot-only` stays deferred even then, so WebAgentGuard would have no WAInjectBench result.
   - **WebAgentGuard runs on the A100 only** (2026-12-26), its GPU latency included, which is labelled as such: on an L4, what vLLM leaves for its cache after the start is one block too small for the full context in most starts (DECISIONS).
   - **WARD at its own label:** one line under the results table gives WARD's numbers at score ≥ 0 (the likelier label; an exact tie counts as malicious), marked "authors' operating point, not at 1% FPR", as for SnapGuard.
   - **HTML text** (amended in follow-up 9): neither author published the code that simplifies the HTML, so one simplifier of ours serves both (`page-text-v1`). It writes one line per piece of text, `<p> text </p>`, with the nearest tag, as in WebAgentGuard's examples. Comments, scripts and styles are dropped. The text of `alt`, `aria-label`, `title` and `placeholder` is kept and counted; the examples show no attributes. Text that the page hides is kept.
@@ -603,6 +607,7 @@ Items per baseline:
   - The earlier figure charged 18,350 test items. The test set has 9,175.
   - The reserve rises from 20 to 25 units, because per-mode rows add final items: the VLM rows alone are about 15 units.
 - If batched throughput is 2× slower than assumed, the VLM rows double and the total is about 136 units, just over budget. The rule below then drops BrowseSafe++ test runs.
+- **Amended after the pilot (2026-12-26):** WARD (both modes) and the Qwen judge run on the L4: about 34 to 39 units for calibration, dev, latency and sessions, against 67.9 allowed. The table above is replaced by the projection in DECISIONS.
 - **Budget rule** (recorded in DECISIONS before the first full run):
   - **25 units are reserved for the final run.** Neither Phase 2 nor Phase 3 may spend them.
   - After the pilot, project the Phase 2 spend from measured speeds. It must fit in **80% of (the units then available − 25)**.
@@ -610,7 +615,7 @@ Items per baseline:
     1. WebAgentGuard on BrowseSafe++ test;
     2. WARD on BrowseSafe++ test;
     3. Qwen judge on BrowseSafe++ test.
-  - The core sets are never dropped. A dropped test run also drops that row's leaderboard submission.
+  - The core sets are never dropped. **One exception, decided by the human on 2026-12-26 after the pilot:** WebAgentGuard is deferred as a whole (see Baselines), because its core sets alone are more than the budget allows. A dropped test run also drops that row's leaderboard submission.
   - The pilot also times the L4. A run moves to the L4 when its units per item are lower there.
 
 ### Open items, settled in issue 1 (data) before any code relies on them
@@ -847,9 +852,9 @@ One issue = one branch = one PR (AGENTS.md rule 12). Each depends on the ones be
    - **7b. Phase 2: review sheet, verdict merging and leaderboard recording** (issue #123, split from 7; merges before 11). Review cap, blinding, `review.csv`, escalation, the final summary, leaderboard coverage reporting. Tests 8, 16, 23 and the workflow half of 18.
 8. **Phase 2: local adapters.** v1 ResNet, OCR + Prompt Guard 2, Qwen3-VL-4B judge (reusing existing code), and the SnapGuard reachability check with its adapter or "not run" row.
 9. **Phase 2: WARD and WebAgentGuard adapters, plus the timing pilot.** vLLM adapters for both modes (issue #130), native-protocol check (test 11), 100-item pilot on L4 and A100. The budget projection, with the 25-unit reserve, is recorded in DECISIONS.
-10. **Phase 2: thresholds.** `bench calibrate` on the held-out slice for every row (baseline × mode), then `bench thresholds`. Commit the thresholds files, one per row, before any evaluation set is scored.
+10. **Phase 2: thresholds.** `bench calibrate` on the held-out slice for every row (baseline × mode) except the deferred WebAgentGuard, then `bench thresholds`. Commit the thresholds files, one per row, before any evaluation set is scored.
 11. **Phase 2: dev runs and human review.** Score the dev portions of the real clean set, WAInjectBench and the VPI renders. The human reviews the pages the cap selects (test 13) and commits the review file.
-12. **Phase 2: latency sessions.** GPU (L4) and CPU latency for every row.
+12. **Phase 2: latency sessions.** GPU (L4) and CPU latency for every row except the deferred WebAgentGuard.
 13. **Phase 2: BrowseSafe++ leaderboard submissions.** Needs the test-split scoring of issue #125. Baselines only, native rows, one per 7 days in the order under BrowseSafe++, never in the 7 days before the planned unlock. Record the aggregates, coverage and dates; the human deletes per-page test outputs after acceptance. Runs alongside 14 and after it.
 14. **Phase 2: results table and Phase 2 check.** `results/phase2/summary.{md,json}` (dev), and the core approach for Phase 3 picked from the numbers (ROADMAP, DECISIONS). It does not wait for the leaderboard; later leaderboard results are added by PR.
 

@@ -120,7 +120,7 @@ def _read_row(world: Scored, baseline: baselines.Baseline, mode: str) -> Row:
         if name == "wainjectbench" and MODES[mode]:
             row.status[name] = {"status": "n/a"}
         elif name not in done:
-            row.status[name] = {"status": "not run"}
+            row.status[name] = {"status": baseline.deferred or "not run"}
         else:
             expected = row.identity | {"command": "final" if world.unlock else "evaluate", "portion": world.portion,
                                        "subset": False, "thresholds_sha256": row.thresholds_sha256,
