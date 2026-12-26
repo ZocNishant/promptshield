@@ -2744,7 +2744,7 @@ Format:
   - **So a 1% threshold must lie inside the upper cluster, and there the order is no better than chance:** a flagged attack page scores higher than a flagged control page in 46% of pairs. Above every control page's score lie 2 of 41 attack pages (5%, 1% to 17%).
   - **Expected from the full calibration (1,000 control pages):** a finite `t` near 23 to 24 and a recall of a few percent. 100 pages cannot give `t` itself.
   - **Consequence:** the rule stays `phase2-threshold-v1`, and nothing is tuned to help WARD. The table shows its recall at 1% FPR, and the line at its own label shows how its authors use it. That it has no useful 1% operating point on these pages would be a finding.
-- **Third L4 session (2026-12-26, commit `c9d9f38`): not complete, WebAgentGuard scored no page.** It loaded in the load test, then each of the four starts after it failed (three pilots and the native check). The unit balance is still to be added.
+- **Third L4 session (2026-12-26, commit `c9d9f38`): not complete, WebAgentGuard scored no page.** It loaded in the load test, then each of the four starts after it failed (three pilots and the native check). 2.35 units (126.94 to 124.59).
   - **Cause: the memory left after vLLM's start, not the share it may use.** vLLM 0.35.0 sets the final size of its cache after the warm-up, from what is then free. One block is held back, so the full context needs 1,025 blocks.
 
 | Start | `gpu_memory_utilization` | Free at the start | Blocks | |
@@ -2769,14 +2769,14 @@ Format:
   - **The repeat check is the 20 pages inside the 100,** scored in another process, instead of a third run.
   - **WebAgentGuard's native check runs first.** It is also the load test, so a model that does not load costs one start, not four.
   - **A difference between two runs is a result, not a missing one:** the notebook lists it under `SCORES DIFFER`, beside `COMPLETE` or `NOT COMPLETE`.
-- **Projected cost of the A100 session (a projection; nothing has run on an A100): about 10 units, between 7 and 16.** From the L4's measured load times and speeds, and about 25 minutes of a session outside the runs (session 2: 2.50 units are 55 minutes, of which the commands took 30).
+- **Projected cost of the A100 session (a projection; nothing has run on an A100): about 11 units, between 9 and 18.** From the L4's measured load times and speeds, and the time of a session outside the runs: about 25 minutes in session 2 (2.50 units are 55 minutes, of which the commands took 30) and 39 in session 3 (2.35 units are 52 minutes, of which the commands took 13).
 
 | Assumption | WARD, Qwen judge | WebAgentGuard | Outside the runs | Hours | Units |
 | --- | --- | --- | --- | --- | --- |
-| Low | 4 times as fast as the L4 | 3 s/page | 15 min | 0.74 | 7.1 |
-| Middle | 3 times | 6 s/page | 25 min | 1.05 | 10.1 |
-| High | no faster than the L4 | 15 s/page | 25 min | 1.61 | 15.5 |
+| Low | 4 times as fast as the L4 | 3 s/page | 25 min | 0.91 | 8.7 |
+| Middle | 3 times | 6 s/page | 32 min | 1.17 | 11.2 |
+| High | no faster than the L4 | 15 s/page | 39 min | 1.84 | 17.7 |
 
   - WebAgentGuard's speeds are guesses: it has never scored a page. After 1.5 hours no new pilot starts (14.4 units).
   - **WARD and the Qwen judge are cheaper on the A100 only below 1.00 and 1.55 s/page** (L4: 3.52 and about 5.45).
-  - **WebAgentGuard can break the budget.** Its calibration alone is 4,000 slice pages in two modes: 10.7 units for each second per page if both modes take as long, so about 64 units at 6 s/page. The core sets are never dropped by the budget rule, so its measured speed must be read before anything else is run.
+  - **WebAgentGuard can break the budget.** Its calibration alone is 4,000 slice pages in two modes: 10.7 units for each second per page if both modes take as long, so about 64 units at 6 s/page. The budget rule allows about 80 for all of Phase 2 at today's balance (80% of 124.59 − 25), before this session. The core sets are never dropped by the budget rule, so its measured speed must be read before anything else is run.
